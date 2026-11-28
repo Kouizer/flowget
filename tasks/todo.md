@@ -75,13 +75,25 @@ kesintiden sonra devam ettirilebilir indirmek; UI yok.
 `done` → `Range: bytes=N-` + `If-Range`, 200 → sıfırdan; validatorsüz/boyutsuz yanıtta sidecar yok.
 Tam plan, riskler, DoD ve kanıt: [S5b.md](archive/S5b.md); ölçümler: [measurements.md](measurements.md).
 
-## S6 — `RetryPolicy` + `RateLimiter` (koşullu onaylandı; S6a onayı bekliyor)
+## S6 — `RetryPolicy` + `RateLimiter` (S6a başladı)
 
 - Kapsam: `RetryPolicy` (ilerleme tabanlı deneme bütçesi, `Retry-After`, 403/429/503), `RateLimiter`
   (mutex'li global token bucket + `CURL_WRITEFUNC_PAUSE`), CLI `--rate-limit`; dilimler S6a, S6b1,
   S6b2, S6c, S6d, S6e.
 - Tam plan (sınıflandırma tablosu, testler, bitti ölçütleri, ölçüm planı): [S6-plan.md](S6-plan.md).
-- [ ] S6a başlangıç onayı (plan 2026-11-28'de koşullu onaylandı).
+- [x] S6a başlangıç onayı (2026-11-28).
+- S6a adımları (yalnız saf mantık; motorlara dokunulmaz):
+  - [ ] `core/include/flowget/retry_policy.h`: adlandırılmış sabitler, `RetryClass`/`RetryInput`/
+        `RetryDecision`, `classify`, `backoff_delay`, `parse_retry_after`, enjekte saat/rastgele ile
+        `RetryPolicy` (sleep/thread yok).
+  - [ ] `core/src/retry_policy.cpp`: sınıflandırma tablosu (403 iki hâli), üstel backoff + equal
+        jitter, `Retry-After` (saniye/HTTP-date/past/bozuk/60 s tavan + tek `spdlog::warn`),
+        ilerleme bütçesi (≥64 KiB sıfırlama), bekleme + duvar tavanı, iptal.
+  - [ ] `tests/unit/retry_policy_test.cpp` + `tests/CMakeLists.txt`: tablo satırları, jitter
+        alt/üst sınırı, `Retry-After` uçları, 5 deneme/120 s tavanları, 64 KiB sıfırlaması, iptal.
+  - [ ] Kanıt: Windows build + `ctest`; `check_linux.ps1` → `build/check_linux_s6a.log` (üç preset
+        ayrı özet); tidy sayısı; pre-commit iki kez.
+  - [ ] Arşiv: `tasks/archive/S6a.md` + indekste 2-3 satır özet; ayrı commit.
 
 ## Sıradaki adımlar
 
