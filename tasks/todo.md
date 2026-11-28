@@ -1,6 +1,7 @@
 # FlowGet — Yol Haritası (todo)
 
-> Onay durumu: **ONAYLANDI** — M0 ve M1'in S5b'ye kadarki dilimleri tamamlandı; sırada **S6**.
+> Onay durumu: **ONAYLANDI** — M0 ve M1'in S5b'ye kadarki dilimleri tamamlandı; **S6 planı koşullu
+> onaylandı (2026-11-28), S6a başlangıcı onay bekliyor** (ayrıntı: [S6-plan.md](S6-plan.md)).
 > Kural: Bir madde ancak **kanıtıyla** (test çıktısı, ölçüm, CI linki) kapatılır.
 > **Arşiv:** biten dilimlerin tam planı ve kanıtı [`tasks/archive/`](archive/) altında; ölçüm tabloları
 > [`tasks/measurements.md`](measurements.md). Bu dosya yalnız indekstir; ayrıntı için arşive bak.
@@ -31,7 +32,7 @@
 | S5a-2a | Motor + `Downloader` (resume, checkpoint) | **TAMAMLANDI** | [S5a-2a.md](archive/S5a-2a.md) |
 | S5a-2b | CLI, Ctrl+C, gerçek süreç testleri | **TAMAMLANDI** | [S5a-2b.md](archive/S5a-2b.md) |
 | S5b | Tek akış devamı + kayıp/performans ölçümleri | **TAMAMLANDI** | [S5b.md](archive/S5b.md) |
-| S6 | `RetryPolicy` + `RateLimiter` | | [M1-design.md](archive/M1-design.md) |
+| S6 | `RetryPolicy` + `RateLimiter` | **PLAN (S6a onayı bekliyor)** | [S6-plan.md](S6-plan.md) |
 | S7 | `DynamicSplitter` + benchmark tablosu | | bu dosya |
 | S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS | | bu dosya |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
@@ -74,10 +75,18 @@ kesintiden sonra devam ettirilebilir indirmek; UI yok.
 `done` → `Range: bytes=N-` + `If-Range`, 200 → sıfırdan; validatorsüz/boyutsuz yanıtta sidecar yok.
 Tam plan, riskler, DoD ve kanıt: [S5b.md](archive/S5b.md); ölçümler: [measurements.md](measurements.md).
 
+## S6 — `RetryPolicy` + `RateLimiter` (koşullu onaylandı; S6a onayı bekliyor)
+
+- Kapsam: `RetryPolicy` (ilerleme tabanlı deneme bütçesi, `Retry-After`, 403/429/503), `RateLimiter`
+  (mutex'li global token bucket + `CURL_WRITEFUNC_PAUSE`), CLI `--rate-limit`; dilimler S6a, S6b1,
+  S6b2, S6c, S6d, S6e.
+- Tam plan (sınıflandırma tablosu, testler, bitti ölçütleri, ölçüm planı): [S6-plan.md](S6-plan.md).
+- [ ] S6a başlangıç onayı (plan 2026-11-28'de koşullu onaylandı).
+
 ## Sıradaki adımlar
 
-1. **S6** — `RetryPolicy` (exponential backoff + jitter, `Retry-After`, 429/503'te bağlantı azaltma) ve
-   `RateLimiter` (global token bucket); testler ve `--rate-limit` bayrağı.
+1. **S6** — plan koşullu onaylandı (2026-11-28): [S6-plan.md](S6-plan.md). S6a başlangıç onayı
+   bekleniyor; sonra S6a → S6b1 → S6b2 → S6c → S6d → S6e, her dilim kendi kanıtıyla kapanır.
 2. **S7** — `DynamicSplitter` (EWMA) + benchmark tablosu; aşağıdaki tabanla yeniden ölçüm.
 
 ## M1 kalan işler (S6–S8, test altyapısı, tuzaklar)
