@@ -18,6 +18,7 @@ add_library(
     src/resume_state.cpp
     src/resume_checkpoint.cpp
     src/resume_sidecar.cpp
+    src/retry_policy.cpp
     src/file_replace.cpp
     src/storage.cpp)
 
