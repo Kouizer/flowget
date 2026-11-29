@@ -532,13 +532,13 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   yükü altında 100 koşu: **0** silme hatası. Toplam gözlenen oran 1/444 (~%0,23). (4) Deterministik
   mekanizma (ayrı tanı programı): `std::ifstream` açıkken `std::filesystem::remove` → `code=32`,
   aynı Win32 metni; handle kapanıp 10 ms beklendikten sonra silme başarılı.
-- Kök neden: Motor son checkpoint'i (`done == total`) sildiği dosyanın üzerine **mikrosaniyeler
-  önce** yazıyor; silme tek denemede yapılıyor ve sonucu `static_cast<void>(remove_file(...))` ile
-  **yutuluyor**. O anda dosyayı `FILE_SHARE_DELETE` vermeyen bir handle tutuyorsa (süreç içindeki tek
-  aday test yoklayıcısının `std::ifstream`'i — 32'yi deterministik üretiyor; Defender/indeksleyici
-  dışlanamadı) silme başarısız oluyor, sidecar kalıyor ve hata sessiz olduğu için yalnız testin
-  dosya-varlığı iddiası yakalıyor. Gerçek olayda tutucu **kanıtlanamadı**: 400 enstrümanlı koşuda
-  yeniden üretilmedi.
+- Kök neden: Motor son checkpoint'i (`done == total`) yazdıktan kısa bir süre sonra (aynı döngüde,
+  final flush + close ardından) aynı dosyayı siliyor; silme tek denemede yapılıyor ve sonucu
+  `static_cast<void>(remove_file(...))` ile **yutuluyor**. O anda dosyayı `FILE_SHARE_DELETE`
+  vermeyen bir handle tutuyorsa (süreç içindeki tek aday test yoklayıcısının `std::ifstream`'i —
+  32'yi deterministik üretiyor; Defender/indeksleyici dışlanamadı) silme başarısız oluyor, sidecar
+  kalıyor ve hata sessiz olduğu için yalnız testin dosya-varlığı iddiası yakalıyor. Gerçek olayda
+  tutucu **kanıtlanamadı**: 400 enstrümanlı koşuda yeniden üretilmedi.
 - Düzeltme (PLAN — kod değişikliği için onay bekliyor, `tasks/todo.md` S6a flake): silmeyi
   `remove_sidecar_best_effort` yardımcısına taşı: 4 deneme, 10/20/40 ms bekleme (toplam ≤70 ms);
   son hatada `spdlog::warn` (ölümcül değil — sonraki koşu "zaten tam" yolundan siler). Test
