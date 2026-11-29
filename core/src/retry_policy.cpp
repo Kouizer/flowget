@@ -18,11 +18,12 @@ namespace flowget {
 namespace {
 
 using std::chrono::milliseconds;
+using std::chrono::seconds;
 
-// Retry-After values are whole seconds; the cap comparison must not multiply an attacker-sized
-// delta into milliseconds (that would overflow int64 before the clamp).
-constexpr auto kRetryAfterCapSeconds =
-    std::chrono::duration_cast<std::chrono::seconds>(kRetryAfterCap).count();
+// `Retry-After` delta-seconds and HTTP-date deltas are whole seconds on the wire; the policy
+// carries milliseconds. The comparison stays in seconds and the single widening conversion happens
+// only after the range check, so an attacker-sized value can never overflow the multiply.
+constexpr auto kRetryAfterCapSeconds = std::chrono::duration_cast<seconds>(kRetryAfterCap);
 
 // RFC 7230 optional whitespace around a header value.
 std::string_view trim(std::string_view value) {
@@ -170,13 +171,11 @@ RetryClass classify(const RetryInput& input) noexcept {
 }
 
 milliseconds backoff_delay(int consecutive_failures) noexcept {
-    const auto base = kBaseBackoff.count();
-    const auto cap = kBackoffCap.count();
-    std::int64_t delay = base;
-    for (int failure = 1; failure < consecutive_failures && delay < cap; ++failure) {
-        delay = std::min(delay * 2, cap);
+    milliseconds delay = kBaseBackoff;
+    for (int failure = 1; failure < consecutive_failures && delay < kBackoffCap; ++failure) {
+        delay = std::min(delay * 2, kBackoffCap);
     }
-    return milliseconds{delay};
+    return delay;
 }
 
 RetryAfterValue parse_retry_after(std::string_view value,
@@ -187,23 +186,24 @@ RetryAfterValue parse_retry_after(std::string_view value,
         return result;
     }
 
-    std::int64_t seconds = 0;
+    std::int64_t wire_seconds = 0;
     const char* const begin = value.data();
     const char* const end = begin + value.size();
-    const auto [parsed_end, parse_error] = std::from_chars(begin, end, seconds);
+    const auto [parsed_end, parse_error] = std::from_chars(begin, end, wire_seconds);
     if (parse_error == std::errc{} && parsed_end == end) {
+        const auto delta = seconds{wire_seconds};
         result.present = true;
-        if (seconds <= 0) {
+        if (delta <= seconds{0}) {
             result.delay = kRetryAfterFloor;
             return result;
         }
-        if (seconds > kRetryAfterCapSeconds) {
+        if (delta > kRetryAfterCapSeconds) {
             result.capped = true;
             result.delay = kRetryAfterCap;
-            result.note = "Retry-After " + std::to_string(seconds) + " s capped to 60 s";
+            result.note = "Retry-After " + std::to_string(wire_seconds) + " s capped to 60 s";
             return result;
         }
-        result.delay = std::chrono::seconds{seconds};
+        result.delay = milliseconds{delta};
         return result;
     }
     if (parse_error == std::errc::result_out_of_range) {
@@ -233,14 +233,14 @@ RetryAfterValue parse_retry_after(std::string_view value,
         result.delay = kRetryAfterFloor;
         return result;
     }
-    const std::int64_t delta = parsed_seconds - now_seconds;
+    const auto delta = seconds{parsed_seconds - now_seconds};
     if (delta > kRetryAfterCapSeconds) {
         result.capped = true;
         result.delay = kRetryAfterCap;
         result.note = "Retry-After date above 60 s capped to 60 s";
         return result;
     }
-    result.delay = std::chrono::seconds{delta};
+    result.delay = milliseconds{delta};
     return result;
 }
 
