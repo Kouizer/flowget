@@ -497,3 +497,22 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: Düzeltilmiş testler HEAD'de ASan'da 300/300 yeşil (Resume + SingleStream).
   Kural: zamanlamaya bağlı "maksimum" gözlemi yerine motorun garantili değişmezini iddia et;
   tekrarında payload'ı uzat veya örnekleme aralığını düşür, iddiayı gevşetme.
+
+### 2026-11-29 — Retry-After aritmetiği ham saniye tamsayılarıyla taşınıyordu (S6a birim denetimi)
+- Belirti: S6a birim denetiminde `retry_policy.h` arayüzünün tamamı `std::chrono` türlerindeydi, ama
+  `parse_retry_after` gövdesinde süre `std::int64_t seconds` olarak taşınıyor, 60 s tavanı ham sayıyla
+  karşılaştırılıyor ve milisaniyeye çevrim gövdeye dağılmış durumdaydı. Davranış doğruydu; risk aynı
+  fonksiyonda saniye ile milisaniyenin yan yana **ham sayı** olarak durmasıydı.
+- Kök neden: Süre, birimini yalnız değişken adında ve yorumda taşıyan ham tamsayı olarak saklanıyordu.
+  `kRetryAfterCapSeconds` gibi `.count()` ile türetilmiş değerler de karşılaştırmaya ham sayı olarak
+  giriyordu; sonraki bir değişiklikte `delay = seconds * 1000` benzeri bir satır sessizce yanlış birim
+  üretebilirdi.
+- Düzeltme: `parse_retry_after` tel formatındaki tam saniyeyi artık `std::chrono::seconds` olarak
+  taşıyor, tavan `std::chrono::seconds` ile karşılaştırılıyor ve milisaniyeye tek, açık bir
+  `milliseconds{delta}` dönüşümüyle **aralık kontrolünden sonra** geçiliyor. `backoff_delay` de
+  `.count()` yerine doğrudan `milliseconds` aritmetiği kullanıyor. Arayüzdeki süreler zaten
+  `milliseconds`/`seconds` idi (`retry_after`, backoff, tavanlar, toplam bekleme); test iddiaları
+  değişmedi.
+- Tekrarını önleyen kontrol: `retry_policy_test.cpp` `Retry-After` 30 → 30 000 ms, 60 → 60 000 ms
+  (tavansız) ve 120 → 60 000 ms (tavanlı) sınırlarını tam eşitlikle doğruluyor. Kural: süre
+  parametreleri `std::chrono` türüyle taşınır; tel formatı dışında ham saniye/ms tamsayısı yoktur.

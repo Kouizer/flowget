@@ -88,3 +88,7 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
 - **2026-11-26 — Commit bölme betiği pre-commit'ten sonra dosya üretti; CI clang-format düştü:**
   Hook, commit'lenecek **son** içerikte ve üretimden SONRA koşar. Kontrol: push öncesi temiz ağaçta
   `py -m pre_commit run --all-files`; çıktıda bütün satırlar "Passed".
+- **2026-11-29 — Retry-After aritmetiği ham saniye tamsayılarıyla taşınıyordu (S6a birim denetimi):**
+  Tel formatındaki tam saniyeyi `std::chrono::seconds` olarak taşı, tavanı `seconds` ile karşılaştır,
+  milisaniyeye tek açık dönüşümle aralık kontrolünden sonra geç. Kontrol: `parse_retry_after` sınır
+  testleri (30/60/120 s → 30 000/60 000/60 000 ms) tam eşitlikle.
