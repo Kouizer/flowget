@@ -516,3 +516,36 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: `retry_policy_test.cpp` `Retry-After` 30 → 30 000 ms, 60 → 60 000 ms
   (tavansız) ve 120 → 60 000 ms (tavanlı) sınırlarını tam eşitlikle doğruluyor. Kural: süre
   parametreleri `std::chrono` türüyle taşınır; tel formatı dışında ham saniye/ms tamsayısı yoktur.
+
+### 2026-11-29 — Windows'ta başarı sonrası sidecar silinemedi: paylaşım ihlali sessizce yutuluyordu
+- Belirti: Windows `ctest`'te `ResumeDownload.PublishesPeriodicCheckpointsDuringALongTransfer` bir kez
+  düştü. `Testing/Temporary/LastTest.log` (2026-11-28 20:11): `resume_download_test.cpp(410)` →
+  `Value of: file_exists(resume_sidecar_path(options.output_path))`, `Actual: true`,
+  `Expected: false`; test 3 187 ms sürdü, indirme `ok()` döndü ve gövde doğruydu, suite 83/84 geçti.
+  Aynı koşuda `saw_incomplete` iddiası geçtiği için (tek hata var) bu, "hiç checkpoint görülmedi"
+  türü **değildir**.
+- Kanıt: (1) Enstrümanlı pilot: 44 koşuda 1 silme hatası, koşu 29;
+  `Dosya başka bir işlem tarafından kullanıldığından bu işlem dosyaya erişemiyor` =
+  `ERROR_SHARING_VIOLATION` (32); **10 ms sonra yeniden deneme başarılı** (`ok=1 code=0`).
+  (2) Zaman damgalı 300 solo koşu: **0** silme hatası (4 030 sidecar okuması; okuma penceresi
+  ortalaması 18,0 ms — thread önceliklendirmesi dahil, handle ömrünün üst sınırı). (3) Tam `ctest`
+  yükü altında 100 koşu: **0** silme hatası. Toplam gözlenen oran 1/444 (~%0,23). (4) Deterministik
+  mekanizma (ayrı tanı programı): `std::ifstream` açıkken `std::filesystem::remove` → `code=32`,
+  aynı Win32 metni; handle kapanıp 10 ms beklendikten sonra silme başarılı.
+- Kök neden: Motor son checkpoint'i (`done == total`) sildiği dosyanın üzerine **mikrosaniyeler
+  önce** yazıyor; silme tek denemede yapılıyor ve sonucu `static_cast<void>(remove_file(...))` ile
+  **yutuluyor**. O anda dosyayı `FILE_SHARE_DELETE` vermeyen bir handle tutuyorsa (süreç içindeki tek
+  aday test yoklayıcısının `std::ifstream`'i — 32'yi deterministik üretiyor; Defender/indeksleyici
+  dışlanamadı) silme başarısız oluyor, sidecar kalıyor ve hata sessiz olduğu için yalnız testin
+  dosya-varlığı iddiası yakalıyor. Gerçek olayda tutucu **kanıtlanamadı**: 400 enstrümanlı koşuda
+  yeniden üretilmedi.
+- Düzeltme (PLAN — kod değişikliği için onay bekliyor, `tasks/todo.md` S6a flake): silmeyi
+  `remove_sidecar_best_effort` yardımcısına taşı: 4 deneme, 10/20/40 ms bekleme (toplam ≤70 ms);
+  son hatada `spdlog::warn` (ölümcül değil — sonraki koşu "zaten tam" yolundan siler). Test
+  yoklayıcısı `flowget::detail::read_file_utf8` (IStorage read_only, `FILE_SHARE_DELETE`) kullanır;
+  `EXPECT_FALSE(file_exists(...))` iddiası aynen kalır. İki yeni birim testi: kısa ihlal → retry
+  başarılı; bütçeden uzun ihlal → `false` + sidecar kalır.
+- Tekrarını önleyen kontrol: Plan uygulanınca aynı test 300 solo + 100 yüklü koşuda 0 silme hatası
+  vermeli; yeni birim testleri retry sözleşmesini (deneme sayısı, toplam bekleme, sonuç) sabitler.
+  Kural: başarı yolundaki temizlik silmeleri hatayı yutup tek denemede bırakılmaz; geçici paylaşım
+  ihlali kısa ve sınırlı bir retry ile karşılanır, kalıcı hata loglanır.

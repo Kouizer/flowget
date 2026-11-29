@@ -95,6 +95,24 @@ Tam plan, riskler, DoD ve kanıt: [S5b.md](archive/S5b.md); ölçümler: [measur
         ayrı özet); tidy sayısı; pre-commit iki kez.
   - [ ] Arşiv: `tasks/archive/S6a.md` + indekste 2-3 satır özet; ayrı commit.
 
+### S6a flake — başarı sonrası sidecar silme (ayrı iş, S6b1'den önce)
+
+Windows `ctest`'te `ResumeDownload.PublishesPeriodicCheckpointsDuringALongTransfer` bir kez düştü:
+`resume_download_test.cpp(410)` `EXPECT_FALSE(file_exists(sidecar))` → `Actual: true`. Ayrıntı ve tam
+kanıt: [`lessons-archive.md`](lessons-archive.md) (2026-11-29). Özet: hata `ERROR_SHARING_VIOLATION`
+(32), silme tek denemede ve hatası yutularak yapılıyor; pilot 1/44, solo **0/300**, tam `ctest` yükü
+altında **0/100**; 10 ms retry başarılı. "S6a'dan bağımsız" iddiası **kanıtlanmadı** (S6a motor çağrı
+yolunu değiştirmiyor; S6a öncesi HEAD'de yeniden üretim denenmedi).
+
+- [ ] **Onay bekliyor — motor:** `remove_sidecar_best_effort`: 4 deneme, 10/20/40 ms bekleme
+      (toplam ≤70 ms), son hatada `spdlog::warn` (ölümcül değil); başarı yolları
+      (`segmented_download.cpp`, `complete_transfer`, `forget_sidecar`).
+- [ ] **Onay bekliyor — test:** `resume_download_test.cpp` yoklayıcısı `flowget::detail::read_file_utf8`
+      (IStorage read_only, `FILE_SHARE_DELETE`) kullanır; `EXPECT_FALSE(file_exists(...))` aynen kalır.
+- [ ] **Onay bekliyor — testler:** kısa ihlal → retry başarılı; bütçeden uzun ihlal → `false` +
+      sidecar kalır; iki birim testi retry sözleşmesini sabitler.
+- [ ] Uygulanınca: aynı test 300 solo + 100 yüklü koşu, tam `ctest`, üç Linux preset'i.
+
 ## Sıradaki adımlar
 
 1. **S6** — plan koşullu onaylandı (2026-11-28): [S6-plan.md](S6-plan.md). S6a başlangıç onayı

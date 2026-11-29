@@ -92,3 +92,8 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
   Tel formatındaki tam saniyeyi `std::chrono::seconds` olarak taşı, tavanı `seconds` ile karşılaştır,
   milisaniyeye tek açık dönüşümle aralık kontrolünden sonra geç. Kontrol: `parse_retry_after` sınır
   testleri (30/60/120 s → 30 000/60 000/60 000 ms) tam eşitlikle.
+- **2026-11-29 — Windows'ta başarı sonrası sidecar silinemedi (paylaşım ihlali sessizce yutuldu):**
+  Silme tek denemeydi ve hatası `static_cast<void>` ile atılıyordu; `FILE_SHARE_DELETE` vermeyen
+  geçici bir okuyucu `ERROR_SHARING_VIOLATION` (32) üretti (test yoklayıcısı `ifstream` deterministik
+  olarak 32 veriyor; AV/indeksleyici dışlanamadı). Kontrol (plan, onay bekliyor): 4 deneme
+  10/20/40 ms + son hatada `warn`; test yoklayıcısı `read_file_utf8` kullanır.
