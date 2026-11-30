@@ -1,6 +1,7 @@
 # S6 — `RetryPolicy` + `RateLimiter` (plan)
 
-> Durum: **koşullu onay alındı** (2026-11-28). S6a başlangıcı ayrı onaya bağlı.
+> Durum: **koşullu onay alındı** (2026-11-28). **S6a tamamlandı (2026-11-30)**; plan + kanıt
+> [`archive/S6a.md`](archive/S6a.md) içinde. Sıradaki dilim S6b1.
 > Kapsam: `RetryPolicy` (ilerleme tabanlı deneme bütçesi, üstel geri çekilme + jitter, `Retry-After`,
 > 403/429/503 sınıflandırması, bağlantı bütçesi), `RateLimiter` (mutex'li global token bucket,
 > `CURL_WRITEFUNC_PAUSE`), CLI `--rate-limit`.
@@ -44,17 +45,10 @@
 
 ## 2. Dilimler ve bitti ölçütleri
 
-### S6a — `RetryPolicy` saf mantık + birim testleri
+### S6a — `RetryPolicy` saf mantık + birim testleri (TAMAMLANDI, 2026-11-30)
 
-- `core/include/flowget/retry_policy.h`, `core/src/retry_policy.cpp`,
-  `tests/unit/retry_policy_test.cpp`.
-- Sınıflandırma (`classify`), ilerleme bildirimi (`note_progress`), üstel geri çekilme + jitter,
-  `Retry-After` (saniye + HTTP-date), ardışık ilerlemesiz deneme ve bekleme tavanları, iptal.
-  Saat ve rastgele kaynak enjekte edilir; `sleep` yok.
-- **Bitti:** sınıflandırma tablosu (403 iki hâli dahil), jitter sınırları, `Retry-After`
-  tavanı/past date/bozuk değer + tavan log notu, ilerleme sıfırlaması, deneme ve süre tavanı, iptal
-  testleri yeşil; **mevcut tüm entegrasyon testleri aynen geçer**; `ctest` yeşil; clang-tidy baseline
-  **5**'i aşmaz; `check_linux.ps1` üç preset PASSED.
+`RetryPolicy` saf mantığı + birim testleri; Windows `ctest` 3/3, üç Linux preset PASSED, tidy **5 =
+baseline**. Tam plan, bitti ölçütleri, kanıt ve commit listesi: [`archive/S6a.md`](archive/S6a.md).
 
 ### S6b1 — Sınıflandırma + `retry_after` taşıma + probe/tek akış retry
 
@@ -521,6 +515,6 @@ düşünülebilir.
 
 - [x] Plan **koşullu onaylandı** (2026-11-28): koşullar plana işlendi (1 = bu taşıma; 2-8 = tablodaki
       bölümler).
-- [ ] S6a başlangıcı için ayrı onay.
+- [x] S6a başlangıcı için ayrı onay (2026-11-28) ve dilim kapanışı (2026-11-30).
 - [ ] Onaydan sonra her dilim sonunda build + `ctest` + `check_linux.ps1` + tidy kanıtı ve ayrı
       commit; push yok.

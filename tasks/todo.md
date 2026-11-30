@@ -1,7 +1,8 @@
 # FlowGet — Yol Haritası (todo)
 
 > Onay durumu: **ONAYLANDI** — M0 ve M1'in S5b'ye kadarki dilimleri tamamlandı; **S6 planı koşullu
-> onaylandı (2026-11-28), S6a başlangıcı onay bekliyor** (ayrıntı: [S6-plan.md](S6-plan.md)).
+> onaylandı (2026-11-28), S6a tamamlandı (2026-11-30); sıradaki dilim S6b1** (ayrıntı:
+> [S6-plan.md](S6-plan.md)).
 > Kural: Bir madde ancak **kanıtıyla** (test çıktısı, ölçüm, CI linki) kapatılır.
 > **Arşiv:** biten dilimlerin tam planı ve kanıtı [`tasks/archive/`](archive/) altında; ölçüm tabloları
 > [`tasks/measurements.md`](measurements.md). Bu dosya yalnız indekstir; ayrıntı için arşive bak.
@@ -32,7 +33,8 @@
 | S5a-2a | Motor + `Downloader` (resume, checkpoint) | **TAMAMLANDI** | [S5a-2a.md](archive/S5a-2a.md) |
 | S5a-2b | CLI, Ctrl+C, gerçek süreç testleri | **TAMAMLANDI** | [S5a-2b.md](archive/S5a-2b.md) |
 | S5b | Tek akış devamı + kayıp/performans ölçümleri | **TAMAMLANDI** | [S5b.md](archive/S5b.md) |
-| S6 | `RetryPolicy` + `RateLimiter` | **PLAN (S6a onayı bekliyor)** | [S6-plan.md](S6-plan.md) |
+| S6a | `RetryPolicy` saf mantık + birim testleri | **TAMAMLANDI** | [S6a.md](archive/S6a.md) |
+| S6b1–S6e | Retry entegrasyonu, `ConnectionBudget`, `RateLimiter`, CLI, ölçüm | PLAN | [S6-plan.md](S6-plan.md) |
 | S7 | `DynamicSplitter` + benchmark tablosu | | bu dosya |
 | S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS | | bu dosya |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
@@ -68,6 +70,10 @@ kesintiden sonra devam ettirilebilir indirmek; UI yok.
   84 entegrasyon + 3 süreç), üç Linux preset PASSED, tidy **5**. Kill -9 kaybı 3/3 **~1,01 s**;
   200 MiB A/B 40 çiftte **1,058** GA [1,039; 1,071], 1 GiB 20 çiftte 0,943 [0,777; 1,123].
   → [S5b.md](archive/S5b.md)
+- **S6a** — `RetryPolicy` saf mantığı + sınıflandırma/backoff/`Retry-After`/tavan/iptal birim
+  testleri; Windows `ctest` 3/3 (46,66 s), üç Linux preset PASSED, tidy **5 = baseline**; sidecar silme
+  flake'i sınırlı retry + `SHARE_DELETE` okuyucuyla kapatıldı (300+100 koşu 0/400; asıl kanıt
+  mekanizma + iki birim testi). → [S6a.md](archive/S6a.md)
 
 ## S5b — tek akış devamı + ölçümler (TAMAMLANDI)
 
@@ -75,53 +81,20 @@ kesintiden sonra devam ettirilebilir indirmek; UI yok.
 `done` → `Range: bytes=N-` + `If-Range`, 200 → sıfırdan; validatorsüz/boyutsuz yanıtta sidecar yok.
 Tam plan, riskler, DoD ve kanıt: [S5b.md](archive/S5b.md); ölçümler: [measurements.md](measurements.md).
 
-## S6 — `RetryPolicy` + `RateLimiter` (S6a başladı)
+## S6 — `RetryPolicy` + `RateLimiter` (S6a tamamlandı, sıradaki S6b1)
 
 - Kapsam: `RetryPolicy` (ilerleme tabanlı deneme bütçesi, `Retry-After`, 403/429/503), `RateLimiter`
   (mutex'li global token bucket + `CURL_WRITEFUNC_PAUSE`), CLI `--rate-limit`; dilimler S6a, S6b1,
   S6b2, S6c, S6d, S6e.
 - Tam plan (sınıflandırma tablosu, testler, bitti ölçütleri, ölçüm planı): [S6-plan.md](S6-plan.md).
-- [x] S6a başlangıç onayı (2026-11-28).
-- S6a adımları (yalnız saf mantık; motorlara dokunulmaz):
-  - [x] `core/include/flowget/retry_policy.h`: adlandırılmış sabitler, `RetryClass`/`RetryInput`/
-        `RetryDecision`, `classify`, `backoff_delay`, `parse_retry_after`, enjekte saat/rastgele ile
-        `RetryPolicy` (sleep/thread yok).
-  - [x] `core/src/retry_policy.cpp`: sınıflandırma tablosu (403 iki hâli), üstel backoff + equal
-        jitter, `Retry-After` (saniye/HTTP-date/past/bozuk/60 s tavan + tek `spdlog::warn`),
-        ilerleme bütçesi (≥64 KiB sıfırlama), bekleme + duvar tavanı, iptal.
-  - [x] `tests/unit/retry_policy_test.cpp` + `tests/CMakeLists.txt`: tablo satırları, jitter
-        alt/üst sınırı, `Retry-After` uçları, 5 deneme/120 s tavanları, 64 KiB sıfırlaması, iptal.
-  - [x] Kanıt: Windows build + `ctest`; `check_linux.ps1` → `build/check_linux_s6a.log` (üç preset
-        ayrı özet); tidy sayısı; pre-commit iki kez.
-  - [ ] Arşiv: `tasks/archive/S6a.md` + indekste 2-3 satır özet; ayrı commit.
-
-### S6a flake — başarı sonrası sidecar silme (ayrı iş, S6b1'den önce)
-
-Windows `ctest`'te `ResumeDownload.PublishesPeriodicCheckpointsDuringALongTransfer` bir kez düştü:
-`resume_download_test.cpp(410)` `EXPECT_FALSE(file_exists(sidecar))` → `Actual: true`. Ayrıntı ve tam
-kanıt: [`lessons-archive.md`](lessons-archive.md) (2026-11-29). Özet: hata `ERROR_SHARING_VIOLATION`
-(32), silme tek denemede ve hatası yutularak yapılıyor; pilot 1/44, solo **0/300**, tam `ctest` yükü
-altında **0/100**; 10 ms retry başarılı. "S6a'dan bağımsız" iddiası **kanıtlanmadı** (S6a motor çağrı
-yolunu değiştirmiyor; S6a öncesi HEAD'de yeniden üretim denenmedi).
-
-- [x] **Motor:** `forget_sidecar_after_success`: 10 deneme, 10 ms bekleme (toplam ≤90 ms), iptal her
-      denemede; yalnız geçici kodlar (32/5/33) yeniden denenir, son hatada `spdlog::warn` (ölümcül
-      değil). Yalnız başarı yollarında: boş dosya, "zaten tam", tek akış `complete_transfer`,
-      segmentli tamamlanma. Linux davranışı değişmez. Commit `8d771df`.
-- [x] **Test:** sidecar okuyan bütün yardımcılar `flowget::detail::read_file_utf8`
-      (IStorage read_only, `FILE_SHARE_DELETE`) kullanır; `EXPECT_FALSE(file_exists(...))` aynen
-      kalır. Commit `81c1be4`.
-- [x] **Testler:** `ForgetSidecarAfterSuccessWaitsOutAShortShareViolation` (40 ms tutan handle →
-      başarılı silme) ve `ForgetSidecarAfterSuccessWarnsWhenTheHolderNeverReleases` (kalıcı tutucu →
-      `false` + uyarı + sidecar kalır).
-- [x] Uygulandı: aynı test **300 solo** + **100 sürekli `ctest` yükü altında** → **0/400 hata**
-      ("regresyon yok" kanıtı; asıl kanıt iki birim testi + mekanizma); tam `ctest` ve üç Linux
-      preset'i kanıtı aşağıdaki S6a kanıt bloğunda.
+- **S6a TAMAMLANDI (2026-11-30):** `RetryPolicy` saf mantığı + birim testleri; Windows `ctest` 3/3
+  (46,66 s), üç Linux preset PASSED, tidy **5 = baseline**; başarı sonrası sidecar silme flake'i
+  kapatıldı. Plan + kanıt + commit listesi: [S6a.md](archive/S6a.md).
 
 ## Sıradaki adımlar
 
-1. **S6** — plan koşullu onaylandı (2026-11-28): [S6-plan.md](S6-plan.md). S6a başlangıç onayı
-   bekleniyor; sonra S6a → S6b1 → S6b2 → S6c → S6d → S6e, her dilim kendi kanıtıyla kapanır.
+1. **S6b1** — sınıflandırma + `retry_after` taşıma + probe/tek akış retry
+   ([S6-plan.md](S6-plan.md) §2). Sonra S6b2 → S6c → S6d → S6e; her dilim kendi kanıtıyla kapanır.
 2. **S7** — `DynamicSplitter` (EWMA) + benchmark tablosu; aşağıdaki tabanla yeniden ölçüm.
 
 ## M1 kalan işler (S6–S8, test altyapısı, tuzaklar)
