@@ -499,6 +499,118 @@ DownloadSummary completed_summary(const DownloadOptions& options,
     return summary;
 }
 
+struct RetryRun {
+    AttemptResult attempt;
+    bool resumed_any = false;
+    std::int64_t first_resumed_from = 0;
+    std::string resume_note;
+};
+
+// Runs attempts until one completes, a failure is not retryable, or the retry budget is spent.
+// `high_water` is the greatest offset this download has reached; only an increase of at least the
+// progress threshold counts as progress, and it is evaluated once per attempt, after the attempt
+// ended. A server that ignores Range therefore cannot reset the budget by rewriting the same prefix
+// from zero on every attempt (S6b1 deviation A).
+RetryRun run_with_retries(HttpClient& client,
+                          const DownloadOptions& options,
+                          IStorage& storage,
+                          const std::string& sidecar_path,
+                          const ProgressCallback& on_progress,
+                          const std::atomic<bool>* cancel,
+                          std::chrono::milliseconds checkpoint_interval,
+                          ResumeState resume_state,
+                          bool have_resume,
+                          std::string resume_note) {
+    RetryRun run;
+    run.resume_note = std::move(resume_note);
+    RetryPolicy policy = make_retry_policy(options.retry);
+    std::int64_t high_water = have_resume ? resume_state.bytes_done() : 0;
+    bool prior_success = high_water > 0;
+    run.resumed_any = have_resume;
+    run.first_resumed_from = high_water;
+
+    AttemptResult attempt;
+    for (;;) {
+        attempt = run_attempt(client,
+                              options,
+                              storage,
+                              sidecar_path,
+                              on_progress,
+                              cancel,
+                              checkpoint_interval,
+                              have_resume ? &resume_state : nullptr);
+
+        if (attempt.restart_fresh) {
+            // The sidecar contradicts the server's 206. Abandon the resume, drop the durable prefix
+            // and repeat once from zero, exactly like before S6. This is the existing
+            // resume_invalidated path, not a retry, so it consumes no retry budget.
+            static_cast<void>(storage.close());
+            detail::forget_sidecar(sidecar_path);
+            run.resume_note = "restarted from zero: the server no longer matches the sidecar";
+            have_resume = false;
+            run.resumed_any = false;
+            prior_success = false;
+            high_water = 0;
+            continue;
+        }
+
+        const std::int64_t offset = attempt.summary.bytes_written;
+        if (offset > high_water) {
+            const std::int64_t delta = offset - high_water;
+            high_water = offset;
+            policy.note_progress(delta);
+        }
+        if (offset > 0) {
+            prior_success = true;
+        }
+        if (attempt.completed) {
+            break;
+        }
+
+        const bool cancel_requested = cancel != nullptr && cancel->load(std::memory_order_relaxed);
+        const RetryInput input =
+            detail::make_retry_input(attempt.summary.http, prior_success, cancel_requested);
+        const RetryDecision decision =
+            policy.on_failure(input, attempt.summary.http.response.retry_after);
+        if (!decision.retry) {
+            break;
+        }
+
+        const auto deadline = std::chrono::steady_clock::now() + decision.delay;
+        if (!detail::wait_until(deadline, cancel)) {
+            // Ctrl+C during the backoff: the failed attempt already published its checkpoint.
+            attempt.summary.http.error = HttpError::aborted;
+            attempt.summary.message = "download cancelled";
+            break;
+        }
+
+        // The next attempt resumes from the durable sidecar, never from bytes written by this
+        // process: without a validator no sidecar exists, and the request starts from zero (S5,
+        // deviation B). `done` only advances after a successful checkpoint.
+        have_resume = false;
+        detail::LoadedSidecar loaded = detail::load_sidecar(sidecar_path);
+        if (!loaded.exists || !loaded.discard_reason.empty()) {
+            if (loaded.exists) {
+                detail::forget_sidecar(sidecar_path);
+            }
+            continue;
+        }
+        if (!resume_mismatch(loaded.state, options).empty()) {
+            detail::forget_sidecar(sidecar_path);
+            continue;
+        }
+        resume_state = std::move(loaded.state);
+        have_resume = true;
+        if (!run.resumed_any) {
+            run.first_resumed_from = resume_state.bytes_done();
+        }
+        run.resumed_any = true;
+    }
+
+    run.attempt = std::move(attempt);
+    return run;
+}
+
 } // namespace
 
 SingleStreamDownloader::SingleStreamDownloader(HttpClient& client) : client_(client) {}
@@ -559,96 +671,20 @@ DownloadSummary SingleStreamDownloader::download(const DownloadOptions& options,
         return completed_summary(options, resume_state, resume_note);
     }
 
-    const std::int64_t resumed_from = have_resume ? resume_state.bytes_done() : 0;
     std::unique_ptr<IStorage> storage = make_storage();
 
-    // Retry state (S6 plan §4/§6). `high_water` is the greatest offset this download has reached;
-    // only an increase of at least kProgressResetBytes counts as progress, and it is evaluated once
-    // per attempt, after the attempt ended. A server that ignores Range therefore cannot reset the
-    // budget by rewriting the same prefix from zero on every attempt (deviation A).
-    RetryPolicy policy = make_retry_policy(options.retry);
-    std::int64_t high_water = resumed_from;
-    bool prior_success = resumed_from > 0;
-    bool resumed_any = have_resume;
-    std::int64_t first_resumed_from = have_resume ? resumed_from : 0;
-
-    AttemptResult attempt;
-    for (;;) {
-        attempt = run_attempt(client_,
-                              options,
-                              *storage,
-                              sidecar_path,
-                              on_progress,
-                              cancel,
-                              settings.checkpoint_interval,
-                              have_resume ? &resume_state : nullptr);
-
-        if (attempt.restart_fresh) {
-            // The sidecar contradicts the server's 206. Abandon the resume, drop the durable prefix
-            // and repeat once from zero, exactly like before S6. This is the existing
-            // resume_invalidated path, not a retry, so it consumes no retry budget.
-            static_cast<void>(storage->close());
-            detail::forget_sidecar(sidecar_path);
-            resume_note = "restarted from zero: the server no longer matches the sidecar";
-            have_resume = false;
-            resumed_any = false;
-            prior_success = false;
-            high_water = 0;
-            continue;
-        }
-
-        const std::int64_t offset = attempt.summary.bytes_written;
-        if (offset > high_water) {
-            const std::int64_t delta = offset - high_water;
-            high_water = offset;
-            policy.note_progress(delta);
-        }
-        if (offset > 0) {
-            prior_success = true;
-        }
-        if (attempt.completed) {
-            break;
-        }
-
-        const bool cancel_requested = cancel != nullptr && cancel->load(std::memory_order_relaxed);
-        const RetryInput input =
-            detail::make_retry_input(attempt.summary.http, prior_success, cancel_requested);
-        const RetryDecision decision =
-            policy.on_failure(input, attempt.summary.http.response.retry_after);
-        if (!decision.retry) {
-            break;
-        }
-
-        const auto deadline = std::chrono::steady_clock::now() + decision.delay;
-        if (!detail::wait_until(deadline, cancel)) {
-            // Ctrl+C during the backoff: the failed attempt already published its checkpoint.
-            attempt.summary.http.error = HttpError::aborted;
-            attempt.summary.message = "download cancelled";
-            break;
-        }
-
-        // The next attempt resumes from the durable sidecar, never from bytes written by this
-        // process: without a validator no sidecar exists, and the request starts from zero (S5,
-        // deviation B). `done` only advances after a successful checkpoint.
-        have_resume = false;
-        detail::LoadedSidecar loaded = detail::load_sidecar(sidecar_path);
-        if (!loaded.exists || !loaded.discard_reason.empty()) {
-            if (loaded.exists) {
-                detail::forget_sidecar(sidecar_path);
-            }
-            continue;
-        }
-        if (!resume_mismatch(loaded.state, options).empty()) {
-            detail::forget_sidecar(sidecar_path);
-            continue;
-        }
-        resume_state = std::move(loaded.state);
-        have_resume = true;
-        if (!resumed_any) {
-            first_resumed_from = resume_state.bytes_done();
-        }
-        resumed_any = true;
-    }
+    RetryRun run = run_with_retries(client_,
+                                    options,
+                                    *storage,
+                                    sidecar_path,
+                                    on_progress,
+                                    cancel,
+                                    settings.checkpoint_interval,
+                                    std::move(resume_state),
+                                    have_resume,
+                                    std::move(resume_note));
+    resume_note = std::move(run.resume_note);
+    AttemptResult& attempt = run.attempt;
 
     if (!attempt.bad_response.empty()) {
         attempt.summary.http.error = HttpError::internal;
@@ -660,9 +696,9 @@ DownloadSummary SingleStreamDownloader::download(const DownloadOptions& options,
         summary.resumed = false;
         summary.resumed_from_bytes = 0;
         resume_note = "restarted from zero: the server answered 200 to the range request";
-    } else if (resumed_any) {
+    } else if (run.resumed_any) {
         summary.resumed = true;
-        summary.resumed_from_bytes = first_resumed_from;
+        summary.resumed_from_bytes = run.first_resumed_from;
     }
     summary.resume_note = resume_note;
     return summary;

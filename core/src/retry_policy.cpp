@@ -277,7 +277,7 @@ RetryPolicy::RetryPolicy(SteadyClock steady_clock,
                          Random random,
                          RetrySettings settings)
     : steady_clock_(std::move(steady_clock)), wall_clock_(std::move(wall_clock)),
-      random_(std::move(random)), settings_(std::move(settings)), last_progress_(steady_clock_()) {}
+      random_(std::move(random)), settings_(settings), last_progress_(steady_clock_()) {}
 
 void RetryPolicy::note_progress(std::int64_t bytes) {
     if (bytes <= 0 || attempt_progressed_) {
