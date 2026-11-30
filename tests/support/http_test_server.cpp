@@ -303,6 +303,9 @@ bool write_head(SocketHandle socket, const Response& response) {
     for (const auto& [name, value] : response.headers) {
         head += name + ": " + value + "\r\n";
     }
+    if (!response.retry_after.empty() && response.headers.count("Retry-After") == 0) {
+        head += "Retry-After: " + response.retry_after + "\r\n";
+    }
     if (response.chunked) {
         head += "Transfer-Encoding: chunked\r\n";
     } else if (!response.omit_content_length) {
@@ -412,7 +415,7 @@ struct HttpTestServer::Impl {
     void handle_connection(SocketHandle client) {
         Request request;
         if (read_request(client, request)) {
-            requests.fetch_add(1);
+            request.index = requests.fetch_add(1);
 
             const int concurrent = active_connections.fetch_add(1, std::memory_order_relaxed) + 1;
             int observed = peak_connections.load(std::memory_order_relaxed);

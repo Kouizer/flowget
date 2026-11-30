@@ -16,6 +16,9 @@ struct Request {
     std::string target;
     // Header names are lowercased; values are trimmed.
     std::map<std::string, std::string> headers;
+    // 0-based index of this request in the server's lifetime. A handler can use it to script a
+    // sequence (status codes, drops, Retry-After) without keeping its own counter.
+    std::size_t index = 0;
 };
 
 struct Response {
@@ -46,6 +49,8 @@ struct Response {
     // Accept the request but never write a response. The connection is closed by the client (or by
     // server teardown), which makes "GET is fine, HEAD stalls" reproducible in one handler.
     bool stall = false;
+    // Convenience for the S6 retry tests: written as a `Retry-After` header when non-empty.
+    std::string retry_after;
 };
 
 // Minimal blocking HTTP/1.1 server for tests: loopback only, one thread per connection, one request
