@@ -252,6 +252,84 @@ TEST(SegmentedDownload, FallsBackWhenSegmentAnswersWith200) {
     EXPECT_EQ(read_file(options.output_path), payload);
 }
 
+// S6b2 will turn an HTTP error on a segment into a retry instead of a fallback. Pin today's
+// behaviour first so that change is deliberate: a non-206 segment currently counts as a
+// "mismatch", aborts the other ranges and retries the whole file over one connection.
+TEST(SegmentedDownload, FallsBackWhenSegmentAnswers503) {
+    const std::string payload = make_payload(kPayloadSize);
+    HttpTestServer server([&payload](const Request& request) {
+        const std::optional<ByteRange> range = requested_range(request);
+        if (!range.has_value()) {
+            Response response;
+            response.status = 200;
+            response.body = payload;
+            return response;
+        }
+        if (is_probe_request(request)) {
+            Response response;
+            response.status = 206;
+            response.headers["Content-Range"] = "bytes 0-0/" + std::to_string(payload.size());
+            response.body = payload.substr(0, 1);
+            return response;
+        }
+        Response response;
+        response.status = 503;
+        response.headers["Retry-After"] = "1";
+        response.body = "busy";
+        return response;
+    });
+
+    HttpClient client;
+    Downloader downloader{client};
+
+    DownloadOptions options = make_options(server, "segment-503.bin");
+    const DownloadSummary summary = downloader.download(options);
+
+    ASSERT_TRUE(summary.ok()) << summary.message;
+    EXPECT_TRUE(summary.fallback);
+    EXPECT_NE(summary.fallback_reason.find("instead of 206"), std::string::npos)
+        << summary.fallback_reason;
+    EXPECT_EQ(summary.connections, 1);
+    EXPECT_EQ(read_file(options.output_path), payload);
+}
+
+TEST(SegmentedDownload, FallsBackWhenSegmentAnswers404) {
+    const std::string payload = make_payload(kPayloadSize);
+    HttpTestServer server([&payload](const Request& request) {
+        const std::optional<ByteRange> range = requested_range(request);
+        if (!range.has_value()) {
+            Response response;
+            response.status = 200;
+            response.body = payload;
+            return response;
+        }
+        if (is_probe_request(request)) {
+            Response response;
+            response.status = 206;
+            response.headers["Content-Range"] = "bytes 0-0/" + std::to_string(payload.size());
+            response.body = payload.substr(0, 1);
+            return response;
+        }
+        Response response;
+        response.status = 404;
+        response.body = "gone";
+        return response;
+    });
+
+    HttpClient client;
+    Downloader downloader{client};
+
+    DownloadOptions options = make_options(server, "segment-404.bin");
+    const DownloadSummary summary = downloader.download(options);
+
+    ASSERT_TRUE(summary.ok()) << summary.message;
+    EXPECT_TRUE(summary.fallback);
+    EXPECT_NE(summary.fallback_reason.find("instead of 206"), std::string::npos)
+        << summary.fallback_reason;
+    EXPECT_EQ(summary.connections, 1);
+    EXPECT_EQ(read_file(options.output_path), payload);
+}
+
 TEST(SegmentedDownload, FallsBackOnContentRangeMismatch) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload](const Request& request) {
