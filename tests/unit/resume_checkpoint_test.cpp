@@ -1,12 +1,12 @@
 #include <flowget/resume_state.h>
 #include <flowget/storage.h>
 
+#include "file_replace.h"
 #include "resume_checkpoint.h"
 
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -92,9 +92,17 @@ std::filesystem::path make_temp_dir() {
     return directory;
 }
 
+// Sidecar reads go through the same IStorage read_only path the engine uses
+// (FILE_SHARE_READ|WRITE|DELETE); an ifstream would not share delete on Windows.
 std::string read_text(const std::filesystem::path& path) {
-    std::ifstream file{path, std::ios::binary};
-    return std::string{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+    const std::u8string bytes = path.u8string();
+    const std::string utf8{bytes.begin(), bytes.end()};
+    std::string contents;
+    std::string error;
+    EXPECT_TRUE(
+        flowget::detail::read_file_utf8(utf8, flowget::kMaxResumeStateBytes, contents, error))
+        << error;
+    return contents;
 }
 
 void write_text(const std::filesystem::path& path, const std::string& text) {

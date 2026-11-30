@@ -4,6 +4,7 @@
 #include <flowget/resume_state.h>
 #include <flowget/storage.h>
 
+#include "file_replace.h"
 #include "support/http_test_server.h"
 
 #include <algorithm>
@@ -113,8 +114,16 @@ bool file_exists(const std::string& utf8_path) {
     return std::filesystem::exists(from_utf8(utf8_path));
 }
 
+// Same reader the engine uses: IStorage::open(read_only) passes FILE_SHARE_READ|WRITE|DELETE, so a
+// poller cannot lock the sidecar against the engine's own atomic rename or final delete
+// (tasks/lessons.md, 2026-11-29). An ifstream would not share delete on Windows.
 std::string read_sidecar(const std::string& output_path) {
-    return read_file(flowget::resume_sidecar_path(output_path));
+    std::string contents;
+    std::string error;
+    EXPECT_TRUE(flowget::detail::read_file_utf8(
+        flowget::resume_sidecar_path(output_path), kMaxResumeStateBytes, contents, error))
+        << error;
+    return contents;
 }
 
 void write_sidecar(const std::string& output_path, std::string_view contents) {
@@ -380,10 +389,15 @@ TEST(ResumeDownload, PublishesPeriodicCheckpointsDuringALongTransfer) {
     std::atomic<bool> saw_incomplete{false};
     std::jthread poller{[&options, &payload, &stop, &saw_incomplete] {
         while (!stop.load(std::memory_order_relaxed)) {
-            const std::string sidecar = flowget::resume_sidecar_path(options.output_path);
-            if (file_exists(sidecar)) {
-                const ResumeParseResult parsed =
-                    parse_resume_state(read_sidecar(options.output_path));
+            // Read through the engine's own share-mode-aware reader. The sidecar may disappear
+            // between two polls (final flush), which read_file_utf8 reports as a plain failure.
+            std::string contents;
+            std::string error;
+            if (flowget::detail::read_file_utf8(flowget::resume_sidecar_path(options.output_path),
+                                                kMaxResumeStateBytes,
+                                                contents,
+                                                error)) {
+                const ResumeParseResult parsed = parse_resume_state(contents);
                 if (parsed.ok()) {
                     // The engine also publishes a full-size checkpoint when the last segment
                     // finishes and removes it after the final flush; whether the poller observes

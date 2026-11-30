@@ -85,6 +85,17 @@ std::string read_file(const std::string& utf8_path) {
     return std::string{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
 }
 
+// Sidecar reads use the engine's reader (FILE_SHARE_READ|WRITE|DELETE); an ifstream does not share
+// delete on Windows (tasks/lessons.md, 2026-11-29).
+std::string read_sidecar_file(const std::string& utf8_path) {
+    std::string contents;
+    std::string error;
+    EXPECT_TRUE(
+        flowget::detail::read_file_utf8(utf8_path, flowget::kMaxResumeStateBytes, contents, error))
+        << error;
+    return contents;
+}
+
 void write_prefix(const std::string& utf8_path, const std::string& payload, std::int64_t size) {
     std::ofstream file{from_utf8(utf8_path), std::ios::binary | std::ios::trunc};
     ASSERT_GE(static_cast<std::int64_t>(payload.size()), size);
@@ -468,7 +479,7 @@ TEST_F(SegmentedEngineTest, FlushFailureEndsWithIoAndKeepsTheOldSidecar) {
 
     EXPECT_EQ(outcome.summary.http.error, HttpError::io);
     EXPECT_NE(outcome.summary.message.find("flush"), std::string::npos) << outcome.summary.message;
-    EXPECT_EQ(read_file(sidecar), previous);
+    EXPECT_EQ(read_sidecar_file(sidecar), previous);
     EXPECT_FALSE(file_exists(sidecar + ".tmp"));
     EXPECT_TRUE(file_exists(download.output_path));
 }
