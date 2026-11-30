@@ -52,13 +52,19 @@ baseline**. Tam plan, bitti ölçütleri, kanıt ve commit listesi: [`archive/S6
 
 ### S6b1 — Sınıflandırma + `retry_after` taşıma + probe/tek akış retry
 
-- `HttpResponse` ve `ProbeResult`'a `retry_after` (ham başlık) alanı; transport ve segment header
-  parser doldurur. `Transfer`'a `error_status` + `retry_after` eklenir (S6b2'de kullanılır).
+- `HttpResponse` ve `ProbeResult`'a `retry_after` (ham başlık) alanı; **yalnız**
+  `curl_transport.cpp` doldurur. `Transfer::error_status` / `Transfer::retry_after` ve segment
+  header parser'ı **S6b2'ye kaydı**: S6b1 `segmented_download.cpp`'ye dokunmaz.
 - Probe: yalnız otoriter ranged GET'in geçici hatası denenir; HEAD hatası eskisi gibi sessizce
-  atlanır. 404/403 (önceki başarı yok) probe'da kalıcıdır.
-- Tek akış: `run_attempt` çevresinde retry döngüsü; başarısız denemeden sonra `finish_transfer`'ın
-  yayınladığı checkpoint'ten `Range: bytes=done-` + `If-Range`; 200 → mevcut davranış (sıfırdan).
+  atlanır. 404/403 (önceki başarı yok) probe'da kalıcıdır. Denemeler tükenirse sonuç bugünkü
+  davranışla aynıdır (son hata raporlanır).
+- Tek akış: `run_attempt` çevresinde retry döngüsü; validator varsa başarılı checkpoint'ten
+  `Range: bytes=done-` + `If-Range`; validator yoksa retry **sıfırdan** başlar (S5 kararı: validator
+  yok → resume yok; süreç içi ofsetten Range devamı yok). 200 → mevcut davranış (sıfırdan).
 - İlerleme tabanlı deneme bütçesi ve iptal edilebilir bekleme (§4, §6).
+- **Test hızı:** `DownloadOptions` içinde retry ayarı (`RetrySettings`: taban backoff, tavan, deneme
+  ve bekleme tavanları, `Retry-After` tavanı). Varsayılanlar plandaki üretim değerleridir; testler
+  milisaniye kullanır.
 - **Bitti:** kopan bağlantı, 429, 503, 500, 404 (retry yok), 403 (ilk istek kalıcı / ilerlemeden
   sonra throttle) entegrasyon testleri; ikinci isteğin `Range` başlangıcı `done` ile eşleşiyor;
   **20 kez kopup her seferinde ilerleyen indirme tamamlanır**; `Retry-After` tavanı loglanır; SHA-256
@@ -163,10 +169,14 @@ Sabitler (`retry_policy.h`, adlandırılmış; sihirli sayı yok):
 
 Kurallar:
 
-1. `note_progress(bytes)` her yazılan chunk'ta çağrılır; deneme içi toplam **64 KiB**'i geçtiği anda
-   `consecutive_failures = 0`, `wait_spent = 0`, `last_progress = now` (deneme başına bir kez).
-   Böylece bir deneme ilerledikten sonra kopsa bile "başarısız deneme" sayılmaz.
-2. `on_failure()` yalnız bu denemede 64 KiB'e ulaşılmadıysa `consecutive_failures++` yapar.
+1. **İlerleme = indirmenin high-water ofseti.** Bir deneme "ilerledi" sayılır yalnız indirmenin önceki
+   en yüksek ofseti (high-water) **≥ 64 KiB** arttıysa; yazılan bayt sayısı tek başına yetmez.
+   Değerlendirme deneme **sonunda** yapılır; yazma callback'ine iş eklenmez. High-water, 200 ile
+   sıfırdan başlayan denemelerde **sıfırlanmaz**: Range'i yok sayan sunucu her denemede 128 KiB yazıp
+   koparsa ikinci denemeden itibaren ilerleme yoktur ve bütçe tükenir (sonsuz döngü olmaz).
+   `note_progress(high_water_delta)` deneme sonunda bir kez çağrılır; eşik geçilince
+   `consecutive_failures = 0`, `wait_spent = 0`, `last_progress = now`.
+2. `on_failure()` yalnız bu denemede high-water ≥ 64 KiB artmadıysa `consecutive_failures++` yapar.
 3. Retry kararı: `consecutive_failures < 5` **ve** `wait_spent + delay ≤ 120 s` **ve**
    `retry_at ≤ last_progress + 120 s`. Aksi hâlde terminal: son hata (`timeout`/`connect`) döner.
 4. Sayaç sıfırlanınca bekleme toplamı da sıfırlanır; 20 kopmalı indirme (her seferinde ≥64 KiB
@@ -181,8 +191,8 @@ duvar saati tavanı, sıfırlama sonrası yeni bütçe.
 ## 5. `Retry-After` taşıma, tavan ve log
 
 - `HttpResponse::retry_after` ve `ProbeResult::retry_after`: ham başlık değeri (`std::string`), ayrıştırma
-  politikada. Transport (`curl_transport.cpp`) ve segment parser (`segmented_download.cpp`) doldurur;
-  `Transfer::retry_after` + `Transfer::error_status` S6b2'de kullanılır.
+  politikada. S6b1'de yalnız transport (`curl_transport.cpp`) doldurur; segment header parser'ı,
+  `Transfer::retry_after` + `Transfer::error_status` **S6b2'de** eklenir.
 - Ayrıştırma: `std::from_chars` ile saniye; değilse `curl_getdate` (RFC 7231 HTTP-date). `curl_getdate`
   `-1` dönebilir; `time_t` taşması kontrol edilir.
 - Tavan **60 s**. Değer 60 s'den büyükse **60 s'ye kırpılır** ve
@@ -208,9 +218,10 @@ duvar saati tavanı, sıfırlama sonrası yeni bütçe.
 
 1. `download()` içinde `while` döngüsü: `run_attempt` → `restart_fresh` işleme → `policy.on_failure()`
    → retry ise `detail::wait_until(decision.retry_at, cancel)` → yeni deneme.
-2. Retry denemesi, bir önceki `finish_transfer`'ın yayınladığı sidecar'dan `done` ile
-   `Range: bytes=done-` + `If-Range` kullanır; sidecar yoksa (validator yok) aynı süreç içinde
-   `attempt.summary.bytes_written` ofsetinden devam edilir (süreçler arası garanti yok).
+2. Retry denemesi, bir önceki `finish_transfer`'ın yayınladığı checkpoint'ten `done` ile
+   `Range: bytes=done-` + `If-Range` kullanır. **Validator yoksa (sidecar yok) retry sıfırdan
+   başlar:** S5 kararı gereği validator'süz resume yoktur; aynı süreç içinde yazılan ofsetten Range
+   devamı da yapılmaz. `done` yalnız başarılı checkpoint sonrası ilerler ve geri gitmez.
 3. **Bekleme ilkeli:** `core/src/retry_wait.cpp` içinde
    ```cpp
    void wait_until(std::chrono::steady_clock::time_point deadline,
@@ -302,6 +313,9 @@ seviyesinde **ilerleme bekçisi** eklenir:
 - Testlerde `stall_timeout` enjekte edilebilir (ör. 300 ms); birim/entegrasyon testi süreyi kısaltır.
 - Tek akışta bekçi `run_attempt` döngüsünde `ctx.offset` üzerinden; segmentte transferin `written`
   alanı üzerinden ölçülür.
+
+**S6b1 kapsamı:** 90 s'lik ilerleme bekçisi **S6c'ye** (pause ile birlikte) kaydı. S6b1'de mevcut
+`CURLOPT_LOW_SPEED_LIMIT`/`LOW_SPEED_TIME` değerleri korunur; bekçi eklenmez.
 
 ## 9. `RateLimiter`
 
@@ -417,7 +431,11 @@ kullanır; mevcut `bool` dönen çağıranlar `accepted/abort`'a taşınır.
   `RetryAfterZeroCompletes`, `ServiceUnavailableWaitsAtLeastOneSecond`, `ServerErrorIsRetried`,
   `NotFoundIsNotRetried`, `FirstRequest403IsPermanent` (tam 1 istek, çıktı yok),
   `403AfterProgressIsRetriedAsThrottle` (önce 200 + 128 KiB, sonra 403, sonra 206 → tamamlanır);
-  `RetryAfterOverSixtySecondsIsCappedAndLogged`; probe 503 → retry; tek akış ve 8 bağlantı ayrı ayrı.
+  `RetryAfterOverSixtySecondsIsCappedAndLogged`; `ServerIgnoringRangeAndDroppingTerminates` (her yanıt
+  200, baştan, 128 KiB sonra kopar → 5 ilerlemesiz denemeden sonra hata, asılı kalmaz); validator'süz
+  kopmada retry sıfırdan başlar ve SHA-256 doğru; probe 503 → retry; tek akış ve 8 bağlantı ayrı ayrı
+  (8 bağlantıda probe retry ve tek akışa düşen yollar; segmentli retry S6b2). Yeni testler
+  `DownloadOptions::retry`/`ProbeOptions::retry` ile milisaniye tabanlı çalışır.
 - S6b2: `SegmentRetriesFromDurableDone`; `Http429DoesNotFallBackToSingleStream`;
   `ContentRangeMismatchStillFallsBack`; `EtagMismatchInvalidatesResume`;
   `IoErrorIsNotRetried`; `RetryNeverWritesSameRangeTwice` (enstrümante storage: her ofsete tek yazma,
