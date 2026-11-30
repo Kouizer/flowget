@@ -31,6 +31,7 @@ add_executable(flowget_unit_tests
                unit/resume_state_test.cpp
                unit/resume_checkpoint_test.cpp
                unit/retry_policy_test.cpp
+               unit/retry_wait_test.cpp
 )
 target_link_libraries(flowget_unit_tests PRIVATE FlowGet::core GTest::gtest_main)
 # core/src is on the include path for the internal test seams that are not public API:
