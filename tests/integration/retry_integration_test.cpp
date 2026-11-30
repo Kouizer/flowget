@@ -548,4 +548,63 @@ TEST(RetryEightConnections, ProbeAndFallbackStreamAreRetried) {
     EXPECT_NE(requests.back().headers.count("if-range"), 0U);
 }
 
+TEST(RetryEightConnections, ProbePermanentStatusIsNotRetried) {
+    std::atomic<int> ranged_attempts{0};
+    HttpTestServer server([&ranged_attempts](const Request& request) {
+        Response response;
+        if (request.method == "HEAD") {
+            response.status = 405;
+            return response;
+        }
+        ranged_attempts.fetch_add(1);
+        response.status = 404;
+        response.body = "gone";
+        return response;
+    });
+
+    HttpClient client;
+    flowget::Downloader downloader{client};
+    DownloadOptions options = make_options(server, "eight-connections-404.bin");
+    options.connections = 8;
+
+    const DownloadSummary summary = downloader.download(options);
+
+    EXPECT_FALSE(summary.ok());
+    EXPECT_EQ(summary.http.error, HttpError::http_status);
+    EXPECT_EQ(ranged_attempts.load(), 1);
+    EXPECT_EQ(server.request_count(), 2U);
+    EXPECT_FALSE(file_exists(options.output_path));
+}
+
+TEST(RetryEightConnections, ProbeExhaustionReportsTheFinalFailure) {
+    std::atomic<int> ranged_attempts{0};
+    HttpTestServer server([&ranged_attempts](const Request& request) {
+        Response response;
+        if (request.method == "HEAD") {
+            response.status = 405;
+            return response;
+        }
+        ranged_attempts.fetch_add(1);
+        response.status = 503;
+        response.retry_after = "0";
+        response.body = "busy";
+        return response;
+    });
+
+    HttpClient client;
+    flowget::Downloader downloader{client};
+    DownloadOptions options = make_options(server, "eight-connections-busy.bin");
+    options.connections = 8;
+
+    const DownloadSummary summary = downloader.download(options);
+
+    // After the no-progress budget the reported result is exactly the pre-S6 probe failure: the
+    // downloader reports the probe's HttpError and does not start a data request.
+    EXPECT_FALSE(summary.ok());
+    EXPECT_EQ(summary.http.error, HttpError::http_status);
+    EXPECT_EQ(ranged_attempts.load(), flowget::kMaxConsecutiveNoProgressAttempts);
+    EXPECT_EQ(server.request_count(), 6U);
+    EXPECT_FALSE(file_exists(options.output_path));
+}
+
 } // namespace
