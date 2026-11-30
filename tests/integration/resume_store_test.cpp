@@ -3,14 +3,21 @@
 
 #include "download_util.h"
 #include "file_replace.h"
+#include "resume_sidecar.h"
 
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <sstream>
 #include <string>
+#include <thread>
 
 #include <gtest/gtest.h>
+#include <spdlog/sinks/ostream_sink.h>
+#include <spdlog/spdlog.h>
 
 namespace {
 
@@ -240,6 +247,61 @@ TEST_F(ResumeStoreTest, DeletesTheSidecarWhileAReaderHasItOpen) {
     ASSERT_TRUE(flowget::detail::remove_file(sidecar, error)) << error;
     EXPECT_FALSE(exists(sidecar));
 }
+
+TEST_F(ResumeStoreTest, ForgetSidecarAfterSuccessWaitsOutAShortShareViolation) {
+    const std::string sidecar = path("out.bin.flowget");
+    std::string error;
+    ASSERT_TRUE(flowget::detail::write_file_atomically(sidecar, "previous", error)) << error;
+
+    // std::ifstream does not pass FILE_SHARE_DELETE on Windows, so the delete fails until the
+    // holder closes it. On POSIX the unlink succeeds immediately; both paths must end with no
+    // sidecar left behind.
+    std::ifstream holder;
+    std::atomic<bool> opened{false};
+    std::jthread holding_thread{[&holder, &sidecar, &opened] {
+        holder.open(utf8_path(sidecar), std::ios::binary);
+        opened.store(true, std::memory_order_release);
+        std::this_thread::sleep_for(std::chrono::milliseconds{40});
+        holder.close();
+    }};
+    while (!opened.load(std::memory_order_acquire)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+
+    EXPECT_TRUE(flowget::detail::forget_sidecar_after_success(sidecar, nullptr));
+    EXPECT_FALSE(exists(sidecar));
+}
+
+#ifdef _WIN32
+TEST_F(ResumeStoreTest, ForgetSidecarAfterSuccessWarnsWhenTheHolderNeverReleases) {
+    const std::string sidecar = path("out.bin.flowget");
+    std::string error;
+    ASSERT_TRUE(flowget::detail::write_file_atomically(sidecar, "previous", error)) << error;
+
+    // No FILE_SHARE_DELETE: every retry fails, so the bounded wait must end in a warning and leave
+    // the sidecar alone instead of failing the (already successful) download.
+    std::ifstream holder{utf8_path(sidecar), std::ios::binary};
+    ASSERT_TRUE(holder.is_open());
+
+    std::ostringstream captured;
+    const auto previous_logger = spdlog::default_logger();
+    auto logger = std::make_shared<spdlog::logger>(
+        "sidecar-delete-test", std::make_shared<spdlog::sinks::ostream_sink_mt>(captured));
+    logger->set_level(spdlog::level::trace);
+    spdlog::set_default_logger(logger);
+
+    const bool removed = flowget::detail::forget_sidecar_after_success(sidecar, nullptr);
+
+    spdlog::set_default_logger(previous_logger);
+    EXPECT_FALSE(removed);
+    EXPECT_TRUE(exists(sidecar));
+    EXPECT_NE(captured.str().find("resume sidecar"), std::string::npos) << captured.str();
+
+    holder.close();
+    std::string cleanup_error;
+    EXPECT_TRUE(flowget::detail::remove_file(sidecar, cleanup_error)) << cleanup_error;
+}
+#endif
 
 TEST_F(ResumeStoreTest, ReadsThroughANonAsciiPath) {
     const std::string directory = path("İndirilenler");

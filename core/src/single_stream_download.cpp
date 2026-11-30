@@ -89,6 +89,7 @@ struct AttemptContext {
     IStorage* storage = nullptr;
     std::string sidecar_path;
     const ProgressCallback* on_progress = nullptr;
+    const std::atomic<bool>* cancel = nullptr;
     std::chrono::milliseconds checkpoint_interval{};
     const ResumeState* resume = nullptr;
 
@@ -115,6 +116,7 @@ AttemptContext make_attempt(const DownloadOptions& options,
                             IStorage& storage,
                             std::string sidecar_path,
                             const ProgressCallback& on_progress,
+                            const std::atomic<bool>* cancel,
                             const ResumeState* resume,
                             std::chrono::milliseconds checkpoint_interval) {
     AttemptContext context;
@@ -122,6 +124,7 @@ AttemptContext make_attempt(const DownloadOptions& options,
     context.storage = &storage;
     context.sidecar_path = std::move(sidecar_path);
     context.on_progress = &on_progress;
+    context.cancel = cancel;
     context.checkpoint_interval = checkpoint_interval;
     context.resume = resume;
     context.attempt.summary.connections = 1;
@@ -377,8 +380,9 @@ void complete_transfer(AttemptContext& ctx) {
             flushed.message.empty() ? storage_error_name(flushed.error) : flushed.message;
         return;
     }
-    // Complete: a stale sidecar would only make the next run re-verify the file.
-    detail::forget_sidecar(ctx.sidecar_path);
+    // Complete: a stale sidecar would only make the next run re-verify the file. The deletion gets
+    // a short bounded retry because Windows may still have the sidecar open elsewhere.
+    detail::forget_sidecar_after_success(ctx.sidecar_path, ctx.cancel);
     ctx.attempt.completed = true;
 }
 
@@ -436,8 +440,8 @@ AttemptResult run_attempt(HttpClient& client,
                           const std::atomic<bool>* cancel,
                           std::chrono::milliseconds checkpoint_interval,
                           const ResumeState* resume) {
-    AttemptContext ctx =
-        make_attempt(options, storage, sidecar_path, on_progress, resume, checkpoint_interval);
+    AttemptContext ctx = make_attempt(
+        options, storage, sidecar_path, on_progress, cancel, resume, checkpoint_interval);
     if (!open_data_file(ctx)) {
         return std::move(ctx.attempt);
     }
@@ -545,7 +549,7 @@ DownloadSummary SingleStreamDownloader::download(const DownloadOptions& options,
 
     if (have_resume && resume_state.bytes_done() == resume_state.total_bytes) {
         // A checkpoint only reaches the full size after every byte was flushed; no network needed.
-        detail::forget_sidecar(sidecar_path);
+        detail::forget_sidecar_after_success(sidecar_path, cancel);
         if (options.on_resume) {
             options.on_resume(resume_state.total_bytes);
         }

@@ -646,8 +646,7 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
     if (checkpoint_enabled) {
         // The output is complete; a stale sidecar would only make the next run re-verify it. A
         // failure here is not fatal: the next run deletes it through the "already complete" path.
-        std::string ignored;
-        static_cast<void>(remove_file(sidecar_path, ignored));
+        forget_sidecar_after_success(sidecar_path, cancel);
     }
 
     summary.http.error = HttpError::none;

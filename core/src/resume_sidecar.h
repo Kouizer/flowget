@@ -3,6 +3,7 @@
 
 #include <flowget/resume_state.h>
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -30,6 +31,13 @@ std::int64_t file_size_or_unknown(const std::string& utf8_path);
 // Best effort: a sidecar that cannot be deleted now is caught by the next run's size check. A
 // missing sidecar is success.
 void forget_sidecar(const std::string& sidecar_path);
+
+// Deletes the sidecar once the download is complete. Windows can briefly refuse the delete with
+// ERROR_SHARING_VIOLATION/ERROR_ACCESS_DENIED while a scanner, indexer or a reader without
+// FILE_SHARE_DELETE still holds the file, so this retries a bounded number of times before warning.
+// A missing sidecar is success; the transfer stays successful even when the sidecar survives.
+// `cancel` is checked before every attempt. Returns true when the sidecar is gone.
+bool forget_sidecar_after_success(const std::string& sidecar_path, const std::atomic<bool>* cancel);
 
 // The sidecar must prove the same representation the response describes. A strong ETag is compared
 // byte for byte; otherwise Last-Modified is used. A weak ETag never proves byte identity (RFC 9110

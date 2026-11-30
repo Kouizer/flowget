@@ -25,6 +25,7 @@ namespace {
 
 using detail::file_size_or_unknown;
 using detail::forget_sidecar;
+using detail::forget_sidecar_after_success;
 using detail::SegmentTask;
 using detail::validators_match;
 
@@ -222,7 +223,7 @@ AttemptOutcome attempt_download(const DownloadOptions& options,
         return result;
     }
     if (probe_result.content_length == 0) {
-        forget_sidecar(sidecar_path);
+        forget_sidecar_after_success(sidecar_path, cancel);
         notify_resume(0);
         result.summary = create_empty_file(options, probe_result);
         return result;
@@ -340,7 +341,7 @@ DownloadSummary Downloader::download(const DownloadOptions& options,
     // size needs no network at all.
     if (plan.candidate && all_segments_done(plan.state)) {
         if (file_size_or_unknown(options.output_path) == plan.state.total_bytes) {
-            forget_sidecar(sidecar_path);
+            forget_sidecar_after_success(sidecar_path, cancel);
             notify_resume(plan.state.total_bytes);
             DownloadSummary summary = completed_summary(options, plan.state);
             summary.resumed = true;

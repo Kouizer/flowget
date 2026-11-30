@@ -3,9 +3,18 @@
 #include "download_util.h"
 #include "file_replace.h"
 
+#include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <system_error>
+#include <thread>
 #include <utility>
+
+#include <spdlog/spdlog.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 namespace flowget::detail {
 
@@ -49,6 +58,59 @@ std::int64_t file_size_or_unknown(const std::string& utf8_path) {
 void forget_sidecar(const std::string& sidecar_path) {
     std::string ignored;
     static_cast<void>(remove_file(sidecar_path, ignored));
+}
+
+bool forget_sidecar_after_success(const std::string& sidecar_path,
+                                  const std::atomic<bool>* cancel) {
+#ifdef _WIN32
+    // A delete races with readers that did not pass FILE_SHARE_DELETE (a scanner, the search
+    // indexer, or an older helper). Windows answers ERROR_SHARING_VIOLATION/ACCESS_DENIED and the
+    // condition is usually gone a few milliseconds later.
+    //
+    // The engine is single-threaded on purpose; this short bounded wait is a deliberate exception.
+    // It runs only after every byte is durable and the transfer already counts as successful, so a
+    // few milliseconds cannot change the result, while a surviving sidecar would force the next
+    // run to re-verify (or distrust) a perfectly good file. 10 attempts, 10 ms apart: <= 90 ms of
+    // sleeping, well under the 200 ms budget.
+    constexpr int kMaxAttempts = 10;
+    constexpr auto kRetryDelay = std::chrono::milliseconds{10};
+
+    const std::filesystem::path path = path_from_utf8(sidecar_path);
+    if (path.empty()) {
+        return false;
+    }
+
+    std::error_code error;
+    for (int attempt = 0; attempt < kMaxAttempts; ++attempt) {
+        if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
+            return false;
+        }
+        error.clear();
+        static_cast<void>(std::filesystem::remove(path, error));
+        if (!error) {
+            return true;
+        }
+        const int value = error.value();
+        const bool transient = value == ERROR_SHARING_VIOLATION || value == ERROR_ACCESS_DENIED ||
+                               value == ERROR_LOCK_VIOLATION;
+        if (!transient) {
+            break;
+        }
+        if (attempt + 1 < kMaxAttempts) {
+            std::this_thread::sleep_for(kRetryDelay);
+        }
+    }
+    spdlog::warn("cannot remove the resume sidecar \"{}\": {}; the download is complete and the "
+                 "next run will re-verify it",
+                 sidecar_path,
+                 error.message());
+    return false;
+#else
+    // POSIX unlinks an open file without a sharing conflict, so the retry has nothing to wait for.
+    static_cast<void>(cancel);
+    std::string ignored;
+    return remove_file(sidecar_path, ignored);
+#endif
 }
 
 bool validators_match(const ResumeState& state,

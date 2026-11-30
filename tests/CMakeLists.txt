@@ -19,6 +19,7 @@ set(INSTALL_GTEST
 FetchContent_MakeAvailable(googletest)
 
 find_package(Threads REQUIRED)
+find_package(spdlog CONFIG REQUIRED)
 
 add_executable(flowget_unit_tests
                unit/version_test.cpp
@@ -54,7 +55,7 @@ add_executable(flowget_integration_tests
 target_include_directories(flowget_integration_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
                                                              ${PROJECT_SOURCE_DIR}/core/src)
 target_link_libraries(flowget_integration_tests PRIVATE FlowGet::core GTest::gtest_main
-                                                      Threads::Threads)
+                                                      Threads::Threads spdlog::spdlog)
 if(WIN32)
     target_link_libraries(flowget_integration_tests PRIVATE ws2_32)
 endif()
