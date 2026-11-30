@@ -34,7 +34,8 @@
 | S5a-2b | CLI, Ctrl+C, gerçek süreç testleri | **TAMAMLANDI** | [S5a-2b.md](archive/S5a-2b.md) |
 | S5b | Tek akış devamı + kayıp/performans ölçümleri | **TAMAMLANDI** | [S5b.md](archive/S5b.md) |
 | S6a | `RetryPolicy` saf mantık + birim testleri | **TAMAMLANDI** | [S6a.md](archive/S6a.md) |
-| S6b1–S6e | Retry entegrasyonu, `ConnectionBudget`, `RateLimiter`, CLI, ölçüm | PLAN | [S6-plan.md](S6-plan.md) |
+| S6b1 | Sınıflandırma + `retry_after` + probe/tek akış retry | DEVAM | bu dosya |
+| S6b2–S6e | Segmentli retry, `ConnectionBudget`, `RateLimiter`, CLI, ölçüm | PLAN | [S6-plan.md](S6-plan.md) |
 | S7 | `DynamicSplitter` + benchmark tablosu | | bu dosya |
 | S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS | | bu dosya |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
@@ -96,6 +97,42 @@ Tam plan, riskler, DoD ve kanıt: [S5b.md](archive/S5b.md); ölçümler: [measur
 1. **S6b1** — sınıflandırma + `retry_after` taşıma + probe/tek akış retry
    ([S6-plan.md](S6-plan.md) §2). Sonra S6b2 → S6c → S6d → S6e; her dilim kendi kanıtıyla kapanır.
 2. **S7** — `DynamicSplitter` (EWMA) + benchmark tablosu; aşağıdaki tabanla yeniden ölçüm.
+
+## S6b1 — sınıflandırma + `retry_after` + probe/tek akış retry (DEVAM)
+
+Kapsam: yalnız transport `retry_after`, tek yerden `RetryPolicy` girdisi, `wait_until`, tek akış ve
+probe retry. Segmentli motor, `Transfer` alanları, `ConnectionBudget`, `RateLimiter` ve 90 s bekçi
+**kapsam dışı** ([S6-plan.md](S6-plan.md) §2, sapmalar).
+
+- [ ] Plandaki dört sapma dokümana işlendi (ilerleme = high-water, validator'süz retry sıfırdan,
+      segment kodu/h bekçisi S6b2–S6c, `DownloadOptions` retry ayarı). → commit `863f24d`
+- [ ] Segmentli motorun bugünkü hata/mismatch/fallback davranışını pinleyen regresyon testleri
+      (segment 503/404 → tek akışa düşer) eklendi ve değişiklik öncesi yeşil.
+- [ ] Test sunucusuna hata enjeksiyonu: istek sırası (`Request::index`), `Retry-After` başlığı
+      kolaylığı; mevcut N bayt sonrası kopma + Range'i yok sayma ile birlikte.
+- [ ] `HttpResponse` + `ProbeResult` `retry_after` (ham başlık); yalnız `curl_transport.cpp` doldurur.
+- [ ] Transport/HTTP hatası → `RetryInput` eşlemesi tek yerde; §3 tablosu dışına çıkmaz.
+- [ ] `detail::wait_until` (easy handle'sız multi + `curl_multi_poll`, ≤50 ms dilim) + birim testi
+      (alt sınır, iptal gecikmesi).
+- [ ] Tek akış retry döngüsü: `run_attempt` → high-water ilerlemesi → `policy.on_failure` →
+      `wait_until`; validator varsa durable `done`'dan Range+If-Range, yoksa sıfırdan; hot path
+      değişmez.
+- [ ] Probe retry: yalnız otoriter ranged GET geçici hatası; HEAD sessizce atlanır; 404/403 kalıcı;
+      tükenişte bugünkü sonuç.
+- [ ] 403: `prior_success == false` kalıcı, `true` throttle (tek akışta backoff/`Retry-After`).
+- [ ] `Retry-After` tavanı (60 s üretim) kırpılır ve tek `spdlog::warn`.
+- [ ] Yeni entegrasyon testleri: `DroppedTransferResumesFromDone`,
+      `TwentyDisconnectsWithProgressComplete` (21 istek), `RetryAfterZeroCompletes`,
+      `ServiceUnavailableWaitsAtLeastOneSecond`, `ServerErrorIsRetried`, `NotFoundIsNotRetried`,
+      `FirstRequest403IsPermanent`, `403AfterProgressIsRetriedAsThrottle`,
+      `RetryAfterOverSixtySecondsIsCappedAndLogged`, probe 503 retry,
+      `ServerIgnoringRangeAndDroppingTerminates`, validator'süz kopma sıfırdan; tek akış ve
+      8 bağlantı ayrı ayrı.
+- [ ] Süreç testi: 503 + `Retry-After: 30` beklemesinde Ctrl+C → ≤ 2 s, exit 130, sidecar `done`
+      duruyor.
+- [ ] Kanıt: Windows build + `ctest`; `check_linux.ps1` → `build/check_linux_s6b1.log` (üç preset
+      ayrı özet, tidy ≤ 5); yeni testler 50× (Windows + ASan), flake raporu; pre-commit iki kez.
+- [ ] Arşiv: `tasks/archive/S6b1.md` + indekste 2-3 satır özet; ayrı commit. Push yok.
 
 ## M1 kalan işler (S6–S8, test altyapısı, tuzaklar)
 
