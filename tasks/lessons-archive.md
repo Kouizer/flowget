@@ -560,3 +560,16 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   `FILE_SHARE_DELETE` veren `IStorage::read_only` kullanır; başarı sonrası temizlik silmesi tek
   denemede bırakılmaz, kısa ve sınırlı retry ile yapılır, kalıcı hata loglanır ve indirme sonucu
   değişmez.
+
+### 2026-11-30 — Test sunucusu `honor_range`'i hata gövdelerine de uyguluyor
+- Belirti: `RetrySingleStream.403AfterProgressIsRetriedAsThrottle` ikinci istekte 403 yerine 416
+  döndü; `summary.message` "HTTP status 416" oldu ve test 403 sınıflandırmasını doğrulayamadı.
+- Kök neden: Test sunucusu `honor_range` açıkken yanıtın durum koduna bakmadan **her** gövdeyi
+  `Range` ile dilimliyordu. İkinci istek `Range: bytes=<durable>-` taşıyor, 403'ün "slow down"
+  gövdesi bu aralığın dışında kalıyor ve sunucu 416 üretiyordu. Gerçek bir sunucu hata yanıtına
+  `Content-Range`/206 uygulamaz; dilimleme yalnız gerçek kaynak gövdesi içindir.
+- Düzeltme: Testte `honor_range` yalnız başarılı 200/206 veren dallarda açık bırakıldı; 403/404
+  dalları düz gövde döndürür. Üretim kodu değişmedi (motor zaten 403'ü doğru sınıflandırıyordu).
+- Tekrarını önleyen kontrol: Karışık status senaryolarında dilimlemeyi yalnız gerçek gövdeye veren
+  dalda aç; hata yanıtının kısa gövdesi `Range` ile eşleştirilmez. `403AfterProgress...` testi
+  artık 3 isteği ve son isteğin `Range` başlığını doğrular.

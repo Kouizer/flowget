@@ -99,3 +99,6 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
   sınırlı yeniden dener (10×10 ms, iptal her denemede), tükenirse `warn` + indirme başarılı kalır.
   Düzeltme öncesi de tek başına 300/300 temiz koşu görüldüğü için kanıt mekanizma testi + iki yeni
   birim testidir; 300+100 koşu yalnız "regresyon yok" gösterir.
+- **2026-11-30 — Test sunucusunun `honor_range`'i hata gövdesini dilimliyordu:** Dilimlemeyi yalnız
+  gerçek kaynak gövdesi dönen başarılı yanıtta aç; 4xx/5xx gövdesi `Range` ile eşleştirilmez.
+  Kontrol: 403-after-progress testi hata gövdesini dilimsiz alır ve 3 isteği doğrular.
