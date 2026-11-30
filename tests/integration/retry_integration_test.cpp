@@ -484,4 +484,68 @@ TEST(RetrySingleStream, ValidatorlessDropStartsFromZero) {
     EXPECT_EQ(requests[1].headers.count("range"), 0U);
 }
 
+// The 8-connection entry point probes first and, for a file below the minimum segment size, falls
+// back to the single stream. Both the authoritative probe request and the fallback stream must
+// retry, and the stream must resume from its durable offset (S6b1 spec, test list).
+TEST(RetryEightConnections, ProbeAndFallbackStreamAreRetried) {
+    const std::string payload = make_payload(512 * kKiB);
+    CapturedRequests captured;
+    std::atomic<int> probe_attempts{0};
+    HttpTestServer server([&](const Request& request) {
+        captured.add(request);
+        Response response;
+        if (request.method == "HEAD") {
+            response.status = 405;
+            return response;
+        }
+        const std::optional<std::int64_t> range = range_start(request);
+        if (range.has_value() && *range != 0) {
+            // Fallback stream resume: slice the payload from the durable offset.
+            response.body = payload;
+            response.honor_range = true;
+            response.headers["ETag"] = "\"retry-v1\"";
+            return response;
+        }
+        if (range.has_value()) {
+            // Authoritative probe request: fail once, then announce a small ranged resource.
+            if (probe_attempts.fetch_add(1) == 0) {
+                response.status = 503;
+                response.body = "busy";
+                return response;
+            }
+            response.status = 206;
+            response.headers["Content-Range"] = "bytes 0-0/" + std::to_string(payload.size());
+            response.headers["ETag"] = "\"retry-v1\"";
+            response.body = payload.substr(0, 1);
+            return response;
+        }
+        // First fallback stream request: serve a prefix, then drop so a durable offset exists.
+        response.body = payload;
+        response.headers["ETag"] = "\"retry-v1\"";
+        response.drop_after_bytes = kDropAfterBytes;
+        return response;
+    });
+
+    HttpClient client;
+    flowget::Downloader downloader{client};
+    DownloadOptions options = make_options(server, "eight-connections.bin");
+    options.connections = 8;
+
+    const DownloadSummary summary = downloader.download(options);
+
+    ASSERT_TRUE(summary.ok()) << summary.message;
+    EXPECT_TRUE(summary.fallback);
+    EXPECT_EQ(probe_attempts.load(), 2);
+    EXPECT_EQ(read_file(options.output_path), payload);
+    EXPECT_EQ(hash_of(read_file(options.output_path)), hash_of(payload));
+    EXPECT_FALSE(sidecar_exists(options.output_path));
+
+    const std::vector<Request> requests = captured.snapshot();
+    ASSERT_EQ(requests.size(), 5U);
+    const std::optional<std::int64_t> resumed_at = range_start(requests.back());
+    ASSERT_TRUE(resumed_at.has_value());
+    EXPECT_GT(*resumed_at, 0);
+    EXPECT_NE(requests.back().headers.count("if-range"), 0U);
+}
+
 } // namespace
