@@ -2,6 +2,7 @@
 #define FLOWGET_PROBE_H
 
 #include <flowget/http_client.h>
+#include <flowget/retry_policy.h>
 
 #include <atomic>
 #include <cstdint>
@@ -39,6 +40,9 @@ struct ProbeOptions {
     // Body bytes the ranged GET may deliver before the sink aborts it. Only reached when the server
     // ignores `Range` and starts streaming the whole file; a 206 answer sends a single byte.
     std::int64_t body_limit_bytes = std::int64_t{64} * 1024;
+    // Only the authoritative ranged GET is retried, and only for transient/throttle failures. The
+    // HEAD request stays best-effort. Tests lower the millisecond fields.
+    RetrySettings retry;
 };
 
 struct ProbeResult {

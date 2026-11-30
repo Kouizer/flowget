@@ -2,8 +2,12 @@
 #include <flowget/http_range.h>
 #include <flowget/probe.h>
 
+#include "retry_input.h"
+#include "retry_wait.h"
+
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -96,35 +100,56 @@ probe(HttpClient& client, const ProbeOptions& options, const std::atomic<bool>* 
     // The ranged GET is the authoritative request. The sink accepts a bounded prefix and then
     // returns false, which aborts the transfer with CURLE_WRITE_ERROR; that abort is expected and
     // handled below, since it is how a server without range support is detected cheaply.
-    std::int64_t accepted = 0;
     const std::int64_t limit = std::max<std::int64_t>(
         options.body_limit_bytes > 0 ? options.body_limit_bytes : kDefaultBodyLimit, 1);
-    const BodySink sink = [&accepted, limit](const std::byte* /*data*/, std::size_t size) {
-        accepted += static_cast<std::int64_t>(size);
-        return accepted <= limit;
-    };
 
     HttpRequest range_request = make_request(options, HttpMethod::get);
     range_request.headers["Range"] = "bytes=0-0";
     range_request.timeout_ms = options.range_timeout_ms;
 
-    const HttpResult ranged = client.get(range_request, sink, cancel);
-    const bool cancelled = cancel != nullptr && cancel->load(std::memory_order_relaxed);
-    // The sink only fails after the limit, so a non-cancelled write abort means "the server ignored
-    // Range and we stopped it", not a real error.
-    const bool sink_aborted = ranged.error == HttpError::aborted && !cancelled && accepted > limit;
-    // 416 is a meaningful answer (the representation is empty or 0-0 lies outside it). The
-    // transport reports every 4xx as http_status, so unwrap this one case here.
-    const bool range_unsatisfiable =
-        ranged.error == HttpError::http_status && ranged.response.status == 416;
+    // Only this request is retried (S6 plan §2): the HEAD above is metadata and stays best-effort.
+    // A permanent answer (404, a first-request 403, ...) leaves the loop on the first failure, so
+    // the reported result is exactly what the single request produced before S6.
+    RetryPolicy policy = make_retry_policy(options.retry);
+    HttpResult ranged;
+    for (;;) {
+        std::int64_t accepted = 0;
+        const BodySink sink = [&accepted, limit](const std::byte* /*data*/, std::size_t size) {
+            accepted += static_cast<std::int64_t>(size);
+            return accepted <= limit;
+        };
+        ranged = client.get(range_request, sink, cancel);
+        const bool cancelled = cancel != nullptr && cancel->load(std::memory_order_relaxed);
+        // The sink only fails after the limit, so a non-cancelled write abort means "the server
+        // ignored Range and we stopped it", not a real error.
+        const bool sink_aborted =
+            ranged.error == HttpError::aborted && !cancelled && accepted > limit;
+        // 416 is a meaningful answer (the representation is empty or 0-0 lies outside it). The
+        // transport reports every 4xx as http_status, so unwrap this one case here.
+        const bool range_unsatisfiable =
+            ranged.error == HttpError::http_status && ranged.response.status == 416;
+        if (ranged.ok() || sink_aborted || range_unsatisfiable) {
+            break;
+        }
 
-    if (!ranged.ok() && !sink_aborted && !range_unsatisfiable) {
-        result.error = ranged.error;
-        result.message = ranged.message.empty() ? http_error_name(ranged.error) : ranged.message;
-        result.status = ranged.response.status;
-        result.effective_url = effective_url_or(ranged.response, options);
-        result.retry_after = ranged.response.retry_after;
-        return result;
+        const RetryInput input = detail::make_retry_input(ranged, result.head_used, cancelled);
+        const RetryDecision decision = policy.on_failure(input, ranged.response.retry_after);
+        if (!decision.retry) {
+            result.error = ranged.error;
+            result.message =
+                ranged.message.empty() ? http_error_name(ranged.error) : ranged.message;
+            result.status = ranged.response.status;
+            result.effective_url = effective_url_or(ranged.response, options);
+            result.retry_after = ranged.response.retry_after;
+            return result;
+        }
+        const auto deadline = std::chrono::steady_clock::now() + decision.delay;
+        if (!detail::wait_until(deadline, cancel)) {
+            result.error = HttpError::aborted;
+            result.message = "probe cancelled";
+            result.effective_url = options.url;
+            return result;
+        }
     }
 
     const HttpResponse& response = ranged.response;

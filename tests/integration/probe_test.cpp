@@ -42,6 +42,16 @@ ProbeOptions options_for(const HttpTestServer& server, std::string_view path) {
     return options;
 }
 
+// The retry policy itself is unit-tested with fixed clocks; the probe tests only need the wait to
+// be short so a retry scenario does not cost seconds of wall time.
+flowget::RetrySettings fast_retry() {
+    flowget::RetrySettings settings;
+    settings.base_backoff = std::chrono::milliseconds{1};
+    settings.backoff_cap = std::chrono::milliseconds{4};
+    settings.retry_after_floor = std::chrono::milliseconds{1};
+    return settings;
+}
+
 TEST(Probe, ReportsRangeSupportAndMetadata) {
     const std::string payload = make_payload(128 * 1024);
     HttpTestServer server([&payload](const Request&) {
@@ -273,6 +283,97 @@ TEST(Probe, SeesEtagChangeBetweenProbes) {
     const ProbeResult second = flowget::probe(client, options_for(server, "/file.bin"));
     ASSERT_TRUE(second.ok()) << second.message;
     EXPECT_EQ(second.etag, "\"v2\"");
+}
+
+TEST(Probe, RetriesTransientRangedFailure) {
+    const std::string payload = make_payload(4096);
+    std::atomic<int> ranged_attempts{0};
+    HttpTestServer server([&](const Request& request) {
+        Response response;
+        if (request.method == "HEAD") {
+            response.status = 405;
+            return response;
+        }
+        if (ranged_attempts.fetch_add(1) == 0) {
+            response.status = 503;
+            response.body = "busy";
+            return response;
+        }
+        response.body = payload;
+        response.honor_range = true;
+        response.headers["ETag"] = "\"probe-v1\"";
+        return response;
+    });
+
+    ProbeOptions options = options_for(server, "/retry.bin");
+    options.head_timeout_ms = 0;
+    options.retry = fast_retry();
+
+    HttpClient client;
+    const ProbeResult result = flowget::probe(client, options);
+
+    ASSERT_TRUE(result.ok()) << result.message;
+    EXPECT_EQ(ranged_attempts.load(), 2);
+    EXPECT_EQ(result.status, 206L);
+    EXPECT_EQ(result.range_support, RangeSupport::supported);
+    EXPECT_EQ(result.content_length, static_cast<std::int64_t>(payload.size()));
+    EXPECT_EQ(result.etag, "\"probe-v1\"");
+}
+
+TEST(Probe, GivesUpAfterTheNoProgressBudget) {
+    std::atomic<int> ranged_attempts{0};
+    HttpTestServer server([&](const Request& request) {
+        Response response;
+        if (request.method == "HEAD") {
+            response.status = 405;
+            return response;
+        }
+        ranged_attempts.fetch_add(1);
+        response.status = 503;
+        response.retry_after = "0";
+        response.body = "busy";
+        return response;
+    });
+
+    ProbeOptions options = options_for(server, "/always-busy.bin");
+    options.head_timeout_ms = 0;
+    options.retry = fast_retry();
+
+    HttpClient client;
+    const ProbeResult result = flowget::probe(client, options);
+
+    // Exactly the pre-S6 result after the budget: the last failure is reported, never a new state.
+    EXPECT_FALSE(result.ok());
+    EXPECT_EQ(result.error, HttpError::http_status);
+    EXPECT_EQ(result.status, 503L);
+    EXPECT_EQ(ranged_attempts.load(), 5);
+}
+
+TEST(Probe, DoesNotRetryPermanentStatuses) {
+    std::atomic<int> ranged_attempts{0};
+    HttpTestServer server([&](const Request& request) {
+        Response response;
+        if (request.method == "HEAD") {
+            response.status = 405;
+            return response;
+        }
+        ranged_attempts.fetch_add(1);
+        response.status = 404;
+        response.body = "gone";
+        return response;
+    });
+
+    ProbeOptions options = options_for(server, "/missing.bin");
+    options.head_timeout_ms = 0;
+    options.retry = fast_retry();
+
+    HttpClient client;
+    const ProbeResult result = flowget::probe(client, options);
+
+    EXPECT_FALSE(result.ok());
+    EXPECT_EQ(result.error, HttpError::http_status);
+    EXPECT_EQ(result.status, 404L);
+    EXPECT_EQ(ranged_attempts.load(), 1);
 }
 
 } // namespace

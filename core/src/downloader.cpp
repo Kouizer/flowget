@@ -209,6 +209,7 @@ AttemptOutcome attempt_download(const DownloadOptions& options,
     probe_options.url = options.url;
     probe_options.user_agent = options.user_agent;
     probe_options.headers = options.headers;
+    probe_options.retry = options.retry;
     const ProbeResult probe_result = probe(client, probe_options, cancel);
 
     if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
