@@ -45,6 +45,7 @@ flowget_set_warnings(flowget_unit_tests)
 add_executable(flowget_integration_tests
                integration/single_stream_download_test.cpp
                integration/downloader_test.cpp
+               integration/retry_integration_test.cpp
                integration/probe_test.cpp
                integration/storage_io_test.cpp
                integration/resume_store_test.cpp

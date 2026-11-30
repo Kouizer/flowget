@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <ctime>
 #include <limits>
+#include <random>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -23,7 +24,19 @@ using std::chrono::seconds;
 // `Retry-After` delta-seconds and HTTP-date deltas are whole seconds on the wire; the policy
 // carries milliseconds. The comparison stays in seconds and the single widening conversion happens
 // only after the range check, so an attacker-sized value can never overflow the multiply.
-constexpr auto kRetryAfterCapSeconds = std::chrono::duration_cast<seconds>(kRetryAfterCap);
+seconds retry_after_cap_seconds(const RetrySettings& settings) noexcept {
+    return std::chrono::duration_cast<seconds>(settings.retry_after_cap);
+}
+
+// Human-readable cap for the warn line: the production 60 s stays "60 s"; a test cap below one
+// second is shown in milliseconds instead of a misleading "0 s".
+std::string describe_retry_after_cap(milliseconds cap) {
+    const auto as_seconds = std::chrono::duration_cast<seconds>(cap);
+    if (std::chrono::duration_cast<milliseconds>(as_seconds) == cap) {
+        return std::to_string(as_seconds.count()) + " s";
+    }
+    return std::to_string(cap.count()) + " ms";
+}
 
 // RFC 7230 optional whitespace around a header value.
 std::string_view trim(std::string_view value) {
@@ -171,20 +184,34 @@ RetryClass classify(const RetryInput& input) noexcept {
 }
 
 milliseconds backoff_delay(int consecutive_failures) noexcept {
-    milliseconds delay = kBaseBackoff;
-    for (int failure = 1; failure < consecutive_failures && delay < kBackoffCap; ++failure) {
-        delay = std::min(delay * 2, kBackoffCap);
+    return backoff_delay(consecutive_failures, RetrySettings{});
+}
+
+milliseconds backoff_delay(int consecutive_failures, const RetrySettings& settings) noexcept {
+    milliseconds delay = settings.base_backoff;
+    for (int failure = 1; failure < consecutive_failures && delay < settings.backoff_cap;
+         ++failure) {
+        delay = std::min(delay * 2, settings.backoff_cap);
     }
     return delay;
 }
 
 RetryAfterValue parse_retry_after(std::string_view value,
                                   std::chrono::system_clock::time_point now) {
+    return parse_retry_after(value, now, RetrySettings{});
+}
+
+RetryAfterValue parse_retry_after(std::string_view value,
+                                  std::chrono::system_clock::time_point now,
+                                  const RetrySettings& settings) {
     RetryAfterValue result;
     value = trim(value);
     if (value.empty()) {
         return result;
     }
+
+    const auto cap_seconds = retry_after_cap_seconds(settings);
+    const std::string cap_text = describe_retry_after_cap(settings.retry_after_cap);
 
     std::int64_t wire_seconds = 0;
     const char* const begin = value.data();
@@ -194,13 +221,14 @@ RetryAfterValue parse_retry_after(std::string_view value,
         const auto delta = seconds{wire_seconds};
         result.present = true;
         if (delta <= seconds{0}) {
-            result.delay = kRetryAfterFloor;
+            result.delay = settings.retry_after_floor;
             return result;
         }
-        if (delta > kRetryAfterCapSeconds) {
+        if (delta > cap_seconds) {
             result.capped = true;
-            result.delay = kRetryAfterCap;
-            result.note = "Retry-After " + std::to_string(wire_seconds) + " s capped to 60 s";
+            result.delay = settings.retry_after_cap;
+            result.note =
+                "Retry-After " + std::to_string(wire_seconds) + " s capped to " + cap_text;
             return result;
         }
         result.delay = milliseconds{delta};
@@ -211,8 +239,8 @@ RetryAfterValue parse_retry_after(std::string_view value,
         // time_t and duration arithmetic out of the picture.
         result.present = true;
         result.capped = true;
-        result.delay = kRetryAfterCap;
-        result.note = "Retry-After value above 60 s capped to 60 s";
+        result.delay = settings.retry_after_cap;
+        result.note = "Retry-After value above " + cap_text + " capped to " + cap_text;
         return result;
     }
 
@@ -230,23 +258,26 @@ RetryAfterValue parse_retry_after(std::string_view value,
     const auto now_seconds = static_cast<std::int64_t>(std::chrono::system_clock::to_time_t(now));
     result.present = true;
     if (parsed_seconds <= now_seconds) {
-        result.delay = kRetryAfterFloor;
+        result.delay = settings.retry_after_floor;
         return result;
     }
     const auto delta = seconds{parsed_seconds - now_seconds};
-    if (delta > kRetryAfterCapSeconds) {
+    if (delta > cap_seconds) {
         result.capped = true;
-        result.delay = kRetryAfterCap;
-        result.note = "Retry-After date above 60 s capped to 60 s";
+        result.delay = settings.retry_after_cap;
+        result.note = "Retry-After date above " + cap_text + " capped to " + cap_text;
         return result;
     }
     result.delay = milliseconds{delta};
     return result;
 }
 
-RetryPolicy::RetryPolicy(SteadyClock steady_clock, WallClock wall_clock, Random random)
+RetryPolicy::RetryPolicy(SteadyClock steady_clock,
+                         WallClock wall_clock,
+                         Random random,
+                         RetrySettings settings)
     : steady_clock_(std::move(steady_clock)), wall_clock_(std::move(wall_clock)),
-      random_(std::move(random)), last_progress_(steady_clock_()) {}
+      random_(std::move(random)), settings_(std::move(settings)), last_progress_(steady_clock_()) {}
 
 void RetryPolicy::note_progress(std::int64_t bytes) {
     if (bytes <= 0 || attempt_progressed_) {
@@ -254,7 +285,7 @@ void RetryPolicy::note_progress(std::int64_t bytes) {
     }
     const auto max = std::numeric_limits<std::int64_t>::max();
     attempt_bytes_ = (attempt_bytes_ > max - bytes) ? max : attempt_bytes_ + bytes;
-    if (attempt_bytes_ < kProgressResetBytes) {
+    if (attempt_bytes_ < settings_.progress_reset_bytes) {
         return;
     }
     attempt_progressed_ = true;
@@ -287,12 +318,14 @@ RetryDecision RetryPolicy::on_failure(const RetryInput& input, std::string_view 
     }
 
     const auto now = steady_clock_();
-    milliseconds delay = apply_equal_jitter(backoff_delay(consecutive_failures_), random_());
+    milliseconds delay =
+        apply_equal_jitter(backoff_delay(consecutive_failures_, settings_), random_());
 
     std::string cap_note;
     bool capped = false;
     if (retry_class == RetryClass::throttle) {
-        const RetryAfterValue retry_after_value = parse_retry_after(retry_after, wall_clock_());
+        const RetryAfterValue retry_after_value =
+            parse_retry_after(retry_after, wall_clock_(), settings_);
         if (retry_after_value.present) {
             delay = retry_after_value.delay;
             capped = retry_after_value.capped;
@@ -305,9 +338,10 @@ RetryDecision RetryPolicy::on_failure(const RetryInput& input, std::string_view 
     }
     decision.retry_after_capped = capped;
 
-    const bool attempts_left = consecutive_failures_ < kMaxConsecutiveNoProgressAttempts;
-    const bool wait_left = wait_spent_ + delay <= kMaxRetryWaitWithoutProgress;
-    const bool wall_left = now + delay <= last_progress_ + kMaxNoProgressWall;
+    const bool attempts_left =
+        consecutive_failures_ < settings_.max_consecutive_no_progress_attempts;
+    const bool wait_left = wait_spent_ + delay <= settings_.max_retry_wait_without_progress;
+    const bool wall_left = now + delay <= last_progress_ + settings_.max_no_progress_wall;
 
     if (!attempts_left) {
         decision.note = combine_notes(cap_note, "no-progress attempt budget exhausted");
@@ -328,6 +362,18 @@ RetryDecision RetryPolicy::on_failure(const RetryInput& input, std::string_view 
 void RetryPolicy::end_attempt() noexcept {
     attempt_bytes_ = 0;
     attempt_progressed_ = false;
+}
+
+RetryPolicy make_retry_policy(const RetrySettings& settings) {
+    return RetryPolicy{[] { return std::chrono::steady_clock::now(); },
+                       [] { return std::chrono::system_clock::now(); },
+                       [] {
+                           // One engine per download today; the thread-local engine keeps the
+                           // policy cheap and safe if a later engine runs on another thread.
+                           thread_local std::mt19937_64 engine{std::random_device{}()};
+                           return std::uniform_real_distribution<double>{0.0, 1.0}(engine);
+                       },
+                       settings};
 }
 
 } // namespace flowget

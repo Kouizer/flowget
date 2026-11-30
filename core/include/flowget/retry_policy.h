@@ -22,6 +22,20 @@ inline constexpr std::chrono::milliseconds kBackoffCap{30'000};
 inline constexpr std::chrono::milliseconds kRetryAfterCap{60'000};
 inline constexpr std::chrono::milliseconds kRetryAfterFloor{100};
 
+// Per-download retry tuning. The defaults are exactly the production values above; tests lower them
+// to milliseconds so retry scenarios run fast without changing the shipped behaviour (S6b1
+// deviation D). Every knob is a plain value: the policy still has no clock and no hidden state.
+struct RetrySettings {
+    std::int64_t progress_reset_bytes = kProgressResetBytes;
+    int max_consecutive_no_progress_attempts = kMaxConsecutiveNoProgressAttempts;
+    std::chrono::milliseconds max_retry_wait_without_progress = kMaxRetryWaitWithoutProgress;
+    std::chrono::milliseconds max_no_progress_wall = kMaxNoProgressWall;
+    std::chrono::milliseconds base_backoff = kBaseBackoff;
+    std::chrono::milliseconds backoff_cap = kBackoffCap;
+    std::chrono::milliseconds retry_after_cap = kRetryAfterCap;
+    std::chrono::milliseconds retry_after_floor = kRetryAfterFloor;
+};
+
 // What the policy should do with a failed attempt (S6 plan §3).
 enum class RetryClass {
     permanent = 0, // do not retry; the error is reported as-is
@@ -46,6 +60,8 @@ struct RetryInput {
 // Un-jittered exponential backoff for the n-th consecutive no-progress failure (1-based):
 // 500 ms, 1 s, 2 s, ... capped at 30 s. Values <= 0 return the base delay.
 [[nodiscard]] std::chrono::milliseconds backoff_delay(int consecutive_failures) noexcept;
+[[nodiscard]] std::chrono::milliseconds backoff_delay(int consecutive_failures,
+                                                      const RetrySettings& settings) noexcept;
 
 struct RetryAfterValue {
     bool present = false;
@@ -59,6 +75,9 @@ struct RetryAfterValue {
 // unparsable values are ignored (`present == false`) so the caller falls back to the backoff.
 [[nodiscard]] RetryAfterValue parse_retry_after(std::string_view value,
                                                 std::chrono::system_clock::time_point now);
+[[nodiscard]] RetryAfterValue parse_retry_after(std::string_view value,
+                                                std::chrono::system_clock::time_point now,
+                                                const RetrySettings& settings);
 
 struct RetryDecision {
     bool retry = false;
@@ -78,7 +97,10 @@ public:
     // Uniform in [0, 1); equal jitter uses the lower half of the backoff window.
     using Random = std::function<double()>;
 
-    RetryPolicy(SteadyClock steady_clock, WallClock wall_clock, Random random);
+    RetryPolicy(SteadyClock steady_clock,
+                WallClock wall_clock,
+                Random random,
+                RetrySettings settings = {});
 
     // Records body bytes written by the current attempt. Crossing kProgressResetBytes once per
     // attempt clears the failure and wait budgets and moves the no-progress wall.
@@ -104,12 +126,17 @@ public:
         return wait_spent_;
     }
 
+    [[nodiscard]] const RetrySettings& settings() const noexcept {
+        return settings_;
+    }
+
 private:
     void end_attempt() noexcept;
 
     SteadyClock steady_clock_;
     WallClock wall_clock_;
     Random random_;
+    RetrySettings settings_;
     std::chrono::steady_clock::time_point last_progress_;
     std::chrono::milliseconds wait_spent_{0};
     std::int64_t attempt_bytes_ = 0;
@@ -117,6 +144,10 @@ private:
     bool attempt_progressed_ = false;
     bool cancelled_ = false;
 };
+
+// Production policy wired to the real clocks and a thread-local uniform RNG. Each download owns one
+// policy; the engine asks it for a decision after every failed attempt.
+[[nodiscard]] RetryPolicy make_retry_policy(const RetrySettings& settings = {});
 
 } // namespace flowget
 

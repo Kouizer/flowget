@@ -2,6 +2,7 @@
 #define FLOWGET_DOWNLOAD_H
 
 #include <flowget/http_client.h>
+#include <flowget/retry_policy.h>
 
 #include <atomic>
 #include <cstdint>
@@ -31,11 +32,15 @@ struct DownloadOptions {
     // When true (the default), a valid sidecar makes a segmented download continue from the bytes
     // already on disk. false deletes the sidecar and starts from zero.
     bool resume = true;
-    // Called once per download, before the first body byte is written, after the resume decision.
+    // Called before the first body byte of an attempt is written, after the resume decision.
     // The argument is the number of bytes already durable: 0 for a fresh download (including a
     // resume request that the server answered with 200), the checkpointed `done` for a resumed one,
-    // and the full size for an output that was already complete. Must not throw.
+    // and the full size for an output that was already complete. A retry may call it again with the
+    // offset that the new attempt starts from. Must not throw.
     std::function<void(std::int64_t)> on_resume;
+    // Retry tuning for this download (S6). The defaults are the production values; the test suite
+    // lowers the millisecond fields so retry scenarios do not pay seconds of backoff.
+    RetrySettings retry;
 };
 
 struct DownloadProgress {
