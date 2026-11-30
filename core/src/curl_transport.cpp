@@ -73,6 +73,7 @@ HttpResponse response_from_headers(const RequestContext& context) {
     response.content_range = detail::header_value(context.headers, "content-range");
     response.content_type = detail::header_value(context.headers, "content-type");
     response.content_disposition = detail::header_value(context.headers, "content-disposition");
+    response.retry_after = detail::header_value(context.headers, "retry-after");
     return response;
 }
 
@@ -251,6 +252,7 @@ public:
         result.response.content_type = detail::header_value(context.headers, "content-type");
         result.response.content_disposition =
             detail::header_value(context.headers, "content-disposition");
+        result.response.retry_after = detail::header_value(context.headers, "retry-after");
 
         const bool cancelled = cancel != nullptr && cancel->load(std::memory_order_relaxed);
         if (transfer_code == CURLE_OK) {

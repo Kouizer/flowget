@@ -53,6 +53,9 @@ struct ProbeResult {
     std::string accept_ranges;
     std::string content_type;
     std::string content_disposition;
+    // Raw `Retry-After` of the authoritative ranged GET (empty when absent), for the S6 retry
+    // policy. Parsing is not done here.
+    std::string retry_after;
     // Content-Disposition name, else the URL's last segment, else "download.bin".
     std::string suggested_filename;
     std::string effective_url;

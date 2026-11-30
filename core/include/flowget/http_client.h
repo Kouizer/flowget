@@ -48,6 +48,9 @@ struct HttpResponse {
     std::string content_range;
     std::string content_type;
     std::string content_disposition;
+    // Raw `Retry-After` header value (delta-seconds or HTTP-date), empty when absent. Only the
+    // transport fills it; parsing and the 60 s cap live in retry_policy.h.
+    std::string retry_after;
 };
 
 struct HttpRequest {

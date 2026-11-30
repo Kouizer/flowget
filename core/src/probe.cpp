@@ -123,11 +123,13 @@ probe(HttpClient& client, const ProbeOptions& options, const std::atomic<bool>* 
         result.message = ranged.message.empty() ? http_error_name(ranged.error) : ranged.message;
         result.status = ranged.response.status;
         result.effective_url = effective_url_or(ranged.response, options);
+        result.retry_after = ranged.response.retry_after;
         return result;
     }
 
     const HttpResponse& response = ranged.response;
     result.status = response.status;
+    result.retry_after = response.retry_after;
     apply_headers(result, response);
     result.effective_url = effective_url_or(response, options);
 
