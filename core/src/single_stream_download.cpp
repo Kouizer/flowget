@@ -506,6 +506,27 @@ struct RetryRun {
     std::string resume_note;
 };
 
+// Reloads the durable sidecar between attempts. Returns true when the next request may resume from
+// its `done` offset; a stale, invalid or mismatching sidecar is forgotten and the retry starts from
+// zero.
+bool reload_resume_state(const std::string& sidecar_path,
+                         const DownloadOptions& options,
+                         ResumeState& resume_state) {
+    detail::LoadedSidecar loaded = detail::load_sidecar(sidecar_path);
+    if (!loaded.exists || !loaded.discard_reason.empty()) {
+        if (loaded.exists) {
+            detail::forget_sidecar(sidecar_path);
+        }
+        return false;
+    }
+    if (!resume_mismatch(loaded.state, options).empty()) {
+        detail::forget_sidecar(sidecar_path);
+        return false;
+    }
+    resume_state = std::move(loaded.state);
+    return true;
+}
+
 // Runs attempts until one completes, a failure is not retryable, or the retry budget is spent.
 // `high_water` is the greatest offset this download has reached; only an increase of at least the
 // progress threshold counts as progress, and it is evaluated once per attempt, after the attempt
@@ -587,20 +608,10 @@ RetryRun run_with_retries(HttpClient& client,
         // The next attempt resumes from the durable sidecar, never from bytes written by this
         // process: without a validator no sidecar exists, and the request starts from zero (S5,
         // deviation B). `done` only advances after a successful checkpoint.
-        have_resume = false;
-        detail::LoadedSidecar loaded = detail::load_sidecar(sidecar_path);
-        if (!loaded.exists || !loaded.discard_reason.empty()) {
-            if (loaded.exists) {
-                detail::forget_sidecar(sidecar_path);
-            }
+        have_resume = reload_resume_state(sidecar_path, options, resume_state);
+        if (!have_resume) {
             continue;
         }
-        if (!resume_mismatch(loaded.state, options).empty()) {
-            detail::forget_sidecar(sidecar_path);
-            continue;
-        }
-        resume_state = std::move(loaded.state);
-        have_resume = true;
         if (!run.resumed_any) {
             run.first_resumed_from = resume_state.bytes_done();
         }
