@@ -104,14 +104,19 @@ kanıt: [`lessons-archive.md`](lessons-archive.md) (2026-11-29). Özet: hata `ER
 altında **0/100**; 10 ms retry başarılı. "S6a'dan bağımsız" iddiası **kanıtlanmadı** (S6a motor çağrı
 yolunu değiştirmiyor; S6a öncesi HEAD'de yeniden üretim denenmedi).
 
-- [ ] **Onay bekliyor — motor:** `remove_sidecar_best_effort`: 4 deneme, 10/20/40 ms bekleme
-      (toplam ≤70 ms), son hatada `spdlog::warn` (ölümcül değil); başarı yolları
-      (`segmented_download.cpp`, `complete_transfer`, `forget_sidecar`).
-- [ ] **Onay bekliyor — test:** `resume_download_test.cpp` yoklayıcısı `flowget::detail::read_file_utf8`
-      (IStorage read_only, `FILE_SHARE_DELETE`) kullanır; `EXPECT_FALSE(file_exists(...))` aynen kalır.
-- [ ] **Onay bekliyor — testler:** kısa ihlal → retry başarılı; bütçeden uzun ihlal → `false` +
-      sidecar kalır; iki birim testi retry sözleşmesini sabitler.
-- [ ] Uygulanınca: aynı test 300 solo + 100 yüklü koşu, tam `ctest`, üç Linux preset'i.
+- [x] **Motor:** `forget_sidecar_after_success`: 10 deneme, 10 ms bekleme (toplam ≤90 ms), iptal her
+      denemede; yalnız geçici kodlar (32/5/33) yeniden denenir, son hatada `spdlog::warn` (ölümcül
+      değil). Yalnız başarı yollarında: boş dosya, "zaten tam", tek akış `complete_transfer`,
+      segmentli tamamlanma. Linux davranışı değişmez. Commit `8d771df`.
+- [x] **Test:** sidecar okuyan bütün yardımcılar `flowget::detail::read_file_utf8`
+      (IStorage read_only, `FILE_SHARE_DELETE`) kullanır; `EXPECT_FALSE(file_exists(...))` aynen
+      kalır. Commit `81c1be4`.
+- [x] **Testler:** `ForgetSidecarAfterSuccessWaitsOutAShortShareViolation` (40 ms tutan handle →
+      başarılı silme) ve `ForgetSidecarAfterSuccessWarnsWhenTheHolderNeverReleases` (kalıcı tutucu →
+      `false` + uyarı + sidecar kalır).
+- [x] Uygulandı: aynı test **300 solo** + **100 sürekli `ctest` yükü altında** → **0/400 hata**
+      ("regresyon yok" kanıtı; asıl kanıt iki birim testi + mekanizma); tam `ctest` ve üç Linux
+      preset'i kanıtı aşağıdaki S6a kanıt bloğunda.
 
 ## Sıradaki adımlar
 

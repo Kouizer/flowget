@@ -92,8 +92,10 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
   Tel formatındaki tam saniyeyi `std::chrono::seconds` olarak taşı, tavanı `seconds` ile karşılaştır,
   milisaniyeye tek açık dönüşümle aralık kontrolünden sonra geç. Kontrol: `parse_retry_after` sınır
   testleri (30/60/120 s → 30 000/60 000/60 000 ms) tam eşitlikle.
-- **2026-11-29 — Windows'ta başarı sonrası sidecar silinemedi (paylaşım ihlali sessizce yutuldu):**
-  Silme tek denemeydi ve hatası `static_cast<void>` ile atılıyordu; `FILE_SHARE_DELETE` vermeyen
-  geçici bir okuyucu `ERROR_SHARING_VIOLATION` (32) üretti (test yoklayıcısı `ifstream` deterministik
-  olarak 32 veriyor; AV/indeksleyici dışlanamadı). Kontrol (plan, onay bekliyor): 4 deneme
-  10/20/40 ms + son hatada `warn`; test yoklayıcısı `read_file_utf8` kullanır.
+- **2026-11-29 — Windows'ta başarı sonrası sidecar silinemedi (iki tarafın paylaşım bayrakları):**
+  Silme tek denemeydi ve hatası yutuluyordu; okuyucu `FILE_SHARE_DELETE` vermezse
+  `ERROR_SHARING_VIOLATION` (32) kalıcı sanılıyordu. Kontrol: sidecar okuyan **her yer**
+  `IStorage::open(read_only)` (`FILE_SHARE_READ|WRITE|DELETE`) kullanır; başarı sonrası silme
+  sınırlı yeniden dener (10×10 ms, iptal her denemede), tükenirse `warn` + indirme başarılı kalır.
+  Düzeltme öncesi de tek başına 300/300 temiz koşu görüldüğü için kanıt mekanizma testi + iki yeni
+  birim testidir; 300+100 koşu yalnız "regresyon yok" gösterir.
