@@ -330,6 +330,68 @@ TEST(SegmentedDownload, FallsBackWhenSegmentAnswers404) {
     EXPECT_EQ(read_file(options.output_path), payload);
 }
 
+// S6b2 pins the pre-change semantics for the statuses the plan names. 429/408/500 and 503 become
+// retries and 403 becomes a throttle retry after the successful probe; 404 and 416 keep falling
+// back. Pinning today's behaviour first makes that change a deliberate, reviewable commit instead of
+// an accidental regression.
+void expect_segment_status_falls_back(int status) {
+    const std::string payload = make_payload(kPayloadSize);
+    HttpTestServer server([&payload, status](const Request& request) {
+        const std::optional<ByteRange> range = requested_range(request);
+        if (!range.has_value()) {
+            Response response;
+            response.status = 200;
+            response.body = payload;
+            return response;
+        }
+        if (is_probe_request(request)) {
+            Response response;
+            response.status = 206;
+            response.headers["Content-Range"] = "bytes 0-0/" + std::to_string(payload.size());
+            response.body = payload.substr(0, 1);
+            return response;
+        }
+        Response response;
+        response.status = status;
+        response.body = "error";
+        return response;
+    });
+
+    HttpClient client;
+    Downloader downloader{client};
+
+    DownloadOptions options =
+        make_options(server, "segment-" + std::to_string(status) + ".bin");
+    const DownloadSummary summary = downloader.download(options);
+
+    ASSERT_TRUE(summary.ok()) << summary.message;
+    EXPECT_TRUE(summary.fallback);
+    EXPECT_NE(summary.fallback_reason.find("instead of 206"), std::string::npos)
+        << summary.fallback_reason;
+    EXPECT_EQ(summary.connections, 1);
+    EXPECT_EQ(read_file(options.output_path), payload);
+}
+
+TEST(SegmentedDownload, FallsBackWhenSegmentAnswers429) {
+    expect_segment_status_falls_back(429);
+}
+
+TEST(SegmentedDownload, FallsBackWhenSegmentAnswers408) {
+    expect_segment_status_falls_back(408);
+}
+
+TEST(SegmentedDownload, FallsBackWhenSegmentAnswers500) {
+    expect_segment_status_falls_back(500);
+}
+
+TEST(SegmentedDownload, FallsBackWhenSegmentAnswers403) {
+    expect_segment_status_falls_back(403);
+}
+
+TEST(SegmentedDownload, FallsBackWhenSegmentAnswers416) {
+    expect_segment_status_falls_back(416);
+}
+
 TEST(SegmentedDownload, FallsBackOnContentRangeMismatch) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload](const Request& request) {

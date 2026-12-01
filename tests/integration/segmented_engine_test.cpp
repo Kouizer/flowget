@@ -526,4 +526,36 @@ TEST_F(SegmentedEngineTest, CheckpointNeverClaimsBytesThatFailedToWrite) {
     EXPECT_LT(*accepted, 4 * kMiB);
 }
 
+TEST_F(SegmentedEngineTest, IoErrorIsNotRetried) {
+    // A storage failure is permanent: the next attempt would hit the same disk. Every planned range
+    // gets exactly one request and the engine reports io instead of falling back or retrying.
+    const std::string payload = make_payload(static_cast<std::size_t>(4 * kMiB));
+    HttpTestServer server([&payload](const Request&) {
+        Response response;
+        response.status = 200;
+        response.honor_range = true;
+        response.body = payload;
+        return response;
+    });
+
+    DownloadOptions download = options(server, "io-no-retry.bin");
+    const ProbeResult probe = make_probe(download.url, 4 * kMiB, "\"strong\"", "");
+    const std::vector<SegmentTask> tasks = {{Segment{0, kMiB}, 0},
+                                            {Segment{kMiB, kMiB}, 0},
+                                            {Segment{2 * kMiB, kMiB}, 0},
+                                            {Segment{3 * kMiB, kMiB}, 0}};
+
+    auto accepted = std::make_shared<std::int64_t>(0);
+    SegmentedSettings settings;
+    settings.storage_factory = [accepted] {
+        return std::make_unique<FailAfterStorage>(flowget::make_platform_storage(), accepted);
+    };
+    const SegmentedOutcome outcome =
+        run_segmented(download, probe, tasks, nullptr, nullptr, settings);
+
+    EXPECT_EQ(outcome.summary.http.error, HttpError::io);
+    EXPECT_TRUE(outcome.fallback_reason.empty());
+    EXPECT_EQ(server.request_count(), 4U);
+}
+
 } // namespace
