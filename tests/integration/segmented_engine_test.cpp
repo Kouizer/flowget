@@ -8,6 +8,7 @@
 #include "segmented_download.h"
 #include "support/http_test_server.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -257,6 +258,67 @@ public:
 private:
     std::unique_ptr<IStorage> inner_;
     std::shared_ptr<std::int64_t> accepted_;
+    std::mutex mutex_;
+};
+
+// Records every accepted write so a test can prove that a retry never rewrites a byte range.
+class RecordingStorage final : public IStorage {
+public:
+    using Ranges = std::vector<std::pair<std::int64_t, std::int64_t>>;
+
+    RecordingStorage(std::unique_ptr<IStorage> inner, std::shared_ptr<Ranges> ranges)
+        : inner_(std::move(inner)), ranges_(std::move(ranges)) {}
+
+    StorageResult open(const std::string& utf8_path, OpenMode mode) override {
+        return inner_->open(utf8_path, mode);
+    }
+
+    StorageResult reopen() override {
+        return inner_->reopen();
+    }
+
+    StorageResult close() override {
+        return inner_->close();
+    }
+
+    [[nodiscard]] bool is_open() const noexcept override {
+        return inner_->is_open();
+    }
+
+    StorageResult preallocate(FileOffset size) override {
+        return inner_->preallocate(size);
+    }
+
+    StorageResult write_at(FileOffset offset,
+                           const std::byte* data,
+                           std::size_t size,
+                           std::size_t& written) override {
+        const StorageResult result = inner_->write_at(offset, data, size, written);
+        if (result.ok() && written > 0) {
+            const std::lock_guard<std::mutex> lock{mutex_};
+            ranges_->emplace_back(static_cast<std::int64_t>(offset),
+                                  static_cast<std::int64_t>(offset) +
+                                      static_cast<std::int64_t>(written));
+        }
+        return result;
+    }
+
+    StorageResult
+    read_at(FileOffset offset, std::byte* data, std::size_t size, std::size_t& read) override {
+        return inner_->read_at(offset, data, size, read);
+    }
+
+    StorageResult flush() override {
+        return inner_->flush();
+    }
+
+    StorageResult size(FileOffset& out) override {
+        return inner_->size(out);
+    }
+
+private:
+    std::unique_ptr<IStorage> inner_;
+    std::shared_ptr<Ranges> ranges_;
     std::mutex mutex_;
 };
 
@@ -600,6 +662,47 @@ TEST_F(SegmentedEngineTest, SegmentRetriesFromDurableDone) {
     const auto if_range = requests[1].headers.find("if-range");
     ASSERT_NE(if_range, requests[1].headers.end());
     EXPECT_EQ(if_range->second, "\"strong\"");
+}
+
+TEST_F(SegmentedEngineTest, RetryNeverWritesSameRangeTwice) {
+    // Instrumented storage: every accepted write is recorded. With a validator the retry resumes at
+    // the exact end of the durable prefix, so the sorted write ranges never overlap.
+    const std::string payload = make_payload(static_cast<std::size_t>(2 * kMiB));
+    constexpr std::size_t kDrop = 128 * 1024;
+    std::atomic<bool> dropped{false};
+    HttpTestServer server([&payload, &dropped](const Request&) {
+        Response response;
+        response.status = 200;
+        response.honor_range = true;
+        response.body = payload;
+        if (!dropped.exchange(true)) {
+            response.drop_after_bytes = kDrop;
+        }
+        return response;
+    });
+
+    DownloadOptions download = options(server, "no-double-write.bin");
+    const ProbeResult probe = make_probe(download.url, 2 * kMiB, "\"strong\"", "");
+    const std::vector<SegmentTask> tasks = {{Segment{0, 2 * kMiB}, 0}};
+
+    auto ranges = std::make_shared<RecordingStorage::Ranges>();
+    SegmentedSettings settings;
+    settings.storage_factory = [ranges] {
+        return std::make_unique<RecordingStorage>(flowget::make_platform_storage(), ranges);
+    };
+    const SegmentedOutcome outcome =
+        run_segmented(download, probe, tasks, nullptr, nullptr, settings);
+    ASSERT_TRUE(outcome.summary.ok()) << outcome.summary.message;
+    ASSERT_TRUE(outcome.fallback_reason.empty()) << outcome.fallback_reason;
+    EXPECT_EQ(read_file(download.output_path), payload);
+
+    std::sort(ranges->begin(), ranges->end());
+    ASSERT_FALSE(ranges->empty());
+    for (std::size_t index = 1; index < ranges->size(); ++index) {
+        EXPECT_LE((*ranges)[index - 1].second, (*ranges)[index].first)
+            << "write [" << (*ranges)[index - 1].first << ", " << (*ranges)[index - 1].second
+            << ") overlaps [" << (*ranges)[index].first << ", " << (*ranges)[index].second << ")";
+    }
 }
 
 TEST_F(SegmentedEngineTest, NoValidatorRetryRestartsSegmentFromItsStart) {
