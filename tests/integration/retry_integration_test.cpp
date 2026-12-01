@@ -453,6 +453,67 @@ TEST(RetrySingleStream, ServerIgnoringRangeAndDroppingTerminates) {
     EXPECT_LE(server.request_count(), 7U);
 }
 
+TEST(RetrySingleStream, ServerAlwaysContradictsTheSidecarTerminates) {
+    // A server that answers every ranged request with a 206 for the wrong range and every plain
+    // request with a partial body used to reset the budget through the free restart_fresh path: each
+    // cycle wrote another 128 KiB, published a checkpoint, and the next resume restarted again. The
+    // free restart is now one-shot; the download must terminate with an error.
+    const std::string payload = make_payload(4 * kMiB);
+    CapturedRequests captured;
+    HttpTestServer server([&payload, &captured](const Request& request) {
+        captured.add(request);
+        Response response;
+        response.body = payload;
+        response.headers["ETag"] = "\"contradict-v1\"";
+        if (request.headers.count("range") != 0U) {
+            // 206 whose Content-Range starts at zero: it contradicts every resume offset.
+            response.status = 206;
+            response.headers["Content-Range"] =
+                "bytes 0-" + std::to_string(kDropAfterBytes - 1) + "/" +
+                std::to_string(payload.size());
+            response.body = payload.substr(0, kDropAfterBytes);
+            return response;
+        }
+        // A plain request makes progress, then drops: enough to publish a fresh checkpoint that the
+        // next ranged request contradicts again.
+        response.status = 200;
+        response.drop_after_bytes = kDropAfterBytes;
+        return response;
+    });
+
+    HttpClient client;
+    SingleStreamDownloader downloader{client};
+    DownloadOptions options = make_options(server, "contradicting-sidecar.bin");
+
+    // A valid sidecar with 1 MiB durable: the first attempt really is a resume.
+    const std::int64_t durable = 1 * kMiB;
+    {
+        std::ofstream file{from_utf8(options.output_path), std::ios::binary | std::ios::trunc};
+    }
+    std::error_code resized;
+    std::filesystem::resize_file(from_utf8(options.output_path), payload.size(), resized);
+    ASSERT_FALSE(resized) << resized.message();
+    flowget::ResumeState state;
+    state.url = options.url;
+    state.total_bytes = static_cast<std::int64_t>(payload.size());
+    state.etag = "\"contradict-v1\"";
+    state.segments = {flowget::ResumeSegment{0, state.total_bytes, durable}};
+    {
+        std::ofstream sidecar{from_utf8(flowget::resume_sidecar_path(options.output_path)),
+                              std::ios::binary | std::ios::trunc};
+        sidecar << flowget::serialize_resume_state(state);
+    }
+
+    const auto started = std::chrono::steady_clock::now();
+    const DownloadSummary summary = downloader.download(options);
+    const auto elapsed = std::chrono::steady_clock::now() - started;
+
+    EXPECT_FALSE(summary.ok());
+    EXPECT_LT(elapsed, std::chrono::seconds{20});
+    EXPECT_LE(server.request_count(), 6U);
+    EXPECT_NE(summary.message.find("contradict"), std::string::npos) << summary.message;
+}
+
 TEST(RetrySingleStream, ValidatorlessDropStartsFromZero) {
     const std::string payload = make_payload(512 * kKiB);
     CapturedRequests captured;

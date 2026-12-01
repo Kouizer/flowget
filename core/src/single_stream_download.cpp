@@ -551,6 +551,10 @@ RetryRun run_with_retries(HttpClient& client,
     run.first_resumed_from = high_water;
 
     AttemptResult attempt;
+    // The sidecar-contradiction restart is free once (S6b1). A second one in the same download is
+    // not free: a server that keeps answering 206 with the wrong range must not reset the budget by
+    // making the engine re-read a freshly published checkpoint forever.
+    bool restart_used = false;
     for (;;) {
         attempt = run_attempt(client,
                               options,
@@ -562,6 +566,12 @@ RetryRun run_with_retries(HttpClient& client,
                               have_resume ? &resume_state : nullptr);
 
         if (attempt.restart_fresh) {
+            if (restart_used) {
+                attempt.summary.http.error = HttpError::internal;
+                attempt.summary.message = "the server keeps contradicting the resume sidecar";
+                break;
+            }
+            restart_used = true;
             // The sidecar contradicts the server's 206. Abandon the resume, drop the durable prefix
             // and repeat once from zero, exactly like before S6. This is the existing
             // resume_invalidated path, not a retry, so it consumes no retry budget.
