@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <charconv>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -14,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -252,88 +254,96 @@ TEST(SegmentedDownload, FallsBackWhenSegmentAnswersWith200) {
     EXPECT_EQ(read_file(options.output_path), payload);
 }
 
-// S6b2 will turn an HTTP error on a segment into a retry instead of a fallback. Pin today's
-// behaviour first so that change is deliberate: a non-206 segment currently counts as a
-// "mismatch", aborts the other ranges and retries the whole file over one connection.
-TEST(SegmentedDownload, FallsBackWhenSegmentAnswers503) {
+// S6b2 (§2 D): a segment that answers a retryable status is retried in place; only a semantic
+// mismatch or a permanent status still falls back to the single stream. These tests replace the
+// pins from commit 78e56a7, which recorded the pre-S6b2 "any non-206 is a mismatch" behaviour.
+void expect_segment_status_is_retried(int status, std::string retry_after = {}) {
     const std::string payload = make_payload(kPayloadSize);
-    HttpTestServer server([&payload](const Request& request) {
-        const std::optional<ByteRange> range = requested_range(request);
-        if (!range.has_value()) {
+    std::atomic<int> failed{0};
+    HttpTestServer server(
+        [&payload, &failed, status, retry_after = std::move(retry_after)](const Request& request) {
+            const std::optional<ByteRange> range = requested_range(request);
+            if (!range.has_value()) {
+                Response response;
+                response.status = 200;
+                response.body = payload;
+                return response;
+            }
+            if (is_probe_request(request)) {
+                Response response;
+                response.status = 206;
+                response.headers["Content-Range"] = "bytes 0-0/" + std::to_string(payload.size());
+                response.body = payload.substr(0, 1);
+                return response;
+            }
+            // Exactly one segment request fails; the retry (and every other range) is served.
+            if (failed.fetch_add(1) == 0) {
+                Response response;
+                response.status = status;
+                if (!retry_after.empty()) {
+                    response.headers["Retry-After"] = retry_after;
+                }
+                response.body = "retry me";
+                return response;
+            }
             Response response;
             response.status = 200;
+            response.honor_range = true;
             response.body = payload;
             return response;
-        }
-        if (is_probe_request(request)) {
-            Response response;
-            response.status = 206;
-            response.headers["Content-Range"] = "bytes 0-0/" + std::to_string(payload.size());
-            response.body = payload.substr(0, 1);
-            return response;
-        }
-        Response response;
-        response.status = 503;
-        response.headers["Retry-After"] = "1";
-        response.body = "busy";
-        return response;
-    });
+        });
 
     HttpClient client;
     Downloader downloader{client};
 
-    DownloadOptions options = make_options(server, "segment-503.bin");
+    DownloadOptions options = make_options(server, "segment-" + std::to_string(status) + ".bin");
+    const auto started = std::chrono::steady_clock::now();
     const DownloadSummary summary = downloader.download(options);
+    const auto elapsed = std::chrono::steady_clock::now() - started;
 
     ASSERT_TRUE(summary.ok()) << summary.message;
-    EXPECT_TRUE(summary.fallback);
-    EXPECT_NE(summary.fallback_reason.find("instead of 206"), std::string::npos)
-        << summary.fallback_reason;
-    EXPECT_EQ(summary.connections, 1);
+    EXPECT_FALSE(summary.fallback);
+    EXPECT_EQ(summary.connections, kConnections);
     EXPECT_EQ(read_file(options.output_path), payload);
+    // HEAD + ranged probe + one request per segment + the retried segment.
+    EXPECT_GE(server.request_count(), 2U + static_cast<std::size_t>(kConnections) + 1U);
+    if (!retry_after.empty()) {
+        EXPECT_GE(elapsed, std::chrono::milliseconds{1000});
+    }
 }
 
-TEST(SegmentedDownload, FallsBackWhenSegmentAnswers404) {
-    const std::string payload = make_payload(kPayloadSize);
-    HttpTestServer server([&payload](const Request& request) {
-        const std::optional<ByteRange> range = requested_range(request);
-        if (!range.has_value()) {
-            Response response;
-            response.status = 200;
-            response.body = payload;
-            return response;
-        }
-        if (is_probe_request(request)) {
-            Response response;
-            response.status = 206;
-            response.headers["Content-Range"] = "bytes 0-0/" + std::to_string(payload.size());
-            response.body = payload.substr(0, 1);
-            return response;
-        }
-        Response response;
-        response.status = 404;
-        response.body = "gone";
-        return response;
-    });
-
-    HttpClient client;
-    Downloader downloader{client};
-
-    DownloadOptions options = make_options(server, "segment-404.bin");
-    const DownloadSummary summary = downloader.download(options);
-
-    ASSERT_TRUE(summary.ok()) << summary.message;
-    EXPECT_TRUE(summary.fallback);
-    EXPECT_NE(summary.fallback_reason.find("instead of 206"), std::string::npos)
-        << summary.fallback_reason;
-    EXPECT_EQ(summary.connections, 1);
-    EXPECT_EQ(read_file(options.output_path), payload);
+TEST(SegmentedDownload, RetriesWhenSegmentAnswers503) {
+    // Retry-After is honoured by the segmented engine too, not only by the single stream.
+    expect_segment_status_is_retried(503, "1");
 }
 
-// S6b2 pins the pre-change semantics for the statuses the plan names. 429/408/500 and 503 become
-// retries and 403 becomes a throttle retry after the successful probe; 404 and 416 keep falling
-// back. Pinning today's behaviour first makes that change a deliberate, reviewable commit instead of
-// an accidental regression.
+TEST(SegmentedDownload, RetriesWhenSegmentAnswers429) {
+    expect_segment_status_is_retried(429);
+}
+
+TEST(SegmentedDownload, RetriesWhenSegmentAnswers408) {
+    expect_segment_status_is_retried(408);
+}
+
+TEST(SegmentedDownload, RetriesWhenSegmentAnswers500) {
+    expect_segment_status_is_retried(500);
+}
+
+TEST(SegmentedDownload, RetriesWhenSegmentAnswers502) {
+    expect_segment_status_is_retried(502);
+}
+
+TEST(SegmentedDownload, RetriesWhenSegmentAnswers504) {
+    expect_segment_status_is_retried(504);
+}
+
+TEST(SegmentedDownload, RetriesWhenSegmentAnswers403) {
+    // The probe already succeeded, so a 403 on a segment is a throttle signal, not a permanent one.
+    expect_segment_status_is_retried(403);
+}
+
+// A permanent status is not retried: the caller deletes the partial file and fetches the whole
+// resource over one connection, exactly as before S6b2.
 void expect_segment_status_falls_back(int status) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload, status](const Request& request) {
@@ -360,8 +370,7 @@ void expect_segment_status_falls_back(int status) {
     HttpClient client;
     Downloader downloader{client};
 
-    DownloadOptions options =
-        make_options(server, "segment-" + std::to_string(status) + ".bin");
+    DownloadOptions options = make_options(server, "segment-" + std::to_string(status) + ".bin");
     const DownloadSummary summary = downloader.download(options);
 
     ASSERT_TRUE(summary.ok()) << summary.message;
@@ -372,20 +381,8 @@ void expect_segment_status_falls_back(int status) {
     EXPECT_EQ(read_file(options.output_path), payload);
 }
 
-TEST(SegmentedDownload, FallsBackWhenSegmentAnswers429) {
-    expect_segment_status_falls_back(429);
-}
-
-TEST(SegmentedDownload, FallsBackWhenSegmentAnswers408) {
-    expect_segment_status_falls_back(408);
-}
-
-TEST(SegmentedDownload, FallsBackWhenSegmentAnswers500) {
-    expect_segment_status_falls_back(500);
-}
-
-TEST(SegmentedDownload, FallsBackWhenSegmentAnswers403) {
-    expect_segment_status_falls_back(403);
+TEST(SegmentedDownload, FallsBackWhenSegmentAnswers404) {
+    expect_segment_status_falls_back(404);
 }
 
 TEST(SegmentedDownload, FallsBackWhenSegmentAnswers416) {

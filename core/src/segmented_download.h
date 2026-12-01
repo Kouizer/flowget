@@ -1,6 +1,7 @@
 #ifndef FLOWGET_SEGMENTED_DOWNLOAD_H
 #define FLOWGET_SEGMENTED_DOWNLOAD_H
 
+#include <flowget/connection_budget.h>
 #include <flowget/download.h>
 #include <flowget/probe.h>
 #include <flowget/segment_planner.h>
@@ -45,6 +46,9 @@ struct SegmentedSettings {
     // How often a resumed/fresh segmented download publishes a checkpoint. The default is part of
     // the S5 contract (tasks/todo.md decision 9); tests shorten it.
     std::chrono::milliseconds checkpoint_interval{2000};
+    // Optional budget shared with the caller (S7's DynamicSplitter will pass its own). When null
+    // the engine owns a local budget sized to the number of planned tasks.
+    ConnectionBudget* connection_budget = nullptr;
 };
 
 // Downloads `tasks` into `options.output_path`. All transfers run on the calling thread through

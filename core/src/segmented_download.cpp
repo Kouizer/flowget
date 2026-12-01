@@ -1,13 +1,16 @@
 #include "segmented_download.h"
 
+#include <flowget/connection_budget.h>
 #include <flowget/http_range.h>
 #include <flowget/resume_state.h>
+#include <flowget/retry_policy.h>
 #include <flowget/storage.h>
 
 #include "curl_common.h"
 #include "download_util.h"
 #include "resume_checkpoint.h"
 #include "resume_sidecar.h"
+#include "retry_input.h"
 
 #include <algorithm>
 #include <array>
@@ -45,7 +48,6 @@ struct Transfer {
 
     EasyHandle easy;
     bool added = false;
-    bool finished = false;
     CURLcode result = CURLE_OK;
     std::array<char, CURL_ERROR_SIZE> error_buffer{};
 
@@ -61,8 +63,8 @@ struct Transfer {
     std::string content_range;
     std::string etag;
     // The final response carried an HTTP error status (>= 400). S6b2 drains its body instead of
-    // writing it and hands the status to the retry policy; `retry_after` is the raw header value and
-    // is parsed by the policy, not here.
+    // writing it and hands the status to the retry policy; `retry_after` is the raw header value
+    // and is parsed by the policy, not here.
     long error_status = 0;
     std::string retry_after;
 
@@ -71,8 +73,58 @@ struct Transfer {
     std::string io_error;
 };
 
+// Per-task retry state. `done` is the in-memory resume point: it only advances from a finished
+// attempt (and, without a validator, is reset to the start of the range per S6b2 alignment B).
+// `high_water` is the greatest absolute offset the task ever reached; only its growth counts as
+// progress, so a server that keeps re-sending the same prefix cannot reset the retry budget.
+struct TaskState {
+    TaskState(Segment range_in, std::int64_t done_in, RetryPolicy policy_in)
+        : range(range_in), done(done_in), durable_done(done_in), high_water(done_in),
+          policy(std::move(policy_in)) {}
+
+    Segment range;
+    // Where the next request starts. A retry may only use `durable_done`, never bytes this process
+    // wrote after the last successful checkpoint (S6b2 alignment B).
+    std::int64_t done = 0;
+    std::int64_t durable_done = 0;
+    std::int64_t high_water = 0;
+    RetryPolicy policy;
+    bool retry_pending = false;
+    std::chrono::steady_clock::time_point retry_at{};
+};
+
 struct ProgressState {
     const std::atomic<bool>* cancel = nullptr;
+};
+
+enum class VerdictKind {
+    none,      // no transfer failed; the loop ended because every range is complete
+    completed, // the whole range is on disk
+    retry,     // the task waits until `retry_at`, the other tasks keep running
+    fallback,  // semantic mismatch: the caller retries the file as one stream
+    io,        // disk failure: terminal, the same write would fail again
+    terminal,  // retry budget spent or a permanent transport failure
+};
+
+struct Verdict {
+    VerdictKind kind = VerdictKind::none;
+    HttpError error = HttpError::none;
+    long status = 0;
+    std::string message;
+};
+
+// State shared by every task of one download. The three budget layers of the plan live here: the
+// per-task RetryPolicy (inside TaskState), the download-wide no-progress wall and the storm cap.
+struct EngineState {
+    ConnectionBudget* budget = nullptr;
+    RetrySettings retry;
+    const std::atomic<bool>* cancel = nullptr;
+    // The probe already answered 2xx/416, which makes `prior_success` true from the first segment
+    // (S6 plan §3). Any segment byte written raises it further; it never goes back down.
+    bool prior_success = true;
+    int retries_started = 0;
+    int max_retries = 0;
+    std::chrono::steady_clock::time_point last_global_progress{};
 };
 
 long parse_status_line(std::string_view line) {
@@ -110,6 +162,12 @@ void validate_headers(Transfer& transfer) {
     // A redirect hop is not the response that carries the range; libcurl follows it and starts a
     // new header block, which resets the state below.
     if (transfer.status >= 300 && transfer.status < 400) {
+        return;
+    }
+    // S6b2: an HTTP error is not a range mismatch. The engine classifies the status (retry,
+    // throttle or the existing fallback) once the transfer ends; until then the body is drained,
+    // not written.
+    if (transfer.status >= 400) {
         return;
     }
     if (transfer.status != 206) {
@@ -192,6 +250,10 @@ std::size_t on_body(char* buffer, std::size_t size, std::size_t count, void* use
     if (!transfer.mismatch.empty() || !transfer.io_error.empty()) {
         return 0;
     }
+    if (transfer.error_status != 0) {
+        // An error body is not the resource: accept and drop it so the status reaches the engine.
+        return total;
+    }
 
     const std::int64_t remaining = transfer.segment.length - transfer.written;
     if (remaining < 0 || static_cast<std::int64_t>(total) > remaining) {
@@ -238,12 +300,27 @@ int on_xferinfo(void* userdata,
     return 0;
 }
 
-std::int64_t sum_written(const std::vector<std::unique_ptr<Transfer>>& transfers) {
+std::int64_t total_progress(const std::vector<TaskState>& states,
+                            const std::vector<std::unique_ptr<Transfer>>& active) {
     std::int64_t total = 0;
-    for (const auto& transfer : transfers) {
+    for (const TaskState& task : states) {
+        total += task.done;
+    }
+    for (const auto& transfer : active) {
         total += transfer->written;
     }
     return total;
+}
+
+bool all_tasks_done(const std::vector<TaskState>& states) {
+    return std::all_of(states.begin(), states.end(), [](const TaskState& task) {
+        return task.done >= task.range.length;
+    });
+}
+
+bool any_task_pending(const std::vector<TaskState>& states) {
+    return std::any_of(
+        states.begin(), states.end(), [](const TaskState& task) { return task.retry_pending; });
 }
 
 std::string storage_failure(const std::string& action, const StorageResult& result) {
@@ -254,8 +331,8 @@ std::string storage_failure(const std::string& action, const StorageResult& resu
 ResumeState build_checkpoint_state(const DownloadOptions& options,
                                    const ProbeResult& probe,
                                    std::int64_t total,
-                                   const std::vector<SegmentTask>& tasks,
-                                   const std::vector<std::unique_ptr<Transfer>>& transfers) {
+                                   const std::vector<TaskState>& states,
+                                   const std::vector<std::unique_ptr<Transfer>>& active) {
     ResumeState state;
     // The sidecar identifies the user's request, not the CDN hop it resolved to: signed redirect
     // targets change between runs while the representation stays the same (tasks/todo.md S5).
@@ -263,16 +340,182 @@ ResumeState build_checkpoint_state(const DownloadOptions& options,
     state.total_bytes = total;
     state.etag = probe.etag;
     state.last_modified = probe.last_modified;
-    state.segments.reserve(tasks.size());
-    for (const SegmentTask& task : tasks) {
+    state.segments.reserve(states.size());
+    for (const TaskState& task : states) {
         state.segments.push_back(
             ResumeSegment{task.range.offset, task.range.offset + task.range.length, task.done});
     }
-    for (const auto& transfer : transfers) {
+    for (const auto& transfer : active) {
         ResumeSegment& segment = state.segments[transfer->task_index];
         segment.done = transfer->done_base + transfer->written;
     }
     return state;
+}
+
+std::unique_ptr<Transfer> start_transfer(CURLM* multi,
+                                         const DownloadOptions& options,
+                                         const ProbeResult& probe,
+                                         IStorage& storage,
+                                         std::int64_t total,
+                                         curl_slist* outgoing_headers,
+                                         ProgressState& progress_state,
+                                         std::map<CURL*, Transfer*>& by_handle,
+                                         std::size_t task_index,
+                                         const SegmentTask& task,
+                                         std::int64_t done,
+                                         bool resume_expected) {
+    auto transfer = std::make_unique<Transfer>();
+    transfer->segment = Segment{task.range.offset + done, task.range.length - done};
+    transfer->done_base = done;
+    transfer->task_index = task_index;
+    transfer->storage = &storage;
+    transfer->expected_total = total;
+    transfer->expected_etag = probe.etag;
+    transfer->resume_expected = resume_expected;
+    transfer->easy.reset(curl_easy_init());
+    if (!transfer->easy) {
+        return nullptr;
+    }
+
+    HttpRequest request;
+    // The probe followed the redirect chain; segment requests must target the hop that actually
+    // serves the representation (signed CDN URLs differ from the user's original URL).
+    request.url = probe.effective_url.empty() ? options.url : probe.effective_url;
+    request.user_agent = options.user_agent;
+    request.range_start = transfer->segment.offset;
+    request.range_length = transfer->segment.length;
+    if (!configure_easy(
+            transfer->easy.get(), request, transfer->error_buffer.data(), outgoing_headers)) {
+        return nullptr;
+    }
+    CURL* handle = transfer->easy.get();
+    curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, on_body);
+    curl_easy_setopt(handle, CURLOPT_WRITEDATA, transfer.get());
+    curl_easy_setopt(handle, CURLOPT_HEADERFUNCTION, on_header);
+    curl_easy_setopt(handle, CURLOPT_HEADERDATA, transfer.get());
+    curl_easy_setopt(handle, CURLOPT_NOPROGRESS, 0L);
+    curl_easy_setopt(handle, CURLOPT_XFERINFOFUNCTION, on_xferinfo);
+    curl_easy_setopt(handle, CURLOPT_XFERINFODATA, &progress_state);
+    by_handle.emplace(handle, transfer.get());
+
+    if (curl_multi_add_handle(multi, handle) != CURLM_OK) {
+        by_handle.erase(handle);
+        return nullptr;
+    }
+    transfer->added = true;
+    return transfer;
+}
+
+std::string describe_failure(const Transfer& transfer) {
+    if (transfer.error_status != 0) {
+        return "the server answered " + std::to_string(transfer.error_status);
+    }
+    if (transfer.error_buffer[0] != '\0') {
+        return std::string{transfer.error_buffer.data()};
+    }
+    return curl_easy_strerror(transfer.result);
+}
+
+// Turns one finished transfer into the next step for its task. Progress is evaluated once, here, at
+// the end of the attempt: only a >= 64 KiB growth of the task's high-water counts (alignment A).
+Verdict judge_transfer(EngineState& engine, TaskState& task, const Transfer& transfer) {
+    const auto now = std::chrono::steady_clock::now();
+    const std::int64_t attempt_end = transfer.done_base + transfer.written;
+    // The bytes this attempt accepted are on disk even when it failed; the final checkpoint and the
+    // reported progress must include them. A retry may later rewind this to the durable offset.
+    task.done = attempt_end;
+    if (attempt_end > task.high_water) {
+        const std::int64_t delta = attempt_end - task.high_water;
+        task.high_water = attempt_end;
+        task.policy.note_progress(delta);
+        // The download-wide wall is only reset by real progress, with the same 64 KiB threshold as
+        // the per-task budget (alignment A/C).
+        if (delta >= engine.retry.progress_reset_bytes) {
+            engine.last_global_progress = now;
+        }
+    }
+    if (transfer.written > 0) {
+        engine.prior_success = true;
+    }
+    if (!transfer.io_error.empty()) {
+        return Verdict{VerdictKind::io, HttpError::io, 0, transfer.io_error};
+    }
+    if (!transfer.mismatch.empty()) {
+        return Verdict{VerdictKind::fallback, HttpError::none, 0, transfer.mismatch};
+    }
+
+    if (transfer.error_status == 0 && transfer.result == CURLE_OK) {
+        if (transfer.written == transfer.segment.length) {
+            return Verdict{VerdictKind::completed};
+        }
+        return Verdict{VerdictKind::fallback, HttpError::none, 0, "segment byte count mismatch"};
+    }
+
+    RetryInput input;
+    if (transfer.error_status != 0) {
+        input.error = HttpError::http_status;
+        input.status = transfer.error_status;
+    } else {
+        input.error = map_curl_error(transfer.result);
+        input.curl_code = transfer.result;
+    }
+    input.prior_success = engine.prior_success;
+    input.cancel = engine.cancel != nullptr && engine.cancel->load(std::memory_order_relaxed);
+    const RetryDecision decision = task.policy.on_failure(input, transfer.retry_after);
+
+    if (!decision.retry) {
+        if (transfer.error_status >= 400 && decision.retry_class == RetryClass::permanent) {
+            // Pre-S6b2 semantics for statuses the table calls permanent: the caller falls back to a
+            // single stream (404/403-first/416 and the rest of the non-retryable 4xx).
+            return Verdict{VerdictKind::fallback,
+                           HttpError::none,
+                           transfer.error_status,
+                           "server answered " + std::to_string(transfer.error_status) +
+                               " instead of 206"};
+        }
+        return Verdict{
+            VerdictKind::terminal, input.error, transfer.error_status, describe_failure(transfer)};
+    }
+
+    if (engine.retries_started >= engine.max_retries) {
+        return Verdict{VerdictKind::terminal,
+                       input.error,
+                       transfer.error_status,
+                       "the retry storm cap was reached"};
+    }
+    if (now - engine.last_global_progress > engine.retry.max_no_progress_wall) {
+        return Verdict{VerdictKind::terminal,
+                       input.error,
+                       transfer.error_status,
+                       "no progress across every segment for the retry wall"};
+    }
+
+    ++engine.retries_started;
+    if (decision.retry_class == RetryClass::throttle) {
+        engine.budget->on_throttle(decision.delay);
+    }
+    // Remember the attempt's end so the checkpoint published right after this verdict covers it.
+    // The real retry offset is fixed once that checkpoint is durable (alignment B).
+    task.done = attempt_end;
+    task.retry_pending = true;
+    task.retry_at = now + decision.delay;
+    return Verdict{VerdictKind::retry};
+}
+
+int nearest_retry_timeout(const std::vector<TaskState>& states) {
+    const auto now = std::chrono::steady_clock::now();
+    auto nearest = std::chrono::steady_clock::time_point::max();
+    for (const TaskState& task : states) {
+        if (task.retry_pending && task.retry_at < nearest) {
+            nearest = task.retry_at;
+        }
+    }
+    if (nearest == std::chrono::steady_clock::time_point::max() || nearest <= now) {
+        return 50;
+    }
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(nearest - now).count();
+    // Cap the sleep so Ctrl+C during a long backoff still lands within the 2 s cancellation budget.
+    return static_cast<int>(std::clamp<std::int64_t>(left, 1, 500));
 }
 
 } // namespace
@@ -285,7 +528,6 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
                                const SegmentedSettings& settings) {
     SegmentedOutcome outcome;
     DownloadSummary& summary = outcome.summary;
-    summary.connections = static_cast<int>(tasks.size());
 
     // A resumed attempt must never truncate: the bytes already on disk are the whole point.
     std::int64_t total = 0;
@@ -343,13 +585,6 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
         summary.message = "libcurl multi handle allocation failed";
         return outcome;
     }
-    // Pin the pool to the active plan size. libcurl's connection cache would otherwise keep serving
-    // an idle connection instead of opening the N parallel ones the plan assumes.
-    const auto connection_limit = static_cast<long>(std::max<std::size_t>(tasks.size(), 1));
-    static_cast<void>(
-        curl_multi_setopt(multi.get(), CURLMOPT_MAX_HOST_CONNECTIONS, connection_limit));
-    static_cast<void>(
-        curl_multi_setopt(multi.get(), CURLMOPT_MAX_TOTAL_CONNECTIONS, connection_limit));
 
     // If-Range makes a server that changed the representation answer 200 instead of a stale 206;
     // the status check below then turns that into a resume invalidation or a fallback instead of a
@@ -371,77 +606,43 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
     ProgressState progress_state;
     progress_state.cancel = cancel;
 
-    std::vector<std::unique_ptr<Transfer>> transfers;
-    transfers.reserve(tasks.size());
+    // The budget is the real gate on concurrency; the multi connection limits below are only a
+    // safety belt. S7's DynamicSplitter receives this pointer through SegmentedSettings.
+    ConnectionBudget local_budget{std::max(static_cast<int>(tasks.size()), 1)};
+    ConnectionBudget& budget =
+        settings.connection_budget != nullptr ? *settings.connection_budget : local_budget;
+    long applied_limit = static_cast<long>(budget.limit());
+    const auto apply_connection_limit = [&multi, &applied_limit, &budget]() {
+        const auto limit = static_cast<long>(budget.limit());
+        if (limit == applied_limit) {
+            return;
+        }
+        applied_limit = limit;
+        static_cast<void>(
+            curl_multi_setopt(multi.get(), CURLMOPT_MAX_HOST_CONNECTIONS, applied_limit));
+        static_cast<void>(
+            curl_multi_setopt(multi.get(), CURLMOPT_MAX_TOTAL_CONNECTIONS, applied_limit));
+    };
+    apply_connection_limit();
+
+    std::vector<TaskState> states;
+    states.reserve(tasks.size());
+    for (const SegmentTask& task : tasks) {
+        states.emplace_back(task.range, task.done, make_retry_policy(options.retry));
+    }
+
+    EngineState engine;
+    engine.budget = &budget;
+    engine.retry = options.retry;
+    engine.cancel = cancel;
+    engine.max_retries = std::max(16, 4 * static_cast<int>(tasks.size()));
+    engine.last_global_progress = std::chrono::steady_clock::now();
+
+    std::vector<std::unique_ptr<Transfer>> active;
+    active.reserve(tasks.size());
     std::map<CURL*, Transfer*> by_handle;
     bool setup_failed = false;
-
-    for (std::size_t index = 0; index < tasks.size(); ++index) {
-        const SegmentTask& task = tasks[index];
-        const std::int64_t remaining = task.range.length - task.done;
-        if (remaining == 0) {
-            // Already durable: no request and no connection for this range.
-            continue;
-        }
-
-        auto transfer = std::make_unique<Transfer>();
-        transfer->segment = Segment{task.range.offset + task.done, task.range.length - task.done};
-        transfer->done_base = task.done;
-        transfer->task_index = index;
-        transfer->storage = storage.get();
-        transfer->expected_total = total;
-        transfer->expected_etag = probe.etag;
-        transfer->resume_expected = !if_range.empty() && task.done > 0;
-        transfer->easy.reset(curl_easy_init());
-        if (!transfer->easy) {
-            setup_failed = true;
-            break;
-        }
-
-        HttpRequest request;
-        // The probe followed the redirect chain; segment requests must target the hop that actually
-        // serves the representation (signed CDN URLs differ from the user's original URL).
-        request.url = probe.effective_url.empty() ? options.url : probe.effective_url;
-        request.user_agent = options.user_agent;
-        request.range_start = transfer->segment.offset;
-        request.range_length = transfer->segment.length;
-        if (!configure_easy(transfer->easy.get(),
-                            request,
-                            transfer->error_buffer.data(),
-                            outgoing_headers->get())) {
-            setup_failed = true;
-            break;
-        }
-        CURL* handle = transfer->easy.get();
-        curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, on_body);
-        curl_easy_setopt(handle, CURLOPT_WRITEDATA, transfer.get());
-        curl_easy_setopt(handle, CURLOPT_HEADERFUNCTION, on_header);
-        curl_easy_setopt(handle, CURLOPT_HEADERDATA, transfer.get());
-        curl_easy_setopt(handle, CURLOPT_NOPROGRESS, 0L);
-        curl_easy_setopt(handle, CURLOPT_XFERINFOFUNCTION, on_xferinfo);
-        curl_easy_setopt(handle, CURLOPT_XFERINFODATA, &progress_state);
-        by_handle.emplace(handle, transfer.get());
-
-        if (curl_multi_add_handle(multi.get(), handle) != CURLM_OK) {
-            setup_failed = true;
-            break;
-        }
-        transfer->added = true;
-        transfers.push_back(std::move(transfer));
-    }
-
-    if (setup_failed) {
-        for (auto& transfer : transfers) {
-            if (transfer->added) {
-                curl_multi_remove_handle(multi.get(), transfer->easy.get());
-                transfer->added = false;
-            }
-        }
-        summary.http.error = HttpError::internal;
-        summary.message = "failed to start the segmented transfer";
-        return outcome;
-    }
-    summary.connections = static_cast<int>(transfers.size());
+    std::string setup_error;
 
     // Without a strong validator a later run cannot prove byte identity, so writing a sidecar would
     // only produce a file the next run must reject.
@@ -452,24 +653,29 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
     std::string checkpoint_error;
     bool fatal_flush_failure = false;
 
-    auto attempt_checkpoint = [&]() {
+    const auto current_progress = [&states, &active]() { return total_progress(states, active); };
+
+    const auto attempt_checkpoint = [&]() {
         if (!checkpoint_enabled) {
             return CheckpointResult::published;
         }
-        const std::int64_t done_now = base_done + sum_written(transfers);
+        const std::int64_t done_now = current_progress();
         if (done_now == checkpointed_bytes) {
             // Nothing new is durable since the last sidecar: skip the fsync.
             return CheckpointResult::published;
         }
         std::string error;
-        const CheckpointResult result = publish_resume_checkpoint(
-            *storage,
-            sidecar_path,
-            build_checkpoint_state(options, probe, total, tasks, transfers),
-            error);
+        ResumeState state = build_checkpoint_state(options, probe, total, states, active);
+        const CheckpointResult result =
+            publish_resume_checkpoint(*storage, sidecar_path, state, error);
         if (result == CheckpointResult::published) {
             checkpointed_bytes = done_now;
             checkpoint_error.clear();
+            // A retry may only resume from a published checkpoint (alignment B). Keep the exact
+            // `done` the sidecar now carries, not the in-memory offset.
+            for (std::size_t index = 0; index < states.size(); ++index) {
+                states[index].durable_done = state.segments[index].done;
+            }
         } else {
             checkpoint_error = std::move(error);
         }
@@ -479,7 +685,7 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
     // Progress is reported from this thread at most every 100 ms; a 1-byte per-callback update
     // would make the UI the bottleneck of the download.
     auto last_report = std::chrono::steady_clock::now();
-    auto report = [&](bool force) {
+    const auto report = [&](bool force) {
         if (on_progress == nullptr) {
             return;
         }
@@ -489,22 +695,103 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
         }
         last_report = now;
         DownloadProgress update;
-        update.bytes_written = base_done + sum_written(transfers);
+        update.bytes_written = current_progress();
         update.total_bytes = total;
         on_progress(update);
     };
 
+    const auto fold_active = [&]() {
+        for (auto& transfer : active) {
+            TaskState& task = states[transfer->task_index];
+            task.done = transfer->done_base + transfer->written;
+            if (transfer->added) {
+                curl_multi_remove_handle(multi.get(), transfer->easy.get());
+                transfer->added = false;
+            }
+            by_handle.erase(transfer->easy.get());
+        }
+        active.clear();
+    };
+
+    const auto start_ready = [&]() {
+        const auto now = std::chrono::steady_clock::now();
+        for (std::size_t index = 0; index < states.size(); ++index) {
+            TaskState& task = states[index];
+            if (task.done >= task.range.length) {
+                continue;
+            }
+            if (task.retry_pending && now < task.retry_at) {
+                continue;
+            }
+            const bool already_active =
+                std::any_of(active.begin(), active.end(), [index](const auto& transfer) {
+                    return transfer->task_index == index;
+                });
+            if (already_active) {
+                continue;
+            }
+            if (!budget.can_start(static_cast<int>(active.size()))) {
+                return true;
+            }
+            const SegmentTask planned{task.range, task.done};
+            auto transfer = start_transfer(multi.get(),
+                                           options,
+                                           probe,
+                                           *storage,
+                                           total,
+                                           outgoing_headers->get(),
+                                           progress_state,
+                                           by_handle,
+                                           index,
+                                           planned,
+                                           task.done,
+                                           !if_range.empty() && task.done > 0);
+            if (transfer == nullptr) {
+                setup_failed = true;
+                setup_error = "failed to start the segmented transfer";
+                return false;
+            }
+            task.retry_pending = false;
+            active.push_back(std::move(transfer));
+        }
+        return true;
+    };
+
+    if (!start_ready()) {
+        fold_active();
+        summary.http.error = HttpError::internal;
+        summary.message = std::move(setup_error);
+        return outcome;
+    }
+    summary.connections = static_cast<int>(active.size());
+
     std::string multi_error;
+    bool stuck = false;
+    bool resume_invalidated = false;
+    Verdict abort_verdict;
     int running = 0;
+    std::int64_t last_seen_progress = current_progress();
     auto next_checkpoint = std::chrono::steady_clock::now() + settings.checkpoint_interval;
+
     while (true) {
+        if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
+            break;
+        }
+
+        if (!start_ready()) {
+            break;
+        }
+        if (all_tasks_done(states) && active.empty()) {
+            break;
+        }
+
         const CURLMcode multi_code = curl_multi_perform(multi.get(), &running);
         if (multi_code != CURLM_OK) {
             multi_error = curl_multi_strerror(multi_code);
             break;
         }
 
-        bool segment_finished = false;
+        std::vector<Transfer*> finished;
         int queued = 0;
         while (const CURLMsg* message = curl_multi_info_read(multi.get(), &queued)) {
             if (message->msg != CURLMSG_DONE) {
@@ -519,42 +806,67 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
             // CURLMSG_DONE and has no variant equivalent.
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access): documented union member
             transfer.result = message->data.result;
-            transfer.finished = true;
-            segment_finished = true;
             curl_multi_remove_handle(multi.get(), message->easy_handle);
             transfer.added = false;
+            finished.push_back(&transfer);
+        }
+
+        bool aborted = false;
+        // The bytes a finished attempt accepted are on disk even if another verdict aborts the
+        // download. Fold every finished transfer before any of them leaves the active list.
+        for (Transfer* transfer : finished) {
+            states[transfer->task_index].done = transfer->done_base + transfer->written;
+        }
+        for (Transfer* transfer : finished) {
+            if (transfer->resume_invalidated) {
+                resume_invalidated = true;
+            }
+            TaskState& task = states[transfer->task_index];
+            const Verdict verdict = judge_transfer(engine, task, *transfer);
+            if (verdict.kind == VerdictKind::completed || verdict.kind == VerdictKind::retry) {
+                continue;
+            }
+            abort_verdict = std::move(verdict);
+            aborted = true;
+            break;
+        }
+        if (!finished.empty()) {
+            // Remove the finished transfers from both maps; judge_transfer already folded their
+            // progress into the task.
+            for (Transfer* transfer : finished) {
+                by_handle.erase(transfer->easy.get());
+                std::erase_if(active, [transfer](const auto& candidate) {
+                    return candidate.get() == transfer;
+                });
+            }
+        }
+        if (aborted) {
+            fold_active();
+            break;
         }
 
         report(false);
-
-        if (segment_finished && attempt_checkpoint() == CheckpointResult::data_flush_failed) {
-            fatal_flush_failure = true;
-            break;
+        const std::int64_t progress_now = current_progress();
+        if (progress_now > last_seen_progress) {
+            last_seen_progress = progress_now;
+            budget.on_progress();
+            apply_connection_limit();
         }
 
-        const bool cancelled = cancel != nullptr && cancel->load(std::memory_order_relaxed);
-        bool abort_remaining = cancelled;
-        for (const auto& transfer : transfers) {
-            if (!transfer->mismatch.empty() || !transfer->io_error.empty()) {
-                abort_remaining = true;
+        if (!finished.empty()) {
+            // One checkpoint for the whole batch. A retry may only resume from data a checkpoint
+            // made durable, so the retry offset is fixed after the publish, never from the
+            // in-memory end of the failed attempt (alignment B).
+            if (attempt_checkpoint() == CheckpointResult::data_flush_failed) {
+                fatal_flush_failure = true;
+                break;
             }
-        }
-        if (abort_remaining) {
-            // Stop every other connection immediately; the outcome is decided below.
-            for (auto& transfer : transfers) {
-                if (transfer->added) {
-                    curl_multi_remove_handle(multi.get(), transfer->easy.get());
-                    transfer->added = false;
+            for (TaskState& task : states) {
+                if (task.retry_pending) {
+                    task.done = checkpoint_enabled ? task.durable_done : 0;
                 }
             }
-            break;
         }
-
-        if (running == 0) {
-            break;
-        }
-        // 50 ms poll interval bounds cancellation latency without busy-waiting.
-        static_cast<void>(curl_multi_poll(multi.get(), nullptr, 0, 50, nullptr));
 
         const auto now = std::chrono::steady_clock::now();
         if (now >= next_checkpoint) {
@@ -564,25 +876,39 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
                 break;
             }
         }
+
+        if (all_tasks_done(states) && active.empty()) {
+            break;
+        }
+        if (running == 0 && active.empty()) {
+            if (!any_task_pending(states)) {
+                stuck = true;
+                break;
+            }
+        }
+        // 50 ms bounds cancellation latency; when only retries are pending, wake at the nearest
+        // retry deadline instead of spinning.
+        const int timeout = running == 0 ? nearest_retry_timeout(states) : 50;
+        static_cast<void>(curl_multi_poll(multi.get(), nullptr, 0, timeout, nullptr));
     }
 
-    summary.bytes_written = base_done + sum_written(transfers);
-
-    const bool cancelled = cancel != nullptr && cancel->load(std::memory_order_relaxed);
-    const bool write_failed = std::any_of(
-        transfers.begin(), transfers.end(), [](const auto& t) { return !t->io_error.empty(); });
-    const bool any_mismatch = std::any_of(
-        transfers.begin(), transfers.end(), [](const auto& t) { return !t->mismatch.empty(); });
+    if (!active.empty()) {
+        fold_active();
+    }
+    summary.bytes_written = current_progress();
 
     // Cancel and transport/disk failures keep the partial file, so publish whatever is durable
     // before returning. A data flush failure is terminal: the sidecar must not claim those bytes.
-    if (!fatal_flush_failure && (cancelled || write_failed || !multi_error.empty())) {
+    const bool cancelled_now = cancel != nullptr && cancel->load(std::memory_order_relaxed);
+    const bool write_failed = abort_verdict.kind == VerdictKind::io;
+    if (!fatal_flush_failure &&
+        (cancelled_now || write_failed || !multi_error.empty() || setup_failed)) {
         if (attempt_checkpoint() == CheckpointResult::data_flush_failed) {
             fatal_flush_failure = true;
         }
     }
 
-    if (cancelled && !fatal_flush_failure) {
+    if (cancelled_now && !fatal_flush_failure) {
         summary.http.error = HttpError::aborted;
         summary.message = "download cancelled";
         return outcome;
@@ -598,48 +924,31 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
         summary.message = multi_error;
         return outcome;
     }
-
-    // Disk failures are never retried as a single stream: the same write would fail again.
-    for (const auto& transfer : transfers) {
-        if (!transfer->io_error.empty()) {
-            summary.http.error = HttpError::io;
-            summary.message = transfer->io_error;
-            return outcome;
-        }
+    if (setup_failed) {
+        summary.http.error = HttpError::internal;
+        summary.message = std::move(setup_error);
+        return outcome;
     }
-
-    // A semantic mismatch means the server does not honour ranges reliably. Report it to the caller
-    // instead of retrying the whole file over N broken connections.
-    if (any_mismatch) {
-        outcome.resume_invalidated =
-            std::any_of(transfers.begin(), transfers.end(), [](const auto& t) {
-                return t->resume_invalidated;
-            });
-        for (const auto& transfer : transfers) {
-            if (!transfer->mismatch.empty()) {
-                outcome.fallback_reason = transfer->mismatch;
-                return outcome;
-            }
-        }
+    if (write_failed) {
+        summary.http.error = HttpError::io;
+        summary.message = std::move(abort_verdict.message);
+        return outcome;
     }
-
-    for (const auto& transfer : transfers) {
-        if (!transfer->finished) {
-            summary.http.error = HttpError::internal;
-            summary.message = "a segment did not finish";
-            return outcome;
-        }
-        if (transfer->result != CURLE_OK) {
-            summary.http.error = map_curl_error(transfer->result);
-            summary.message = transfer->error_buffer[0] != '\0'
-                                  ? std::string{transfer->error_buffer.data()}
-                                  : curl_easy_strerror(transfer->result);
-            return outcome;
-        }
-        if (transfer->written != transfer->segment.length) {
-            outcome.fallback_reason = "segment byte count mismatch";
-            return outcome;
-        }
+    if (abort_verdict.kind == VerdictKind::fallback) {
+        outcome.resume_invalidated = resume_invalidated;
+        outcome.fallback_reason = std::move(abort_verdict.message);
+        return outcome;
+    }
+    if (abort_verdict.kind == VerdictKind::terminal) {
+        summary.http.error = abort_verdict.error;
+        summary.http.response.status = abort_verdict.status;
+        summary.message = std::move(abort_verdict.message);
+        return outcome;
+    }
+    if (stuck || !all_tasks_done(states)) {
+        summary.http.error = HttpError::internal;
+        summary.message = "a segment did not finish";
+        return outcome;
     }
 
     // Synthesise the response from the probe: the individual 206s describe the same representation

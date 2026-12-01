@@ -455,9 +455,9 @@ TEST(RetrySingleStream, ServerIgnoringRangeAndDroppingTerminates) {
 
 TEST(RetrySingleStream, ServerAlwaysContradictsTheSidecarTerminates) {
     // A server that answers every ranged request with a 206 for the wrong range and every plain
-    // request with a partial body used to reset the budget through the free restart_fresh path: each
-    // cycle wrote another 128 KiB, published a checkpoint, and the next resume restarted again. The
-    // free restart is now one-shot; the download must terminate with an error.
+    // request with a partial body used to reset the budget through the free restart_fresh path:
+    // each cycle wrote another 128 KiB, published a checkpoint, and the next resume restarted
+    // again. The free restart is now one-shot; the download must terminate with an error.
     const std::string payload = make_payload(4 * kMiB);
     CapturedRequests captured;
     HttpTestServer server([&payload, &captured](const Request& request) {
@@ -468,9 +468,8 @@ TEST(RetrySingleStream, ServerAlwaysContradictsTheSidecarTerminates) {
         if (request.headers.count("range") != 0U) {
             // 206 whose Content-Range starts at zero: it contradicts every resume offset.
             response.status = 206;
-            response.headers["Content-Range"] =
-                "bytes 0-" + std::to_string(kDropAfterBytes - 1) + "/" +
-                std::to_string(payload.size());
+            response.headers["Content-Range"] = "bytes 0-" + std::to_string(kDropAfterBytes - 1) +
+                                                "/" + std::to_string(payload.size());
             response.body = payload.substr(0, kDropAfterBytes);
             return response;
         }

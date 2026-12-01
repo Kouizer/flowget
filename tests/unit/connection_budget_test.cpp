@@ -16,9 +16,7 @@ constexpr std::chrono::steady_clock::time_point kStart{std::chrono::seconds{1'00
 struct Harness {
     std::chrono::steady_clock::time_point now = kStart;
 
-    ConnectionBudget budget{8,
-                            [this] { return now; },
-                            ConnectionBudgetSettings{30s, 10s}};
+    ConnectionBudget budget{8, [this] { return now; }, ConnectionBudgetSettings{30s, 10s}};
 
     void advance(std::chrono::milliseconds delta) {
         now += delta;

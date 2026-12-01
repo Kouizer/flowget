@@ -22,11 +22,11 @@ struct ConnectionBudgetSettings {
 
 // Soft cap on the number of concurrent segment workers (S6 plan §7).
 //
-// The budget is owned and used only by the engine thread that drives the curl multi handle (ADR-0001
-// documents that single-thread rule). `can_start()` is the real gate; CURLMOPT_MAX_* connections is
-// only a safety belt. S7's DynamicSplitter may read `limit()`/`can_start()` to decide whether a new
-// worker fits, but it must never call `on_throttle()`: two reducers would halve the target twice for
-// one server signal.
+// The budget is owned and used only by the engine thread that drives the curl multi handle
+// (ADR-0001 documents that single-thread rule). `can_start()` is the real gate; CURLMOPT_MAX_*
+// connections is only a safety belt. S7's DynamicSplitter may read `limit()`/`can_start()` to
+// decide whether a new worker fits, but it must never call `on_throttle()`: two reducers would
+// halve the target twice for one server signal.
 //
 // Reduction is soft: active transfers are never killed. Only the next start is deferred.
 class ConnectionBudget {
@@ -35,9 +35,10 @@ public:
 
     // `requested_connections` is clamped to at least one. `clock` is injectable so the tests can
     // advance time deterministically.
-    explicit ConnectionBudget(int requested_connections,
-                              Clock clock = [] { return std::chrono::steady_clock::now(); },
-                              ConnectionBudgetSettings settings = {})
+    explicit ConnectionBudget(
+        int requested_connections,
+        Clock clock = [] { return std::chrono::steady_clock::now(); },
+        ConnectionBudgetSettings settings = {})
         : clock_(std::move(clock)), settings_(settings),
           maximum_(std::max(requested_connections, 1)), target_(maximum_),
           cooldown_until_(clock_()), last_increase_(cooldown_until_) {}
@@ -65,9 +66,9 @@ public:
         last_increase_ = cooldown_until_;
     }
 
-    // Continuous progress: once the cooldown has expired and at least `increase_interval` has passed
-    // since the last increase, the target grows by one (up to the requested maximum). The caller
-    // reports progress at the same rate as the UI update, so this is not a hot-path call.
+    // Continuous progress: once the cooldown has expired and at least `increase_interval` has
+    // passed since the last increase, the target grows by one (up to the requested maximum). The
+    // caller reports progress at the same rate as the UI update, so this is not a hot-path call.
     void on_progress() {
         const auto now = clock_();
         if (now < cooldown_until_) {
