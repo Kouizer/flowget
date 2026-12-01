@@ -446,7 +446,9 @@ Verdict judge_transfer(EngineState& engine, TaskState& task, const Transfer& tra
 
     if (transfer.error_status == 0 && transfer.result == CURLE_OK) {
         if (transfer.written == transfer.segment.length) {
-            return Verdict{VerdictKind::completed};
+            Verdict completed;
+            completed.kind = VerdictKind::completed;
+            return completed;
         }
         return Verdict{VerdictKind::fallback, HttpError::none, 0, "segment byte count mismatch"};
     }
@@ -499,7 +501,9 @@ Verdict judge_transfer(EngineState& engine, TaskState& task, const Transfer& tra
     task.done = attempt_end;
     task.retry_pending = true;
     task.retry_at = now + decision.delay;
-    return Verdict{VerdictKind::retry};
+    Verdict retry;
+    retry.kind = VerdictKind::retry;
+    return retry;
 }
 
 int nearest_retry_timeout(const std::vector<TaskState>& states) {
