@@ -857,6 +857,103 @@ TEST(ProcessResume, InterruptDuringTheRetryAfterWaitExitsWithinTwoSeconds) {
     EXPECT_TRUE(std::filesystem::exists(from_utf8(output_path)));
 }
 
+TEST(ProcessResume, SegmentedInterruptDuringTheRetryAfterWaitExitsWithinTwoSeconds) {
+#ifdef _WIN32
+    if (::GetConsoleWindow() == nullptr) {
+        static_cast<void>(::AllocConsole());
+    }
+#endif
+
+    // Same promise as the single-stream test above, but through the segmented engine: one segment
+    // writes a durable prefix and drops, the rest answer 503 with a 30 s Retry-After. Ctrl+C must
+    // still land within 2 s while every task is waiting.
+    const std::string payload = make_payload(kPayloadSize);
+    std::atomic<bool> retry_seen{false};
+    std::atomic<int> segment_requests{0};
+    HttpTestServer server([&payload, &retry_seen, &segment_requests](const Request& request) {
+        Response response;
+        if (request.index <= 1) {
+            // HEAD and the ranged 0-0 probe describe the representation.
+            response.status = 200;
+            response.honor_range = true;
+            response.body = payload;
+            response.headers["ETag"] = kEtag;
+            response.headers["Last-Modified"] = kLastModified;
+            return response;
+        }
+        if (segment_requests.fetch_add(1) == 0) {
+            // The first segment writes a prefix, then drops: a durable checkpoint exists before the
+            // retry wait starts.
+            response.status = 200;
+            response.honor_range = true;
+            response.body = payload;
+            response.headers["ETag"] = kEtag;
+            response.throttle_bytes_per_second = kThrottleBytesPerSecond;
+            response.drop_after_bytes = 512 * 1024;
+            return response;
+        }
+        response.status = 503;
+        response.retry_after = "30";
+        response.body = "busy";
+        retry_seen.store(true);
+        return response;
+    });
+
+    const std::filesystem::path directory = make_temp_dir();
+    const std::string output_path = to_utf8(directory / "segmented-retry-wait.bin");
+    const std::string url = server.url("/segmented-retry-wait.bin");
+    const std::filesystem::path stdout_path = directory / "segmented-retry-wait.stdout.txt";
+    const std::filesystem::path stderr_path = directory / "segmented-retry-wait.stderr.txt";
+
+    ChildProcess process;
+    std::string error;
+    ASSERT_TRUE(process.start(get_args(url, output_path), stdout_path, stderr_path, false, error))
+        << error;
+
+    std::int64_t durable = 0;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{60};
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (retry_seen.load(std::memory_order_relaxed)) {
+            const std::optional<flowget::ResumeState> state = read_sidecar_state(output_path);
+            if (state.has_value()) {
+                durable = state->bytes_done();
+            }
+            if (durable > 0) {
+                break;
+            }
+        }
+        int exit_code = 0;
+        if (process.try_wait(exit_code)) {
+            FAIL() << "the CLI exited with code " << exit_code
+                   << " before the retry wait (stderr: " << read_text_file(stderr_path) << ")";
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds{20});
+    }
+    ASSERT_GT(durable, 0) << "no durable checkpoint before the segmented Retry-After wait";
+
+#ifdef _WIN32
+    if (!process.send_interrupt(error)) {
+        static_cast<void>(process.kill(error));
+        GTEST_SKIP() << "Windows Ctrl+C could not be delivered automatically (" << error
+                     << "); the segmented retry wait is covered by the integration tests";
+    }
+#else
+    ASSERT_TRUE(process.send_interrupt(error)) << error;
+#endif
+
+    const auto interrupted_at = std::chrono::steady_clock::now();
+    int exit_code = -1;
+    ASSERT_TRUE(process.wait(std::chrono::milliseconds{2000}, exit_code))
+        << "Ctrl+C during the segmented Retry-After wait took longer than 2 s";
+    EXPECT_LT(std::chrono::steady_clock::now() - interrupted_at, std::chrono::milliseconds{2000});
+    EXPECT_EQ(exit_code, 130);
+
+    const std::optional<flowget::ResumeState> state = read_sidecar_state(output_path);
+    ASSERT_TRUE(state.has_value()) << "the interrupted run must keep its sidecar";
+    EXPECT_EQ(state->bytes_done(), durable);
+    EXPECT_TRUE(std::filesystem::exists(from_utf8(output_path)));
+}
+
 TEST(ProcessResume, NoResumeDeletesTheSidecarAndStartsOver) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload](const Request&) { return ranged_response(payload); });

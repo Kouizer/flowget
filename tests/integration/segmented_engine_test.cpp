@@ -558,4 +558,209 @@ TEST_F(SegmentedEngineTest, IoErrorIsNotRetried) {
     EXPECT_EQ(server.request_count(), 4U);
 }
 
+TEST_F(SegmentedEngineTest, SegmentRetriesFromDurableDone) {
+    // A mid-segment transport failure publishes a checkpoint and the retry resumes at that durable
+    // offset, so the bytes already on disk are never requested (and never written) twice.
+    const std::string payload = make_payload(static_cast<std::size_t>(2 * kMiB));
+    constexpr std::size_t kDrop = 128 * 1024;
+    CapturedRequests captured;
+    std::atomic<bool> dropped{false};
+    HttpTestServer server([&payload, &captured, &dropped](const Request& request) {
+        captured.add(request);
+        Response response;
+        response.status = 200;
+        response.honor_range = true;
+        response.body = payload;
+        if (!dropped.exchange(true)) {
+            response.drop_after_bytes = kDrop;
+        }
+        return response;
+    });
+
+    DownloadOptions download = options(server, "retry-durable.bin");
+    const ProbeResult probe = make_probe(download.url, 2 * kMiB, "\"strong\"", "");
+    const std::vector<SegmentTask> tasks = {{Segment{0, 2 * kMiB}, 0}};
+
+    const SegmentedOutcome outcome =
+        run_segmented(download, probe, tasks, nullptr, nullptr, SegmentedSettings{});
+    ASSERT_TRUE(outcome.summary.ok()) << outcome.summary.message;
+    ASSERT_TRUE(outcome.fallback_reason.empty()) << outcome.fallback_reason;
+    EXPECT_EQ(outcome.summary.bytes_written, 2 * kMiB);
+    EXPECT_EQ(read_file(download.output_path), payload);
+
+    const std::vector<Request> requests = captured.snapshot();
+    ASSERT_EQ(requests.size(), 2U);
+    const auto first = requests[0].headers.find("range");
+    const auto second = requests[1].headers.find("range");
+    ASSERT_NE(first, requests[0].headers.end());
+    ASSERT_NE(second, requests[1].headers.end());
+    EXPECT_EQ(first->second, "bytes=0-2097151");
+    EXPECT_EQ(second->second, "bytes=131072-2097151");
+    // The retry proves byte identity and resumes from the published checkpoint.
+    const auto if_range = requests[1].headers.find("if-range");
+    ASSERT_NE(if_range, requests[1].headers.end());
+    EXPECT_EQ(if_range->second, "\"strong\"");
+}
+
+TEST_F(SegmentedEngineTest, NoValidatorRetryRestartsSegmentFromItsStart) {
+    // Without a validator there is no checkpoint to trust, so the retry restarts at the beginning
+    // of its own range. Positional writes make that safe; the high-water still bounds the budget.
+    const std::string payload = make_payload(static_cast<std::size_t>(2 * kMiB));
+    constexpr std::size_t kDrop = 128 * 1024;
+    CapturedRequests captured;
+    std::atomic<bool> dropped{false};
+    HttpTestServer server([&payload, &captured, &dropped](const Request& request) {
+        captured.add(request);
+        Response response;
+        response.status = 200;
+        response.honor_range = true;
+        response.body = payload;
+        if (!dropped.exchange(true)) {
+            response.drop_after_bytes = kDrop;
+        }
+        return response;
+    });
+
+    DownloadOptions download = options(server, "retry-no-validator.bin");
+    const ProbeResult probe = make_probe(download.url, 2 * kMiB, "", "");
+    const std::vector<SegmentTask> tasks = {{Segment{0, 2 * kMiB}, 0}};
+
+    const SegmentedOutcome outcome =
+        run_segmented(download, probe, tasks, nullptr, nullptr, SegmentedSettings{});
+    ASSERT_TRUE(outcome.summary.ok()) << outcome.summary.message;
+    EXPECT_EQ(read_file(download.output_path), payload);
+
+    const std::vector<Request> requests = captured.snapshot();
+    ASSERT_EQ(requests.size(), 2U);
+    const auto second = requests[1].headers.find("range");
+    ASSERT_NE(second, requests[1].headers.end());
+    EXPECT_EQ(second->second, "bytes=0-2097151");
+    EXPECT_EQ(requests[1].headers.find("if-range"), requests[1].headers.end());
+}
+
+TEST_F(SegmentedEngineTest, ThrottleStormLowersBudgetAndCompletes) {
+    // Eight segments answering 429 are one server condition: the budget halves once, the storm does
+    // not collapse it to one, and every range still completes.
+    const std::string payload = make_payload(static_cast<std::size_t>(4 * kMiB));
+    std::atomic<int> throttled{0};
+    HttpTestServer server([&payload, &throttled](const Request&) {
+        Response response;
+        if (throttled.fetch_add(1) < 4) {
+            response.status = 429;
+            response.headers["Retry-After"] = "0";
+            response.body = "slow down";
+            return response;
+        }
+        response.status = 200;
+        response.honor_range = true;
+        response.body = payload;
+        return response;
+    });
+
+    DownloadOptions download = options(server, "throttle-storm.bin");
+    const ProbeResult probe = make_probe(download.url, 4 * kMiB, "\"strong\"", "");
+    const std::vector<SegmentTask> tasks = {{Segment{0, kMiB}, 0},
+                                            {Segment{kMiB, kMiB}, 0},
+                                            {Segment{2 * kMiB, kMiB}, 0},
+                                            {Segment{3 * kMiB, kMiB}, 0}};
+
+    flowget::ConnectionBudget budget{4};
+    SegmentedSettings settings;
+    settings.connection_budget = &budget;
+    const SegmentedOutcome outcome =
+        run_segmented(download, probe, tasks, nullptr, nullptr, settings);
+
+    ASSERT_TRUE(outcome.summary.ok()) << outcome.summary.message;
+    ASSERT_TRUE(outcome.fallback_reason.empty()) << outcome.fallback_reason;
+    EXPECT_EQ(read_file(download.output_path), payload);
+    EXPECT_EQ(budget.limit(), 2);
+    EXPECT_GE(server.request_count(), 8U);
+}
+
+TEST_F(SegmentedEngineTest, TwentyDisconnectsWithProgressComplete) {
+    // Every request drops after 128 KiB but each attempt still advances its high-water, so the
+    // retry budget is refreshed and the download completes after more than twenty requests.
+    const std::string payload = make_payload(static_cast<std::size_t>(4 * kMiB));
+    HttpTestServer server([&payload](const Request&) {
+        Response response;
+        response.status = 200;
+        response.honor_range = true;
+        response.body = payload;
+        response.drop_after_bytes = 128 * 1024;
+        return response;
+    });
+
+    DownloadOptions download = options(server, "twenty-drops.bin");
+    const ProbeResult probe = make_probe(download.url, 4 * kMiB, "\"strong\"", "");
+    std::vector<SegmentTask> tasks;
+    for (int index = 0; index < 8; ++index) {
+        tasks.push_back(SegmentTask{Segment{index * 512 * 1024, 512 * 1024}, 0});
+    }
+
+    const SegmentedOutcome outcome =
+        run_segmented(download, probe, tasks, nullptr, nullptr, SegmentedSettings{});
+    ASSERT_TRUE(outcome.summary.ok()) << outcome.summary.message;
+    ASSERT_TRUE(outcome.fallback_reason.empty()) << outcome.fallback_reason;
+    EXPECT_EQ(read_file(download.output_path), payload);
+    EXPECT_GE(server.request_count(), 20U);
+}
+
+TEST_F(SegmentedEngineTest, CancellationDuringBackoffIsPrompt) {
+    // A long Retry-After must not delay Ctrl+C: the engine wakes from the backoff poll, keeps the
+    // durable prefix and reports aborted within the 2 s cancellation budget.
+    const std::string payload = make_payload(static_cast<std::size_t>(kMiB));
+    constexpr std::int64_t kPrefix = 256 * 1024;
+    std::atomic<bool> failed{false};
+    std::atomic<bool> cancel{false};
+    HttpTestServer server([&failed](const Request&) {
+        Response response;
+        response.status = 503;
+        response.headers["Retry-After"] = "30";
+        response.body = "busy";
+        failed.store(true);
+        return response;
+    });
+
+    DownloadOptions download = options(server, "cancel-backoff.bin");
+    const ProbeResult probe = make_probe(download.url, kMiB, "\"strong\"", "");
+    const std::vector<SegmentTask> tasks = {{Segment{0, kMiB}, kPrefix}};
+
+    // Pre-seed the durable prefix so the resumed attempt does not truncate it.
+    {
+        std::ofstream file{from_utf8(download.output_path), std::ios::binary | std::ios::trunc};
+    }
+    std::error_code resized;
+    std::filesystem::resize_file(from_utf8(download.output_path), kMiB, resized);
+    ASSERT_FALSE(resized) << resized.message();
+    {
+        std::fstream file{from_utf8(download.output_path),
+                          std::ios::binary | std::ios::in | std::ios::out};
+        file.seekp(0);
+        file.write(payload.data(), kPrefix);
+    }
+
+    const auto started = std::chrono::steady_clock::now();
+    const SegmentedOutcome outcome = run_segmented(
+        download,
+        probe,
+        tasks,
+        [&failed, &cancel](const DownloadProgress&) {
+            if (failed.load()) {
+                cancel.store(true);
+            }
+        },
+        &cancel,
+        SegmentedSettings{});
+    const auto elapsed = std::chrono::steady_clock::now() - started;
+
+    EXPECT_EQ(outcome.summary.http.error, HttpError::aborted);
+    EXPECT_LT(elapsed, std::chrono::seconds{2});
+    EXPECT_EQ(outcome.summary.bytes_written, kPrefix);
+    // The prefix survived: cancel never truncates a resumed file.
+    const std::string on_disk = read_file(download.output_path);
+    ASSERT_GE(static_cast<std::int64_t>(on_disk.size()), kPrefix);
+    EXPECT_EQ(on_disk.substr(0, static_cast<std::size_t>(kPrefix)),
+              payload.substr(0, static_cast<std::size_t>(kPrefix)));
+}
+
 } // namespace
