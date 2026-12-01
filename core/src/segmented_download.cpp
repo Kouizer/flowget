@@ -60,6 +60,11 @@ struct Transfer {
     std::int64_t content_length = -1;
     std::string content_range;
     std::string etag;
+    // The final response carried an HTTP error status (>= 400). S6b2 drains its body instead of
+    // writing it and hands the status to the retry policy; `retry_after` is the raw header value and
+    // is parsed by the policy, not here.
+    long error_status = 0;
+    std::string retry_after;
 
     std::int64_t written = 0;
     std::string mismatch;
@@ -151,6 +156,8 @@ std::size_t on_header(char* buffer, std::size_t size, std::size_t count, void* u
         transfer.content_length = -1;
         transfer.content_range.clear();
         transfer.etag.clear();
+        transfer.error_status = transfer.status >= 400 ? transfer.status : 0;
+        transfer.retry_after.clear();
         return total;
     }
     if (line == "\r\n") {
@@ -173,6 +180,8 @@ std::size_t on_header(char* buffer, std::size_t size, std::size_t count, void* u
         }
     } else if (name == "etag") {
         transfer.etag = std::string{value};
+    } else if (name == "retry-after") {
+        transfer.retry_after = std::string{value};
     }
     return total;
 }
