@@ -33,12 +33,18 @@ class ConnectionBudget {
 public:
     using Clock = std::function<std::chrono::steady_clock::time_point()>;
 
+    // The production clock. It is a named function instead of a lambda on purpose: a lambda in a
+    // default argument is materialised into every caller's body, and clang-tidy's mutation
+    // analysis then gives up on that function, reporting every local as "can be const".
+    [[nodiscard]] static std::chrono::steady_clock::time_point now() noexcept {
+        return std::chrono::steady_clock::now();
+    }
+
     // `requested_connections` is clamped to at least one. `clock` is injectable so the tests can
     // advance time deterministically.
-    explicit ConnectionBudget(
-        int requested_connections,
-        Clock clock = [] { return std::chrono::steady_clock::now(); },
-        ConnectionBudgetSettings settings = {})
+    explicit ConnectionBudget(int requested_connections,
+                              Clock clock = &ConnectionBudget::now,
+                              ConnectionBudgetSettings settings = {})
         : clock_(std::move(clock)), settings_(settings),
           maximum_(std::max(requested_connections, 1)), target_(maximum_),
           cooldown_until_(clock_()), last_increase_(cooldown_until_) {}
