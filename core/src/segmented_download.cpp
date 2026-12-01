@@ -34,6 +34,11 @@ namespace {
 
 using namespace std::chrono_literals;
 
+// Storm cap: one server condition must not burn an unbounded number of attempts, even across
+// segments (S6 plan §3). The floor keeps a two-segment download from having almost no budget.
+constexpr int kMinRetryStormCap = 16;
+constexpr int kRetryStormFactor = 4;
+
 // One worker for one byte range. A unique_ptr keeps the address stable because libcurl stores the
 // pointer in the easy handle's callbacks.
 struct Transfer {
@@ -90,7 +95,7 @@ struct TaskState {
     std::int64_t high_water = 0;
     RetryPolicy policy;
     bool retry_pending = false;
-    std::chrono::steady_clock::time_point retry_at{};
+    std::chrono::steady_clock::time_point retry_at;
 };
 
 struct ProgressState {
@@ -124,7 +129,7 @@ struct EngineState {
     bool prior_success = true;
     int retries_started = 0;
     int max_retries = 0;
-    std::chrono::steady_clock::time_point last_global_progress{};
+    std::chrono::steady_clock::time_point last_global_progress;
 };
 
 long parse_status_line(std::string_view line) {
@@ -522,6 +527,358 @@ int nearest_retry_timeout(const std::vector<TaskState>& states) {
     return static_cast<int>(std::clamp<std::int64_t>(left, 1, 500));
 }
 
+// Everything one run_segmented call shares between its steps. Pointers are non-owning: the caller
+// outlives the session. Splitting the engine into small methods keeps each step under the cognitive
+// complexity threshold and makes the retry bookkeeping reviewable on its own.
+struct Session {
+    const DownloadOptions* options = nullptr;
+    const ProbeResult* probe = nullptr;
+    ProgressCallback on_progress;
+    const std::atomic<bool>* cancel = nullptr;
+    std::chrono::milliseconds checkpoint_interval = std::chrono::milliseconds::zero();
+    CURLM* multi = nullptr;
+    IStorage* storage = nullptr;
+    curl_slist* headers = nullptr;
+    ConnectionBudget* budget = nullptr;
+
+    std::int64_t total = 0;
+    std::int64_t base_done = 0;
+    std::string if_range;
+    bool checkpoint_enabled = false;
+    std::string sidecar_path;
+
+    std::vector<TaskState> states;
+    EngineState engine;
+    std::vector<std::unique_ptr<Transfer>> active;
+    std::map<CURL*, Transfer*> by_handle;
+    ProgressState progress_state;
+
+    std::int64_t checkpointed_bytes = 0;
+    std::string checkpoint_error;
+    bool fatal_flush_failure = false;
+    bool setup_failed = false;
+    std::string setup_error;
+    long applied_limit = 0;
+
+    std::chrono::steady_clock::time_point last_report;
+    std::int64_t last_seen_progress = 0;
+    std::chrono::steady_clock::time_point next_checkpoint;
+    int running = 0;
+    std::string multi_error;
+    bool resume_invalidated = false;
+    Verdict abort_verdict;
+
+    [[nodiscard]] std::int64_t current_progress() const {
+        return total_progress(states, active);
+    }
+
+    [[nodiscard]] bool cancelled() const {
+        return cancel != nullptr && cancel->load(std::memory_order_relaxed);
+    }
+
+    [[nodiscard]] bool all_done() const {
+        return all_tasks_done(states) && active.empty();
+    }
+
+    [[nodiscard]] bool is_active(std::size_t index) const {
+        return std::any_of(active.begin(), active.end(), [index](const auto& transfer) {
+            return transfer->task_index == index;
+        });
+    }
+
+    // Starts every task that is ready and fits the budget. Returns false when a transfer could not
+    // be created (setup_failed).
+    bool start_ready() {
+        const auto now = std::chrono::steady_clock::now();
+        for (std::size_t index = 0; index < states.size(); ++index) {
+            TaskState& task = states[index];
+            if (task.done >= task.range.length) {
+                continue;
+            }
+            if (task.retry_pending && now < task.retry_at) {
+                continue;
+            }
+            if (is_active(index)) {
+                continue;
+            }
+            if (!budget->can_start(static_cast<int>(active.size()))) {
+                return true;
+            }
+            const SegmentTask planned{task.range, task.done};
+            auto transfer = start_transfer(multi,
+                                           *options,
+                                           *probe,
+                                           *storage,
+                                           total,
+                                           headers,
+                                           progress_state,
+                                           by_handle,
+                                           index,
+                                           planned,
+                                           task.done,
+                                           !if_range.empty() && task.done > 0);
+            if (transfer == nullptr) {
+                setup_failed = true;
+                setup_error = "failed to start the segmented transfer";
+                return false;
+            }
+            task.retry_pending = false;
+            active.push_back(std::move(transfer));
+        }
+        return true;
+    }
+
+    CheckpointResult checkpoint() {
+        if (!checkpoint_enabled) {
+            return CheckpointResult::published;
+        }
+        const std::int64_t done_now = current_progress();
+        if (done_now == checkpointed_bytes) {
+            // Nothing new is durable since the last sidecar: skip the fsync.
+            return CheckpointResult::published;
+        }
+        std::string error;
+        const ResumeState state = build_checkpoint_state(*options, *probe, total, states, active);
+        const CheckpointResult result =
+            publish_resume_checkpoint(*storage, sidecar_path, state, error);
+        if (result == CheckpointResult::published) {
+            checkpointed_bytes = done_now;
+            checkpoint_error.clear();
+            // A retry may only resume from a published checkpoint (alignment B). Keep the exact
+            // `done` the sidecar now carries, not the in-memory offset.
+            for (std::size_t index = 0; index < states.size(); ++index) {
+                states[index].durable_done = state.segments[index].done;
+            }
+        } else {
+            checkpoint_error = std::move(error);
+        }
+        return result;
+    }
+
+    // Progress is reported from this thread at most every 100 ms; a 1-byte per-callback update
+    // would make the UI the bottleneck of the download.
+    void report(bool force) {
+        if (on_progress == nullptr) {
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (!force && now - last_report < 100ms) {
+            return;
+        }
+        last_report = now;
+        DownloadProgress update;
+        update.bytes_written = current_progress();
+        update.total_bytes = total;
+        on_progress(update);
+    }
+
+    void fold_active() {
+        for (auto& transfer : active) {
+            states[transfer->task_index].done = transfer->done_base + transfer->written;
+            if (transfer->added) {
+                curl_multi_remove_handle(multi, transfer->easy.get());
+                transfer->added = false;
+            }
+            by_handle.erase(transfer->easy.get());
+        }
+        active.clear();
+    }
+
+    void collect_finished(std::vector<Transfer*>& finished) const {
+        int queued = 0;
+        while (const CURLMsg* message = curl_multi_info_read(multi, &queued)) {
+            if (message->msg != CURLMSG_DONE) {
+                continue;
+            }
+            const auto iterator = by_handle.find(message->easy_handle);
+            if (iterator == by_handle.end()) {
+                continue;
+            }
+            Transfer& transfer = *iterator->second;
+            // libcurl's CURLMsg::data is a union by design; `result` is the documented member after
+            // CURLMSG_DONE and has no variant equivalent.
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access): documented union member
+            transfer.result = message->data.result;
+            curl_multi_remove_handle(multi, message->easy_handle);
+            transfer.added = false;
+            finished.push_back(&transfer);
+        }
+    }
+
+    // Folds every finished transfer and judges it. Returns false when a verdict aborts the run.
+    bool process_finished(const std::vector<Transfer*>& finished) {
+        // The bytes a finished attempt accepted are on disk even if another verdict aborts the
+        // download. Fold every finished transfer before any of them leaves the active list.
+        for (Transfer* transfer : finished) {
+            states[transfer->task_index].done = transfer->done_base + transfer->written;
+        }
+        for (Transfer* transfer : finished) {
+            if (transfer->resume_invalidated) {
+                resume_invalidated = true;
+            }
+            TaskState& task = states[transfer->task_index];
+            const Verdict verdict = judge_transfer(engine, task, *transfer);
+            if (verdict.kind == VerdictKind::completed || verdict.kind == VerdictKind::retry) {
+                continue;
+            }
+            abort_verdict = verdict;
+            return false;
+        }
+        return true;
+    }
+
+    void remove_finished(const std::vector<Transfer*>& finished) {
+        for (Transfer* transfer : finished) {
+            by_handle.erase(transfer->easy.get());
+            std::erase_if(
+                active, [transfer](const auto& candidate) { return candidate.get() == transfer; });
+        }
+    }
+
+    void note_progress() {
+        const std::int64_t progress_now = current_progress();
+        if (progress_now > last_seen_progress) {
+            last_seen_progress = progress_now;
+            budget->on_progress();
+            apply_connection_limit();
+        }
+    }
+
+    void apply_connection_limit() {
+        const auto limit = static_cast<long>(budget->limit());
+        if (limit == applied_limit) {
+            return;
+        }
+        applied_limit = limit;
+        static_cast<void>(curl_multi_setopt(multi, CURLMOPT_MAX_HOST_CONNECTIONS, applied_limit));
+        static_cast<void>(curl_multi_setopt(multi, CURLMOPT_MAX_TOTAL_CONNECTIONS, applied_limit));
+    }
+
+    // One checkpoint for the whole finished batch. A retry may only resume from data a checkpoint
+    // made durable, so the retry offset is fixed after the publish, never from the in-memory end of
+    // the failed attempt (alignment B). Returns false on a fatal data flush failure.
+    bool checkpoint_after_batch(const std::vector<Transfer*>& finished) {
+        if (finished.empty()) {
+            return true;
+        }
+        if (checkpoint() == CheckpointResult::data_flush_failed) {
+            fatal_flush_failure = true;
+            return false;
+        }
+        for (TaskState& task : states) {
+            if (task.retry_pending) {
+                task.done = checkpoint_enabled ? task.durable_done : 0;
+            }
+        }
+        return true;
+    }
+
+    bool periodic_checkpoint() {
+        const auto now = std::chrono::steady_clock::now();
+        if (now < next_checkpoint) {
+            return true;
+        }
+        next_checkpoint = now + checkpoint_interval;
+        if (checkpoint() == CheckpointResult::data_flush_failed) {
+            fatal_flush_failure = true;
+            return false;
+        }
+        return true;
+    }
+
+    [[nodiscard]] bool is_stuck() const {
+        if (running != 0 || !active.empty()) {
+            return false;
+        }
+        return !any_task_pending(states);
+    }
+
+    void poll() const {
+        // 50 ms bounds cancellation latency; when only retries are pending, wake at the nearest
+        // retry deadline instead of spinning.
+        const int timeout = running == 0 ? nearest_retry_timeout(states) : 50;
+        static_cast<void>(curl_multi_poll(multi, nullptr, 0, timeout, nullptr));
+    }
+};
+
+enum class LoopExit {
+    done,
+    cancelled,
+    setup_failed,
+    multi_error,
+    aborted,
+    fatal_flush,
+    stuck,
+};
+
+LoopExit run_event_loop(Session& session) {
+    while (true) {
+        if (session.cancelled()) {
+            return LoopExit::cancelled;
+        }
+        if (!session.start_ready()) {
+            return LoopExit::setup_failed;
+        }
+        if (session.all_done()) {
+            return LoopExit::done;
+        }
+
+        const CURLMcode multi_code = curl_multi_perform(session.multi, &session.running);
+        if (multi_code != CURLM_OK) {
+            session.multi_error = curl_multi_strerror(multi_code);
+            return LoopExit::multi_error;
+        }
+
+        std::vector<Transfer*> finished;
+        session.collect_finished(finished);
+        const bool keep_going = session.process_finished(finished);
+        session.remove_finished(finished);
+        if (!keep_going) {
+            session.fold_active();
+            return LoopExit::aborted;
+        }
+
+        session.report(false);
+        session.note_progress();
+        if (!session.checkpoint_after_batch(finished)) {
+            return LoopExit::fatal_flush;
+        }
+        if (!session.periodic_checkpoint()) {
+            return LoopExit::fatal_flush;
+        }
+        if (session.all_done()) {
+            return LoopExit::done;
+        }
+        if (session.is_stuck()) {
+            return LoopExit::stuck;
+        }
+        session.poll();
+    }
+}
+
+bool validate_plan(const std::vector<SegmentTask>& tasks,
+                   const ProbeResult& probe,
+                   std::int64_t& total,
+                   std::int64_t& base_done,
+                   bool& resumed,
+                   std::string& error) {
+    for (const SegmentTask& task : tasks) {
+        if (task.range.offset < 0 || task.range.length < 0 || task.done < 0 ||
+            task.done > task.range.length) {
+            error = "invalid segment task";
+            return false;
+        }
+        total += task.range.length;
+        base_done += task.done;
+        resumed = resumed || task.done > 0;
+    }
+    if (probe.content_length >= 0 && total != probe.content_length) {
+        error = "the segment plan does not cover the probed size";
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 SegmentedOutcome run_segmented(const DownloadOptions& options,
@@ -537,20 +894,10 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
     std::int64_t total = 0;
     std::int64_t base_done = 0;
     bool resumed = false;
-    for (const SegmentTask& task : tasks) {
-        if (task.range.offset < 0 || task.range.length < 0 || task.done < 0 ||
-            task.done > task.range.length) {
-            summary.http.error = HttpError::internal;
-            summary.message = "invalid segment task";
-            return outcome;
-        }
-        total += task.range.length;
-        base_done += task.done;
-        resumed = resumed || task.done > 0;
-    }
-    if (probe.content_length >= 0 && total != probe.content_length) {
+    std::string plan_error;
+    if (!validate_plan(tasks, probe, total, base_done, resumed, plan_error)) {
         summary.http.error = HttpError::internal;
-        summary.message = "the segment plan does not cover the probed size";
+        summary.message = std::move(plan_error);
         return outcome;
     }
 
@@ -561,7 +908,7 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
         return outcome;
     }
 
-    std::unique_ptr<IStorage> storage =
+    const std::unique_ptr<IStorage> storage =
         settings.storage_factory != nullptr ? settings.storage_factory() : make_platform_storage();
     if (storage == nullptr) {
         summary.http.error = HttpError::internal;
@@ -591,7 +938,7 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
     }
 
     // If-Range makes a server that changed the representation answer 200 instead of a stale 206;
-    // the status check below then turns that into a resume invalidation or a fallback instead of a
+    // the status check then turns that into a resume invalidation or a fallback instead of a
     // mixed-version file.
     const std::string if_range = select_if_range(probe.etag, probe.last_modified);
     std::map<std::string, std::string> request_headers = options.headers;
@@ -600,356 +947,120 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
     }
 
     // One list shared by every easy handle; it must outlive all transfers.
-    std::optional<HeaderList> outgoing_headers = make_header_list(request_headers);
+    const std::optional<HeaderList> outgoing_headers = make_header_list(request_headers);
     if (!outgoing_headers.has_value()) {
         summary.http.error = HttpError::internal;
         summary.message = "failed to build request headers";
         return outcome;
     }
 
-    ProgressState progress_state;
-    progress_state.cancel = cancel;
-
     // The budget is the real gate on concurrency; the multi connection limits below are only a
     // safety belt. S7's DynamicSplitter receives this pointer through SegmentedSettings.
     ConnectionBudget local_budget{std::max(static_cast<int>(tasks.size()), 1)};
     ConnectionBudget& budget =
         settings.connection_budget != nullptr ? *settings.connection_budget : local_budget;
-    long applied_limit = static_cast<long>(budget.limit());
-    const auto apply_connection_limit = [&multi, &applied_limit, &budget]() {
-        const auto limit = static_cast<long>(budget.limit());
-        if (limit == applied_limit) {
-            return;
-        }
-        applied_limit = limit;
-        static_cast<void>(
-            curl_multi_setopt(multi.get(), CURLMOPT_MAX_HOST_CONNECTIONS, applied_limit));
-        static_cast<void>(
-            curl_multi_setopt(multi.get(), CURLMOPT_MAX_TOTAL_CONNECTIONS, applied_limit));
-    };
-    apply_connection_limit();
 
-    std::vector<TaskState> states;
-    states.reserve(tasks.size());
-    for (const SegmentTask& task : tasks) {
-        states.emplace_back(task.range, task.done, make_retry_policy(options.retry));
-    }
-
-    EngineState engine;
-    engine.budget = &budget;
-    engine.retry = options.retry;
-    engine.cancel = cancel;
-    engine.max_retries = std::max(16, 4 * static_cast<int>(tasks.size()));
-    engine.last_global_progress = std::chrono::steady_clock::now();
-
-    std::vector<std::unique_ptr<Transfer>> active;
-    active.reserve(tasks.size());
-    std::map<CURL*, Transfer*> by_handle;
-    bool setup_failed = false;
-    std::string setup_error;
-
+    Session session;
+    session.options = &options;
+    session.probe = &probe;
+    session.on_progress = on_progress;
+    session.cancel = cancel;
+    session.checkpoint_interval = settings.checkpoint_interval;
+    session.multi = multi.get();
+    session.storage = storage.get();
+    session.headers = outgoing_headers->get();
+    session.budget = &budget;
+    session.total = total;
+    session.base_done = base_done;
+    session.if_range = if_range;
     // Without a strong validator a later run cannot prove byte identity, so writing a sidecar would
     // only produce a file the next run must reject.
-    const bool checkpoint_enabled = !if_range.empty() && !tasks.empty();
-    const std::string sidecar_path =
-        checkpoint_enabled ? resume_sidecar_path(options.output_path) : std::string{};
-    std::int64_t checkpointed_bytes = base_done;
-    std::string checkpoint_error;
-    bool fatal_flush_failure = false;
+    session.checkpoint_enabled = !if_range.empty() && !tasks.empty();
+    session.sidecar_path =
+        session.checkpoint_enabled ? resume_sidecar_path(options.output_path) : std::string{};
+    session.progress_state.cancel = cancel;
+    session.checkpointed_bytes = base_done;
+    session.applied_limit = static_cast<long>(budget.limit());
+    session.engine.budget = &budget;
+    session.engine.retry = options.retry;
+    session.engine.cancel = cancel;
+    session.engine.max_retries =
+        std::max(kMinRetryStormCap, kRetryStormFactor * static_cast<int>(tasks.size()));
+    session.engine.last_global_progress = std::chrono::steady_clock::now();
+    session.states.reserve(tasks.size());
+    for (const SegmentTask& task : tasks) {
+        session.states.emplace_back(task.range, task.done, make_retry_policy(options.retry));
+    }
+    session.active.reserve(tasks.size());
+    session.last_report = std::chrono::steady_clock::now();
+    session.last_seen_progress = session.current_progress();
+    session.next_checkpoint = std::chrono::steady_clock::now() + settings.checkpoint_interval;
 
-    const auto current_progress = [&states, &active]() { return total_progress(states, active); };
-
-    const auto attempt_checkpoint = [&]() {
-        if (!checkpoint_enabled) {
-            return CheckpointResult::published;
-        }
-        const std::int64_t done_now = current_progress();
-        if (done_now == checkpointed_bytes) {
-            // Nothing new is durable since the last sidecar: skip the fsync.
-            return CheckpointResult::published;
-        }
-        std::string error;
-        ResumeState state = build_checkpoint_state(options, probe, total, states, active);
-        const CheckpointResult result =
-            publish_resume_checkpoint(*storage, sidecar_path, state, error);
-        if (result == CheckpointResult::published) {
-            checkpointed_bytes = done_now;
-            checkpoint_error.clear();
-            // A retry may only resume from a published checkpoint (alignment B). Keep the exact
-            // `done` the sidecar now carries, not the in-memory offset.
-            for (std::size_t index = 0; index < states.size(); ++index) {
-                states[index].durable_done = state.segments[index].done;
-            }
-        } else {
-            checkpoint_error = std::move(error);
-        }
-        return result;
-    };
-
-    // Progress is reported from this thread at most every 100 ms; a 1-byte per-callback update
-    // would make the UI the bottleneck of the download.
-    auto last_report = std::chrono::steady_clock::now();
-    const auto report = [&](bool force) {
-        if (on_progress == nullptr) {
-            return;
-        }
-        const auto now = std::chrono::steady_clock::now();
-        if (!force && now - last_report < 100ms) {
-            return;
-        }
-        last_report = now;
-        DownloadProgress update;
-        update.bytes_written = current_progress();
-        update.total_bytes = total;
-        on_progress(update);
-    };
-
-    const auto fold_active = [&]() {
-        for (auto& transfer : active) {
-            TaskState& task = states[transfer->task_index];
-            task.done = transfer->done_base + transfer->written;
-            if (transfer->added) {
-                curl_multi_remove_handle(multi.get(), transfer->easy.get());
-                transfer->added = false;
-            }
-            by_handle.erase(transfer->easy.get());
-        }
-        active.clear();
-    };
-
-    const auto start_ready = [&]() {
-        const auto now = std::chrono::steady_clock::now();
-        for (std::size_t index = 0; index < states.size(); ++index) {
-            TaskState& task = states[index];
-            if (task.done >= task.range.length) {
-                continue;
-            }
-            if (task.retry_pending && now < task.retry_at) {
-                continue;
-            }
-            const bool already_active =
-                std::any_of(active.begin(), active.end(), [index](const auto& transfer) {
-                    return transfer->task_index == index;
-                });
-            if (already_active) {
-                continue;
-            }
-            if (!budget.can_start(static_cast<int>(active.size()))) {
-                return true;
-            }
-            const SegmentTask planned{task.range, task.done};
-            auto transfer = start_transfer(multi.get(),
-                                           options,
-                                           probe,
-                                           *storage,
-                                           total,
-                                           outgoing_headers->get(),
-                                           progress_state,
-                                           by_handle,
-                                           index,
-                                           planned,
-                                           task.done,
-                                           !if_range.empty() && task.done > 0);
-            if (transfer == nullptr) {
-                setup_failed = true;
-                setup_error = "failed to start the segmented transfer";
-                return false;
-            }
-            task.retry_pending = false;
-            active.push_back(std::move(transfer));
-        }
-        return true;
-    };
-
-    if (!start_ready()) {
-        fold_active();
+    session.apply_connection_limit();
+    if (!session.start_ready()) {
+        session.fold_active();
         summary.http.error = HttpError::internal;
-        summary.message = std::move(setup_error);
+        summary.message = std::move(session.setup_error);
         return outcome;
     }
-    summary.connections = static_cast<int>(active.size());
+    summary.connections = static_cast<int>(session.active.size());
 
-    std::string multi_error;
-    bool stuck = false;
-    bool resume_invalidated = false;
-    Verdict abort_verdict;
-    int running = 0;
-    std::int64_t last_seen_progress = current_progress();
-    auto next_checkpoint = std::chrono::steady_clock::now() + settings.checkpoint_interval;
+    const LoopExit exit = run_event_loop(session);
 
-    while (true) {
-        if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
-            break;
-        }
-
-        if (!start_ready()) {
-            break;
-        }
-        if (all_tasks_done(states) && active.empty()) {
-            break;
-        }
-
-        const CURLMcode multi_code = curl_multi_perform(multi.get(), &running);
-        if (multi_code != CURLM_OK) {
-            multi_error = curl_multi_strerror(multi_code);
-            break;
-        }
-
-        std::vector<Transfer*> finished;
-        int queued = 0;
-        while (const CURLMsg* message = curl_multi_info_read(multi.get(), &queued)) {
-            if (message->msg != CURLMSG_DONE) {
-                continue;
-            }
-            const auto iterator = by_handle.find(message->easy_handle);
-            if (iterator == by_handle.end()) {
-                continue;
-            }
-            Transfer& transfer = *iterator->second;
-            // libcurl's CURLMsg::data is a union by design; `result` is the documented member after
-            // CURLMSG_DONE and has no variant equivalent.
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access): documented union member
-            transfer.result = message->data.result;
-            curl_multi_remove_handle(multi.get(), message->easy_handle);
-            transfer.added = false;
-            finished.push_back(&transfer);
-        }
-
-        bool aborted = false;
-        // The bytes a finished attempt accepted are on disk even if another verdict aborts the
-        // download. Fold every finished transfer before any of them leaves the active list.
-        for (Transfer* transfer : finished) {
-            states[transfer->task_index].done = transfer->done_base + transfer->written;
-        }
-        for (Transfer* transfer : finished) {
-            if (transfer->resume_invalidated) {
-                resume_invalidated = true;
-            }
-            TaskState& task = states[transfer->task_index];
-            const Verdict verdict = judge_transfer(engine, task, *transfer);
-            if (verdict.kind == VerdictKind::completed || verdict.kind == VerdictKind::retry) {
-                continue;
-            }
-            abort_verdict = std::move(verdict);
-            aborted = true;
-            break;
-        }
-        if (!finished.empty()) {
-            // Remove the finished transfers from both maps; judge_transfer already folded their
-            // progress into the task.
-            for (Transfer* transfer : finished) {
-                by_handle.erase(transfer->easy.get());
-                std::erase_if(active, [transfer](const auto& candidate) {
-                    return candidate.get() == transfer;
-                });
-            }
-        }
-        if (aborted) {
-            fold_active();
-            break;
-        }
-
-        report(false);
-        const std::int64_t progress_now = current_progress();
-        if (progress_now > last_seen_progress) {
-            last_seen_progress = progress_now;
-            budget.on_progress();
-            apply_connection_limit();
-        }
-
-        if (!finished.empty()) {
-            // One checkpoint for the whole batch. A retry may only resume from data a checkpoint
-            // made durable, so the retry offset is fixed after the publish, never from the
-            // in-memory end of the failed attempt (alignment B).
-            if (attempt_checkpoint() == CheckpointResult::data_flush_failed) {
-                fatal_flush_failure = true;
-                break;
-            }
-            for (TaskState& task : states) {
-                if (task.retry_pending) {
-                    task.done = checkpoint_enabled ? task.durable_done : 0;
-                }
-            }
-        }
-
-        const auto now = std::chrono::steady_clock::now();
-        if (now >= next_checkpoint) {
-            next_checkpoint = now + settings.checkpoint_interval;
-            if (attempt_checkpoint() == CheckpointResult::data_flush_failed) {
-                fatal_flush_failure = true;
-                break;
-            }
-        }
-
-        if (all_tasks_done(states) && active.empty()) {
-            break;
-        }
-        if (running == 0 && active.empty()) {
-            if (!any_task_pending(states)) {
-                stuck = true;
-                break;
-            }
-        }
-        // 50 ms bounds cancellation latency; when only retries are pending, wake at the nearest
-        // retry deadline instead of spinning.
-        const int timeout = running == 0 ? nearest_retry_timeout(states) : 50;
-        static_cast<void>(curl_multi_poll(multi.get(), nullptr, 0, timeout, nullptr));
+    if (!session.active.empty()) {
+        session.fold_active();
     }
-
-    if (!active.empty()) {
-        fold_active();
-    }
-    summary.bytes_written = current_progress();
+    summary.bytes_written = session.current_progress();
 
     // Cancel and transport/disk failures keep the partial file, so publish whatever is durable
     // before returning. A data flush failure is terminal: the sidecar must not claim those bytes.
-    const bool cancelled_now = cancel != nullptr && cancel->load(std::memory_order_relaxed);
-    const bool write_failed = abort_verdict.kind == VerdictKind::io;
-    if (!fatal_flush_failure &&
-        (cancelled_now || write_failed || !multi_error.empty() || setup_failed)) {
-        if (attempt_checkpoint() == CheckpointResult::data_flush_failed) {
-            fatal_flush_failure = true;
+    const bool cancelled_now = session.cancelled();
+    const bool write_failed = session.abort_verdict.kind == VerdictKind::io;
+    if (!session.fatal_flush_failure &&
+        (cancelled_now || write_failed || !session.multi_error.empty() || session.setup_failed)) {
+        if (session.checkpoint() == CheckpointResult::data_flush_failed) {
+            session.fatal_flush_failure = true;
         }
     }
 
-    if (cancelled_now && !fatal_flush_failure) {
+    if (cancelled_now && !session.fatal_flush_failure) {
         summary.http.error = HttpError::aborted;
         summary.message = "download cancelled";
         return outcome;
     }
-    if (fatal_flush_failure) {
+    if (session.fatal_flush_failure) {
         summary.http.error = HttpError::io;
-        summary.message =
-            checkpoint_error.empty() ? "cannot flush the downloaded data" : checkpoint_error;
+        summary.message = session.checkpoint_error.empty() ? "cannot flush the downloaded data"
+                                                           : session.checkpoint_error;
         return outcome;
     }
-    if (!multi_error.empty()) {
+    if (!session.multi_error.empty()) {
         summary.http.error = HttpError::internal;
-        summary.message = multi_error;
+        summary.message = session.multi_error;
         return outcome;
     }
-    if (setup_failed) {
+    if (session.setup_failed) {
         summary.http.error = HttpError::internal;
-        summary.message = std::move(setup_error);
+        summary.message = std::move(session.setup_error);
         return outcome;
     }
     if (write_failed) {
         summary.http.error = HttpError::io;
-        summary.message = std::move(abort_verdict.message);
+        summary.message = std::move(session.abort_verdict.message);
         return outcome;
     }
-    if (abort_verdict.kind == VerdictKind::fallback) {
-        outcome.resume_invalidated = resume_invalidated;
-        outcome.fallback_reason = std::move(abort_verdict.message);
+    if (session.abort_verdict.kind == VerdictKind::fallback) {
+        outcome.resume_invalidated = session.resume_invalidated;
+        outcome.fallback_reason = std::move(session.abort_verdict.message);
         return outcome;
     }
-    if (abort_verdict.kind == VerdictKind::terminal) {
-        summary.http.error = abort_verdict.error;
-        summary.http.response.status = abort_verdict.status;
-        summary.message = std::move(abort_verdict.message);
+    if (session.abort_verdict.kind == VerdictKind::terminal) {
+        summary.http.error = session.abort_verdict.error;
+        summary.http.response.status = session.abort_verdict.status;
+        summary.message = std::move(session.abort_verdict.message);
         return outcome;
     }
-    if (stuck || !all_tasks_done(states)) {
+    if (exit == LoopExit::stuck || !all_tasks_done(session.states)) {
         summary.http.error = HttpError::internal;
         summary.message = "a segment did not finish";
         return outcome;
@@ -965,10 +1076,10 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
     }
     static_cast<void>(storage->close());
 
-    if (checkpoint_enabled) {
+    if (session.checkpoint_enabled) {
         // The output is complete; a stale sidecar would only make the next run re-verify it. A
         // failure here is not fatal: the next run deletes it through the "already complete" path.
-        forget_sidecar_after_success(sidecar_path, cancel);
+        forget_sidecar_after_success(session.sidecar_path, cancel);
     }
 
     summary.http.error = HttpError::none;
@@ -985,7 +1096,7 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
             "bytes 0-" + std::to_string(total - 1) + "/" + std::to_string(total);
     }
     summary.bytes_written = total;
-    report(true);
+    session.report(true);
     return outcome;
 }
 

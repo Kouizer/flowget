@@ -88,8 +88,8 @@ private:
     ConnectionBudgetSettings settings_;
     int maximum_ = 1;
     int target_ = 1;
-    std::chrono::steady_clock::time_point cooldown_until_{};
-    std::chrono::steady_clock::time_point last_increase_{};
+    std::chrono::steady_clock::time_point cooldown_until_;
+    std::chrono::steady_clock::time_point last_increase_;
 };
 
 } // namespace flowget
