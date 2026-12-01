@@ -73,6 +73,42 @@ baseline**. Tam plan, bitti ölçütleri, kanıt ve commit listesi: [`archive/S6
 
 ### S6b2 — Segmentli retry + `ConnectionBudget`
 
+#### S6b2 hizalaması (S6b1'de alınan kararlar, 2026-12-01)
+
+S6b1 (`archive/S6b1.md`, sapmalar A–D) segmentli motoru bilinçli olarak değiştirmedi. S6b2 bu
+kararları aynen devralır; aşağıdaki beş nokta uygulamanın sözleşmesidir:
+
+- **A) İlerleme = görev başına high-water.** Bir deneme, yalnız **görevin önceki en yüksek mutlak
+  ofsetini** (high-water) **≥ 64 KiB** ilerlettiyse "ilerledi" sayılır; yazılan bayt sayısı tek başına
+  yetmez. Değerlendirme **deneme sonunda** bir kez yapılır; yazma callback'ine iş eklenmez. High-water
+  görev başına mutlaktır ve 200 ile sıfırdan başlayan yanıtlarda sıfırlanmaz. Range'i yok sayan veya
+  her turda segmenti baştan veren sunucu bütçeyi sıfırlayamaz; segmentli varyant
+  (`ServerIgnoringRangeAndDroppingTerminates`) sonlu sürede hata/fallback ile biter.
+- **B) Validator varsa `durable_done`'dan devam, yoksa görev başı.** Görev, son **başarılı**
+  checkpoint'in `done` değerinden `Range: bytes=(offset+done)-(end-1)` + `If-Range` ile devam eder;
+  süreç içi yazılmış ofsetten devam yoktur. Validator yoksa (S5 kararı) checkpoint yazılmaz ve retry
+  görevi **kendi aralığının başından** başlar; positional yazma güvenlidir. İki durum ayrı test edilir;
+  "aynı ofsete tek yazma" iddiası yalnız validator'lı durumda geçerlidir.
+- **C) Bütçe katmanları (üç ayrı tavan).**
+  1. **Görev başına `RetryPolicy`** durumu: 5 ardışık ilerlemesiz deneme + 120 s ilerlemesiz retry
+     beklemesi (S6a sabitleri).
+  2. **İndirme geneli "120 s hiçbir görev ilerlemedi" duvarı:** herhangi bir görevin ≥ 64 KiB
+     ilerlemesi duvarı sıfırlar. Duvar aşılırsa bekleyen tüm retry'lar terminal hata verir.
+  3. **Fırtına tavanı:** indirme başına toplam retry sayısı
+     `max(16, 4 × başlangıç görev sayısı)`'nı geçemez. Aşılırsa yeni retry başlatılmaz; bekleyen
+     görevler son hatalarıyla biter.
+- **D) HTTP durumları (pin listesi).** Yalnız **408, 429, 500/502/503/504** ve **403-throttle**
+  (`prior_success == true`) retry'a gider. `prior_success`, §3 tanımıyla probe 2xx/416 dahil
+  indirme başına bir kez `true` olur. **200-to-ranged**, **416**, **Content-Range / Content-Length /
+  ETag uyuşmazlığı**, **io hatası** ve **diğer 4xx (403-ilk-dahil)** mevcut semantiği korur:
+  sırasıyla fallback / fallback / `resume_invalidated` / ölümcül / fallback. Bu liste kod
+  değişikliğinden **önce** pin testleriyle sabitlenir; yalnız retry'a geçen durumlar (408, 429, 5xx,
+  403-throttle) ayrı commit'te ve gerekçesiyle güncellenir. 408, S6 §3 tablosunda `geçici`
+  sınıfındadır; bu yüzden 429/5xx ile aynı bilinçli değişikliğe girer.
+- **E) `run_segmented` karmaşıklığı.** Yeni mantık küçük yardımcı fonksiyon/sınıflara gider.
+  `run_segmented`'in clang-tidy cognitive complexity değeri (S6b1 sonu: **119**) ÖNCE/SONRA
+  raporlanır ve **artmaz**; yeni fonksiyonların hiçbiri eşiği (25) aşmaz. `NOLINT` yok.
+
 - Her görev için `durable_done` + aktif denemenin `written`'ı ayrı tutulur. Geçici hatada eski easy
   handle kaldırılır; aynı turda biten tüm transferler için tek checkpoint (flush + atomik sidecar)
   yayınlanır; görev `retry_at` ile beklemeye alınır, diğer segmentler devam eder. Yeni istek
