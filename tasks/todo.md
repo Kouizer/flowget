@@ -95,6 +95,33 @@ Tam plan, riskler, DoD ve kanıt: [S5b.md](archive/S5b.md); ölçümler: [measur
   (46,66 s), üç Linux preset PASSED, tidy **5 = baseline**; başarı sonrası sidecar silme flake'i
   kapatıldı. Plan + kanıt + commit listesi: [S6a.md](archive/S6a.md).
 
+## S6b2 — segmentli retry + `ConnectionBudget` (DEVAM EDİYOR)
+
+Plan hizalaması: [S6-plan.md](S6-plan.md) §2 "S6b2 hizalaması". Kapsam dışı: `RateLimiter`, 90 s
+bekçi (S6c), `DynamicSplitter` (S7).
+
+- [ ] **a) `ConnectionBudget` saf sınıf** — min 1/max istenen, throttle'da yarıya, cooldown
+      `max(Retry-After, 30 s)`, aynı pencerede tek azaltma, cooldown + 10 s kesintisiz ilerlemede +1;
+      `can_start(active)`/`limit()`, enjekte saat; uykusuz birim testleri.
+- [ ] **b) `Transfer::error_status` + `retry_after`** — segment header parser'ı `Retry-After`'ı ham
+      doldurur; retry'lanabilir HTTP durumları mismatch sayılmaz, gövde drain edilir.
+- [ ] **c) Görev durumu** — `durable_done` + aktif `written` ayrı; geçici hatada handle kaldırılır,
+      aynı turda tek checkpoint, görev `retry_at` ile bekler; yeni istek §0-B'ye göre.
+- [ ] **d) Bütçe entegrasyonu** — `active >= limit()` iken yeni segment/retry başlamaz; aktif
+      transferler öldürülmez; `CURLMOPT_MAX_*` güncellenir; `SegmentedSettings.connection_budget`;
+      S7 için yalnız `limit()`/`can_start()`.
+- [ ] **e) İptal** — backoff sırasında Ctrl+C → checkpoint, ≤ 2 s, exit 130, sidecar durur.
+- [ ] **f) 429/503 fırtınası** — hedef düşer, indirme tamamlanır; bütçe 1'de açlık yok.
+- [ ] **Testler** — §11 S6b2 listesi + ADIM 0: `SegmentRetriesFromDurableDone`,
+      `Http429DoesNotFallBackToSingleStream`, `ContentRangeMismatchStillFallsBack`,
+      `EtagMismatchInvalidatesResume`, `IoErrorIsNotRetried`, `RetryNeverWritesSameRangeTwice`,
+      `NoValidatorRetryRestartsSegmentFromItsStart`, `ThrottleStormLowersBudgetAndCompletes`,
+      segmentli `TwentyDisconnectsWithProgressComplete`,
+      `ServerIgnoringRangeAndDroppingTerminates`, 403-after-progress, 404/403-ilk, süreç testi.
+- [ ] **Kanıt** — Windows build + `ctest`; `check_linux.ps1` üç preset + tidy ≤ 5
+      (`run_segmented` ≤ 119); yeni testler Windows/ASan 50×, TSan 20×; performans A/B ≥ 20 çift;
+      arşiv `tasks/archive/S6b2.md`.
+
 ## Sıradaki adımlar
 
 1. **S6b2** - segmentli motor retry + `Transfer::error_status/retry_after` + segment parser
