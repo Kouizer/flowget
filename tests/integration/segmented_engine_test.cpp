@@ -866,4 +866,30 @@ TEST_F(SegmentedEngineTest, CancellationDuringBackoffIsPrompt) {
               payload.substr(0, static_cast<std::size_t>(kPrefix)));
 }
 
+TEST_F(SegmentedEngineTest, ServerIgnoringRangeAndDroppingTerminates) {
+    // A server that ignores Range and streams the whole representation is a semantic mismatch, not
+    // progress: the engine must fall back once instead of retrying the same range forever.
+    const std::string payload = make_payload(static_cast<std::size_t>(2 * kMiB));
+    HttpTestServer server([&payload](const Request&) {
+        Response response;
+        response.status = 200;
+        response.body = payload;
+        response.drop_after_bytes = 128 * 1024;
+        return response;
+    });
+
+    DownloadOptions download = options(server, "ignore-range-drop.bin");
+    const ProbeResult probe = make_probe(download.url, 2 * kMiB, "\"strong\"", "");
+    const std::vector<SegmentTask> tasks = {{Segment{0, kMiB}, 0}, {Segment{kMiB, kMiB}, 0}};
+
+    const SegmentedOutcome outcome =
+        run_segmented(download, probe, tasks, nullptr, nullptr, SegmentedSettings{});
+    // A fallback is not an engine error: the caller retries the file as one stream.
+    EXPECT_NE(outcome.fallback_reason.find("instead of 206"), std::string::npos)
+        << outcome.fallback_reason;
+    EXPECT_FALSE(outcome.resume_invalidated);
+    EXPECT_GE(server.request_count(), 1U);
+    EXPECT_LE(server.request_count(), 2U);
+}
+
 } // namespace
