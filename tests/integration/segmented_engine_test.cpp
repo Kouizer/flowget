@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -21,6 +22,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -119,6 +121,31 @@ ProbeResult make_probe(const std::string& url,
     probe.etag = std::move(etag);
     probe.last_modified = std::move(last_modified);
     return probe;
+}
+
+// Start offset of a `Range: bytes=<start>-<last>` request, when the request carries one.
+std::optional<std::int64_t> range_start(const Request& request) {
+    const auto iterator = request.headers.find("range");
+    if (iterator == request.headers.end()) {
+        return std::nullopt;
+    }
+    constexpr std::string_view kPrefix = "bytes=";
+    const std::string_view value = iterator->second;
+    if (value.rfind(kPrefix, 0) != 0) {
+        return std::nullopt;
+    }
+    const std::string_view digits = value.substr(kPrefix.size());
+    const std::size_t dash = digits.find('-');
+    if (dash == std::string_view::npos) {
+        return std::nullopt;
+    }
+    const std::string_view number = digits.substr(0, dash);
+    std::int64_t start = 0;
+    const auto [end, error] = std::from_chars(number.data(), number.data() + number.size(), start);
+    if (error != std::errc{} || end != number.data() + number.size()) {
+        return std::nullopt;
+    }
+    return start;
 }
 
 struct CapturedRequests {
@@ -864,6 +891,61 @@ TEST_F(SegmentedEngineTest, CancellationDuringBackoffIsPrompt) {
     ASSERT_GE(static_cast<std::int64_t>(on_disk.size()), kPrefix);
     EXPECT_EQ(on_disk.substr(0, static_cast<std::size_t>(kPrefix)),
               payload.substr(0, static_cast<std::size_t>(kPrefix)));
+}
+
+TEST_F(SegmentedEngineTest, Retries403AfterProgressAsThrottle) {
+    // A 403 that arrives after the segment already has durable bytes is a throttle signal, not a
+    // permanent failure: the engine retries it, halves the budget and still completes. The retry
+    // range starts after the 128 KiB that the dropped attempt made durable, which proves the 403
+    // was not the first request for that segment.
+    const std::string payload = make_payload(static_cast<std::size_t>(2 * kMiB));
+    constexpr std::size_t kDrop = 128 * 1024;
+    std::atomic<int> second_half_attempts{0};
+    HttpTestServer server([&payload, &second_half_attempts](const Request& request) {
+        Response response;
+        const std::optional<std::int64_t> start = range_start(request);
+        if (!start.has_value() || *start < kMiB) {
+            response.status = 200;
+            response.honor_range = true;
+            response.body = payload;
+            return response;
+        }
+        const int attempt = second_half_attempts.fetch_add(1);
+        if (attempt == 0) {
+            // Make progress, then lose the connection: the retry resumes from a durable prefix.
+            response.status = 200;
+            response.honor_range = true;
+            response.body = payload;
+            response.drop_after_bytes = kDrop;
+            return response;
+        }
+        if (attempt == 1) {
+            // 403 with a body that must never be written into the output.
+            response.status = 403;
+            response.body = "slow down";
+            return response;
+        }
+        response.status = 200;
+        response.honor_range = true;
+        response.body = payload;
+        return response;
+    });
+
+    DownloadOptions download = options(server, "403-after-progress.bin");
+    const ProbeResult probe = make_probe(download.url, 2 * kMiB, "\"strong\"", "");
+    const std::vector<SegmentTask> tasks = {{Segment{0, kMiB}, 0}, {Segment{kMiB, kMiB}, 0}};
+
+    flowget::ConnectionBudget budget{2};
+    SegmentedSettings settings;
+    settings.connection_budget = &budget;
+    const SegmentedOutcome outcome =
+        run_segmented(download, probe, tasks, nullptr, nullptr, settings);
+
+    ASSERT_TRUE(outcome.summary.ok()) << outcome.summary.message;
+    EXPECT_TRUE(outcome.fallback_reason.empty()) << outcome.fallback_reason;
+    EXPECT_EQ(read_file(download.output_path), payload);
+    // One throttle signal halves the target; a retry is not a second signal.
+    EXPECT_EQ(budget.limit(), 1);
 }
 
 TEST_F(SegmentedEngineTest, ServerIgnoringRangeAndDroppingTerminates) {

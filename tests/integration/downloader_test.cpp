@@ -342,6 +342,37 @@ TEST(SegmentedDownload, RetriesWhenSegmentAnswers403) {
     expect_segment_status_is_retried(403);
 }
 
+TEST(SegmentedDownload, FirstRequest403IsNotRetried) {
+    // The probe is the authoritative first request. A 403 there is permanent, so the ranged GET is
+    // never retried; the best-effort HEAD is also sent once, which is why the pin counts the
+    // ranged requests instead of every request.
+    std::atomic<int> ranged_requests{0};
+    HttpTestServer server([&ranged_requests](const Request& request) {
+        if (request.headers.find("range") != request.headers.end()) {
+            ranged_requests.fetch_add(1);
+        }
+        Response response;
+        response.status = 403;
+        response.body = "denied";
+        return response;
+    });
+
+    HttpClient client;
+    Downloader downloader{client};
+
+    DownloadOptions options = make_options(server, "segment-forbidden.bin");
+    const DownloadSummary summary = downloader.download(options);
+
+    EXPECT_FALSE(summary.ok());
+    EXPECT_EQ(summary.http.error, HttpError::http_status);
+    // The probe failure path reports the error without copying the probe status (unchanged since
+    // S6b1), so the request count is what pins "no retry".
+    EXPECT_FALSE(summary.fallback);
+    EXPECT_EQ(ranged_requests.load(), 1);
+    EXPECT_EQ(server.request_count(), 2U);
+    EXPECT_FALSE(file_exists(options.output_path));
+}
+
 // A permanent status is not retried: the caller deletes the partial file and fetches the whole
 // resource over one connection, exactly as before S6b2.
 void expect_segment_status_falls_back(int status) {
