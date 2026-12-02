@@ -92,6 +92,7 @@ indirme hızında bayt başına ölçülebilir yavaşlama görülmedi; 200 MiB g
 | Eşleşmiş oran medyanı (B/A) | 0,9820 |
 | %95 bootstrap GA | [0,7319; 1,6945] |
 
-GA 1,0'ı içeriyor; segmentli retry/bütçe değişikliklerinde ölçülebilir regresyon yok. Ham süreler
-0,14–1,66 s arasında salındı (loopback + Python `ThreadingHTTPServer` gürültüsü), bu yüzden GA geniş.
-Bu sonuç "regresyon yok" kanıtıdır, "hızlanma var" kanıtı değildir.
+**Belirsiz:** eşleşmiş oran 0,9820, %95 GA [0,7319; 1,6945]; makine gürültülü, ham süreler iki
+kümeye ayrıldı (0,14–1,66 s; loopback + Python `ThreadingHTTPServer`). Yazma callback'ine yalnız bir
+`error_status != 0` dalı eklendi, risk düşük ama **KANITLANMADI**. S6c Adım 6'da sessiz makinede
+yeniden ölçülecek.

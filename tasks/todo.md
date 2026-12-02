@@ -101,10 +101,27 @@ Tam plan, riskler, DoD ve kanıt: [S5b.md](archive/S5b.md); ölçümler: [measur
 Segmentli motor geçici hatalarda `RetryPolicy` ile devam ediyor; `ConnectionBudget`, 403/429/5xx
 sınıflandırması, durable checkpoint'ten retry, iptal ve ilerlemeye bağlı fırtına tavanı/duvar tamam.
 Windows `ctest` 3/3 (86,29 s), üç Linux preset PASSED, clang-tidy **4 = baseline**, yeni testler
-Windows/ASan 50× ve TSan 20× **0 flake**; perf A/B eşleşmiş oran 0,982, GA [0,732; 1,695]. Bilinen
+Windows/ASan 50× ve TSan 20× **0 flake**; perf A/B **belirsiz**: eşleşmiş oran 0,982, %95 GA
+[0,7319; 1,6945]; makine gürültülü, ham süreler iki kümeye ayrıldı. Yazma callback'ine yalnız bir
+`error_status != 0` dalı eklendi, risk düşük ama **KANITLANMADI** — S6c Adım 6'da sessiz makinede
+tekrar ölçülecek. Bilinen
 sapma: görev duvarı indirme geneli ilerlemeyle tazeleniyor (yalnız zaman damgası; deneme/bekleme
 bütçeleri görev başına kalıyor).
 Plan + kanıt + commit listesi: [S6b2.md](archive/S6b2.md).
+
+## S6c — `RateLimiter` + BodySink duraklatma + stall bekçisi (DEVAM EDİYOR)
+
+Görev tanımı ve onaylı P1–P6: [S6-plan.md](S6-plan.md) §8, §9.5, §11, §12.
+
+- [x] **Adım 0** — S6b2 perf iddiası "belirsiz" olarak düzeltildi (todo/measurements/archive), P1–P6
+      plana işlendi, taban ikili `build/perf/base/flowget-cli.exe` (`HASH.txt` = `300264d`).
+- [ ] Adım 1 — `RateLimiter` token bucket + birim/TSan testleri
+- [ ] Adım 2 — `StallGuard` + LOW_SPEED kaldırma
+- [ ] Adım 3 — `BodySink` → `SinkOutcome` (davranış değişmeden)
+- [ ] Adım 4 — tek akışta duraklatma + limiter
+- [ ] Adım 5 — segmentli motorda duraklatma
+- [ ] Adım 6 — sıcak yol ölçümü (limiter kapalı) + limiter yükü
+- [ ] Adım 7 — kapanış kapıları + arşiv
 
 ## Sıradaki adımlar
 
@@ -149,6 +166,9 @@ sıra ısınma/önbellek etkisini ayırmaz). Ayrıntı ve metrik tablosu:
 
 ## S7 — ertelenenler
 
+- [ ] S6b2 perf A/B'si **belirsizdi** (eşleşmiş oran 0,982; GA [0,7319; 1,6945]; gürültülü makine).
+      S6c Adım 6'da sessiz makinede (≥256 MiB, ≥30 çift) yeniden ölçülecek; sonuç "belirsiz" kalırsa
+      "regresyon yok" denmez.
 - [ ] S5a-2a checkpoint maliyetini **sessiz makinede** yeniden ölç (loopback GA üst ucu +%6,6; tek
       batch'e bakma, eşleşmiş oran + bootstrap GA kullan).
 - [ ] S5b `--connections 1` A/B'sini sessiz makinede, WAN ve gerçek disk üzerinde yeniden ölç;

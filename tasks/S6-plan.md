@@ -439,8 +439,29 @@ using BodySink = std::function<SinkOutcome(const std::byte* data, std::size_t si
 kabul edilen baytları sayar (yeniden teslim edilen chunk sayılmaz). Tek akış ve segmentli aynı yolu
 kullanır; mevcut `bool` dönen çağıranlar `accepted/abort`'a taşınır.
 
-## 10. CLI `--rate-limit`
+### 9.5 S6c başlangıç değişiklikleri (onaylı, 2026-12-02)
 
+P1. `CURLOPT_BUFFERSIZE`: limiter aktifken `clamp(capacity, 1 KiB, 16 KiB)` (plan: rate < 1 MiB/s ise
+    sabit 16 KiB idi). 1 KiB/s'de 16 KiB'lik tek yığın 16 s borç demek; tek akışta checkpoint/ilerleme
+    yalnızca yazmada tetiklendiği için gecikir. Limiter yokken 16 KiB DEĞİL, mevcut
+    `kReceiveBufferSize` aynen kalır.
+P2. `CURLOPT_LOW_SPEED_LIMIT/TIME` `configure_easy`'den KALDIRILIR. Yerine `StallGuard` gelir: transfer
+    başına, varsayılan 90 s, süre `RetrySettings::stall_timeout` (ms) ve `HttpRequest::stall_timeout`
+    ile transporta iner. Sayılan: "hiç bayt (header veya body) gelmedi" süresi; bilerek duraklatılmış
+    süre sayılmaz (libcurl LOW_SPEED kasıtlı PAUSE'u "durdu" sanabilir). Aşım →
+    `CURLE_OPERATION_TIMEDOUT` → `HttpError::timeout` (geçici, retry bütçesine tabi).
+P3. `RateLimiter(0)` = "sınırsız" (`unlimited()`, `try_consume` hep true). Motorlar
+    `DownloadOptions::rate_limiter` null veya `unlimited()` ise limiter yokmuş gibi davranır. Hız
+    yapıcıda sabittir; `set_rate` YOK.
+P4. `HttpRequest`: `bool http11_only = false;`, `std::size_t receive_buffer_size = 0;` (0 = varsayılan),
+    `std::chrono::milliseconds stall_timeout{90000}`; `configure_easy` uygular.
+P5. Tek akış transport döngüsü iptali KENDİ de kontrol eder (her tur `cancel->load`); iptalde
+    `transfer_code = CURLE_ABORTED_BY_CALLBACK` ve döngüden çıkış. Segmentli motorun döngüsünde de aynı
+    kontrol doğrulanır.
+P6. Zamanlı hız testlerinde sınır asimetriktir: ALT sınır (limit aşılmaz) her preset'te sıkı; ÜST sınır
+    düz Windows/Linux'ta +%10, ASan/TSan'da +%30. Beklenen süre = `(boyut - capacity) / rate`.
+
+## 10. CLI `--rate-limit`
 - `get --rate-limit <rate>`: bayt/sn; `K`/`M`/`G` 1024 tabanı; `0` sınırsız; geçersiz/negatif → exit 2.
 - `--help` metni ve README örneği güncellenir. `probe` için bayrak yok (limitlenecek gövde yok).
 - Süreç testleri: 512 KiB / 256K, `--connections 1` ve `4`; süre alt sınırı ≈2 s, üst sınır bol;
