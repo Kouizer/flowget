@@ -96,3 +96,26 @@ indirme hızında bayt başına ölçülebilir yavaşlama görülmedi; 200 MiB g
 kümeye ayrıldı (0,14–1,66 s; loopback + Python `ThreadingHTTPServer`). Yazma callback'ine yalnız bir
 `error_status != 0` dalı eklendi, risk düşük ama **KANITLANMADI**. S6c Adım 6'da sessiz makinede
 yeniden ölçülecek.
+
+**S6c sıcak yol A/B (limiter KAPALI)** (2026-12-02; A = `300264d` taban ikili, B = `f7505e0` HEAD;
+256 MiB, loopback, `--connections 8`, tur başına 30 eşleşmiş çift, sıra çift başına rastgele;
+betik `build/perf/ab.ps1`):
+
+| Tur | A medyan | B medyan | Eşleşmiş oran medyanı (B/A) | %95 bootstrap GA |
+|---|---|---|---|---|
+| 1 | 1129,96 ms | 1302,48 ms | 1,0264 | [0,8854; 1,2360] |
+| 2 | 1274,67 ms | 1133,45 ms | 0,8217 | [0,6452; 0,9598] |
+| 3 | 1531,87 ms | 1535,07 ms | 0,9944 | [0,9419; 1,1573] |
+
+**Belirsiz:** üç turda da GA [0,95; 1,05] içine daralmadı; "regresyon yok" DENEMEZ. Ölçüm sırasında
+arka planda derleme/WSL koşmuyordu; buna karşın tur medyanları 1,13–1,54 s arasında kaydı (Windows
+disk writeback + Defender/GUI etkisi olası). Ham süreler betikte tutulmadı, yalnız tur medyanı ve GA
+kaydedildi. Sessiz makinede `.\build\perf\ab.ps1` ile tekrar ölçülmeli (S6e/S7).
+
+**S6c limiter yükü A/B** (2026-12-02; aynı ikili `f7505e0`, 256 MiB, loopback, 8 bağlantı,
+10 eşleşmiş çift, limiter kapalı vs `RateLimiter(4 GiB/s)`; geçici yerel ölçüm koşusu, commit'e
+girmedi): limiter kapalı medyan **1911 ms**, açık medyan **2678 ms**, eşleşmiş oran medyanı
+**1,2176**. Olası neden P1'in zorunlu `receive_buffer_size = 16 KiB` küçültmesi (kapalıyken 256 KiB;
+16 kat daha çok `write_at` + her chunk'ta mutex), mutex'in kendisi değil. Koşu 318 s sürdü ve makine
+gürültülüydü; GA hesaplanmadı, sonuç **ön kanıt** niteliğinde. Düşük hedef hızlarda küçük tampon
+gerekli; yüksek hızda (4 GiB/s) maliyet gerçek olabilir ve S6e/S7'de sessiz makinede doğrulanmalı.

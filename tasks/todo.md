@@ -139,7 +139,11 @@ Görev tanımı ve onaylı P1–P6: [S6-plan.md](S6-plan.md) §8, §9.5, §11, �
       aşımı `nearest_retry_timeout` + en yakın `pause_until` birleşimi. `Downloader` fallback'i
       seçeneği aynen taşıyor. 4 yeni entegrasyon testi (8 bağlantı P6, 1 vs 4 benzer süre, duraklamada
       iptal, 429 + limiter). Windows `ctest` 3/3, clang-tidy 4 = baseline.
-- [ ] Adım 6 — sıcak yol ölçümü (limiter kapalı) + limiter yükü
+- [x] **Adım 6** — sıcak yol A/B (limiter kapalı) `build/perf/ab.ps1`: 256 MiB, loopback, 8 bağlantı,
+      3 tur × 30 eşleşmiş çift; eşleşmiş oran medyanı 1,0264 / 0,8217 / 0,9944, GA'lar
+      [0,8854; 1,2360], [0,6452; 0,9598], [0,9419; 1,1573] → **belirsiz**, "regresyon yok" denmedi.
+      Limiter yükü (4 GiB/s, 10 çift, geçici koşu): oran 1,2176 (ön kanıt; tampon küçültmesi olası
+      neden). `tasks/measurements.md`'ye işlendi.
 - [ ] Adım 7 — kapanış kapıları + arşiv
 
 ## Sıradaki adımlar
