@@ -81,3 +81,17 @@ indirme hızında bayt başına ölçülebilir yavaşlama görülmedi; 200 MiB g
 (≈6 ms) orana yansıyor, olası kaynağı S5b checkpoint işi ama doğrulanmadı. Hedef hız olan 20 MB/s'de
 1 GiB indirme ~50 s sürer, 6 ms bunun %0,02'sinin altında. S7'de sessiz makinede, WAN ve gerçek disk
 üzerinde yeniden doğrulanacak.
+
+**S6b2 segmentli motor A/B** (2026-12-02; A = `4e7270b`, B = `82d45a6`; 64 MiB, loopback,
+`--connections 8`, 20 eşleşmiş çift, sıra çift başına A,B / B,A):
+
+| Ölçüm | Sonuç |
+|---|---|
+| A medyan | 519,70 ms |
+| B medyan | 524,25 ms |
+| Eşleşmiş oran medyanı (B/A) | 0,9820 |
+| %95 bootstrap GA | [0,7319; 1,6945] |
+
+GA 1,0'ı içeriyor; segmentli retry/bütçe değişikliklerinde ölçülebilir regresyon yok. Ham süreler
+0,14–1,66 s arasında salındı (loopback + Python `ThreadingHTTPServer` gürültüsü), bu yüzden GA geniş.
+Bu sonuç "regresyon yok" kanıtıdır, "hızlanma var" kanıtı değildir.

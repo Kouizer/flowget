@@ -1,7 +1,7 @@
 # FlowGet — Yol Haritası (todo)
 
 > Onay durumu: **ONAYLANDI** — M0 ve M1'in S5b'ye kadarki dilimleri tamamlandı; **S6 planı koşullu
-> onaylandı (2026-11-28), S6a ve S6b1 tamamlandı (2026-11-30); sıradaki dilim S6b2** (ayrıntı:
+> onaylandı (2026-11-28), S6a, S6b1 ve S6b2 tamamlandı (2026-12-02); sıradaki dilim S6c** (ayrıntı:
 > [S6-plan.md](S6-plan.md)).
 > Kural: Bir madde ancak **kanıtıyla** (test çıktısı, ölçüm, CI linki) kapatılır.
 > **Arşiv:** biten dilimlerin tam planı ve kanıtı [`tasks/archive/`](archive/) altında; ölçüm tabloları
@@ -35,7 +35,8 @@
 | S5b | Tek akış devamı + kayıp/performans ölçümleri | **TAMAMLANDI** | [S5b.md](archive/S5b.md) |
 | S6a | `RetryPolicy` saf mantık + birim testleri | **TAMAMLANDI** | [S6a.md](archive/S6a.md) |
 | S6b1 | Sınıflandırma + `retry_after` + probe/tek akış retry | **TAMAMLANDI** | [S6b1.md](archive/S6b1.md) |
-| S6b2–S6e | Segmentli retry, `ConnectionBudget`, `RateLimiter`, CLI, ölçüm | PLAN | [S6-plan.md](S6-plan.md) |
+| S6b2 | Segmentli retry + `ConnectionBudget` + ilerleme duvarı | **TAMAMLANDI** | [S6b2.md](archive/S6b2.md) |
+| S6c–S6e | `RateLimiter`, CLI, ölçüm | PLAN | [S6-plan.md](S6-plan.md) |
 | S7 | `DynamicSplitter` + benchmark tablosu | | bu dosya |
 | S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS | | bu dosya |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
@@ -85,7 +86,7 @@ kesintiden sonra devam ettirilebilir indirmek; UI yok.
 `done` → `Range: bytes=N-` + `If-Range`, 200 → sıfırdan; validatorsüz/boyutsuz yanıtta sidecar yok.
 Tam plan, riskler, DoD ve kanıt: [S5b.md](archive/S5b.md); ölçümler: [measurements.md](measurements.md).
 
-## S6 — `RetryPolicy` + `RateLimiter` (S6a–S6b1 tamamlandı, sıradaki S6b2)
+## S6 — `RetryPolicy` + `RateLimiter` (S6a–S6b2 tamamlandı, sıradaki S6c)
 
 - Kapsam: `RetryPolicy` (ilerleme tabanlı deneme bütçesi, `Retry-After`, 403/429/503), `RateLimiter`
   (mutex'li global token bucket + `CURL_WRITEFUNC_PAUSE`), CLI `--rate-limit`; dilimler S6a, S6b1,
@@ -95,42 +96,20 @@ Tam plan, riskler, DoD ve kanıt: [S5b.md](archive/S5b.md); ölçümler: [measur
   (46,66 s), üç Linux preset PASSED, tidy **5 = baseline**; başarı sonrası sidecar silme flake'i
   kapatıldı. Plan + kanıt + commit listesi: [S6a.md](archive/S6a.md).
 
-## S6b2 — segmentli retry + `ConnectionBudget` (DEVAM EDİYOR)
+## S6b2 — segmentli retry + `ConnectionBudget` (TAMAMLANDI 2026-12-02)
 
-Plan hizalaması: [S6-plan.md](S6-plan.md) §2 "S6b2 hizalaması". Kapsam dışı: `RateLimiter`, 90 s
-bekçi (S6c), `DynamicSplitter` (S7).
-
-- [x] **a) `ConnectionBudget` saf sınıf** — min 1/max istenen, throttle'da yarıya, cooldown
-      `max(Retry-After, 30 s)`, aynı pencerede tek azaltma, cooldown + 10 s kesintisiz ilerlemede +1;
-      `can_start(active)`/`limit()`, enjekte saat; uykusuz birim testleri. (`1504f6e`, `dea3245`)
-- [x] **b) `Transfer::error_status` + `retry_after`** — segment header parser'ı `Retry-After`'ı ham
-      doldurur; retry'lanabilir HTTP durumları mismatch sayılmaz, gövde drain edilir. (`5e1703e`)
-- [x] **c) Görev durumu** — `durable_done` + aktif `written` ayrı; geçici hatada handle kaldırılır,
-      aynı turda tek checkpoint, görev `retry_at` ile bekler; yeni istek §0-B'ye göre. (`5bf4dc2`)
-- [x] **d) Bütçe entegrasyonu** — `active >= limit()` iken yeni segment/retry başlamaz; aktif
-      transferler öldürülmez; `CURLMOPT_MAX_*` güncellenir; `SegmentedSettings.connection_budget`;
-      S7 için yalnız `limit()`/`can_start()`. (`5bf4dc2`)
-- [x] **e) İptal** — backoff sırasında Ctrl+C → checkpoint, ≤ 2 s, exit 130, sidecar durur.
-      (`CancellationDuringBackoffIsPrompt`)
-- [x] **f) 429/503 fırtınası** — hedef düşer, indirme tamamlanır; bütçe 1'de açlık yok.
-      (`ThrottleStormLowersBudgetAndCompletes`)
-- [x] **Testler** — §11 S6b2 listesi + ADIM 0: `SegmentRetriesFromDurableDone`,
-      `Http429DoesNotFallBackToSingleStream`, `ContentRangeMismatchStillFallsBack`,
-      `EtagMismatchInvalidatesResume`, `IoErrorIsNotRetried`, `RetryNeverWritesSameRangeTwice`,
-      `NoValidatorRetryRestartsSegmentFromItsStart`, `ThrottleStormLowersBudgetAndCompletes`,
-      segmentli `TwentyDisconnectsWithProgressComplete`,
-      `ServerIgnoringRangeAndDroppingTerminates`, 403-after-progress, 404/403-ilk, süreç testi.
-      Ek S6b2 kapanış testleri: `LongFlakyDownloadDoesNotHitTheStormCap`,
-      `NoProgressStormStillHitsTheCap`, `ActiveProgressKeepsTheStormBudgetAlive`,
-      `WallDoesNotFireWhileOtherSegmentsStream`, `TerminalFailurePublishesTheFinalCheckpoint`.
-- [ ] **Kanıt** — Windows build + `ctest`; `check_linux.ps1` üç preset + tidy ≤ 5
-      (`run_segmented` ≤ 119); yeni testler Windows/ASan 50×, TSan 20×; performans A/B ≥ 20 çift;
-      arşiv `tasks/archive/S6b2.md`. (ADIM 7'de doldurulacak.)
+Segmentli motor geçici hatalarda `RetryPolicy` ile devam ediyor; `ConnectionBudget`, 403/429/5xx
+sınıflandırması, durable checkpoint'ten retry, iptal ve ilerlemeye bağlı fırtına tavanı/duvar tamam.
+Windows `ctest` 3/3 (86,29 s), üç Linux preset PASSED, clang-tidy **4 = baseline**, yeni testler
+Windows/ASan 50× ve TSan 20× **0 flake**; perf A/B eşleşmiş oran 0,982, GA [0,732; 1,695]. Bilinen
+sapma: görev duvarı indirme geneli ilerlemeyle tazeleniyor (yalnız zaman damgası; deneme/bekleme
+bütçeleri görev başına kalıyor).
+Plan + kanıt + commit listesi: [S6b2.md](archive/S6b2.md).
 
 ## Sıradaki adımlar
 
-1. **S6b2** - segmentli motor retry + `Transfer::error_status/retry_after` + segment parser
-   ([S6-plan.md](S6-plan.md) §2). Sonra S6c → S6d → S6e; her dilim kendi kanıtıyla kapanır.
+1. **S6c** — `RateLimiter` (mutex'li global token bucket) + motor entegrasyonu
+   ([S6-plan.md](S6-plan.md) S6c bölümü). Sonra S6d → S6e; her dilim kendi kanıtıyla kapanır.
 2. **S7** — `DynamicSplitter` (EWMA) + benchmark tablosu; aşağıdaki tabanla yeniden ölçüm.
 
 ## S6b1 — sınıflandırma + `retry_after` + probe/tek akış retry (TAMAMLANDI 2026-11-30)
