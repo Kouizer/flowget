@@ -134,7 +134,11 @@ Görev tanımı ve onaylı P1–P6: [S6-plan.md](S6-plan.md) §8, §9.5, §11, �
       HTTP/1.1 + `clamp(capacity, 1 KiB, 16 KiB)` tampon. 6 yeni entegrasyon testi. **Mutasyon kanıtı**:
       "önce yaz, sonra PAUSE" → `PauseDoesNotDoubleCountBytes` 131072 yerine 235930 bayt yazıp düştü;
       geri alınınca geçti. Windows `ctest` 3/3, clang-tidy 4 = baseline.
-- [ ] Adım 5 — segmentli motorda duraklatma
+- [x] **Adım 5** — segmentli motorda transfer başına PAUSE/`CURLPAUSE_CONT`; `Transfer::limiter`,
+      `paused`, `pause_until`; duraklamada `note_paused` ve `expire_stalled` atlıyor; poll zaman
+      aşımı `nearest_retry_timeout` + en yakın `pause_until` birleşimi. `Downloader` fallback'i
+      seçeneği aynen taşıyor. 4 yeni entegrasyon testi (8 bağlantı P6, 1 vs 4 benzer süre, duraklamada
+      iptal, 429 + limiter). Windows `ctest` 3/3, clang-tidy 4 = baseline.
 - [ ] Adım 6 — sıcak yol ölçümü (limiter kapalı) + limiter yükü
 - [ ] Adım 7 — kapanış kapıları + arşiv
 

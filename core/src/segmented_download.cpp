@@ -2,6 +2,7 @@
 
 #include <flowget/connection_budget.h>
 #include <flowget/http_range.h>
+#include <flowget/rate_limiter.h>
 #include <flowget/resume_state.h>
 #include <flowget/retry_policy.h>
 #include <flowget/storage.h>
@@ -82,6 +83,12 @@ struct Transfer {
     // Per-task watchdog: one stalled range must fail and retry even while other ranges stream. A
     // non-positive timeout disables it.
     StallGuard stall;
+    // Non-null only when this download is rate limited; the limiter is shared by every transfer.
+    RateLimiter* limiter = nullptr;
+    // A limiter pause: libcurl keeps the chunk and redelivers it on CURLPAUSE_CONT, so `written`
+    // must not move until that happens (S6c P1).
+    bool paused = false;
+    std::chrono::steady_clock::time_point pause_until;
 };
 
 // Per-task retry state. `done` is the in-memory resume point: it only advances from a finished
@@ -278,7 +285,20 @@ std::size_t on_body(char* buffer, std::size_t size, std::size_t count, void* use
     }
     if (transfer.error_status != 0) {
         // An error body is not the resource: accept and drop it so the status reaches the engine.
+        // It consumes no rate-limiter tokens either (S6c P1).
         return total;
+    }
+
+    // Consume BEFORE writing: libcurl re-delivers the whole chunk after a PAUSE, so a byte written
+    // before returning `paused` would land twice on resume.
+    if (transfer.limiter != nullptr && !transfer.limiter->try_consume(total)) {
+        transfer.paused = true;
+        const auto wait = transfer.limiter->time_until_available();
+        transfer.pause_until =
+            std::chrono::steady_clock::now() +
+            (wait > std::chrono::milliseconds::zero() ? wait : std::chrono::milliseconds{1});
+        transfer.stall.note_paused();
+        return CURL_WRITEFUNC_PAUSE;
     }
 
     const std::int64_t remaining = transfer.segment.length - transfer.written;
@@ -409,6 +429,14 @@ std::unique_ptr<Transfer> start_transfer(CURLM* multi,
     request.url = probe.effective_url.empty() ? options.url : probe.effective_url;
     request.user_agent = options.user_agent;
     request.stall_timeout = options.retry.stall_timeout;
+    // Same limiter rules as the single stream: HTTP/1.1 pin (HTTP/2 pause can buffer 10 MB per
+    // stream) and a receive buffer no larger than the bucket (S6c P1).
+    if (options.rate_limiter && !options.rate_limiter->unlimited()) {
+        request.http11_only = true;
+        request.receive_buffer_size = static_cast<std::size_t>(std::clamp<std::int64_t>(
+            options.rate_limiter->capacity(), 1024, std::int64_t{16} * 1024));
+        transfer->limiter = options.rate_limiter.get();
+    }
     request.range_start = transfer->segment.offset;
     request.range_length = transfer->segment.length;
     if (!configure_easy(
@@ -755,13 +783,32 @@ struct Session {
     // normal budget, even while the other ranges keep streaming.
     void expire_stalled(std::vector<Transfer*>& finished) {
         for (auto& transfer : active) {
-            if (!transfer->added || !transfer->stall.expired()) {
+            if (!transfer->added || transfer->paused || !transfer->stall.expired()) {
                 continue;
             }
             curl_multi_remove_handle(multi, transfer->easy.get());
             transfer->added = false;
             transfer->result = CURLE_OPERATION_TIMEDOUT;
             finished.push_back(transfer.get());
+        }
+    }
+
+    // Resume every transfer whose limiter deadline has passed. Called once per loop turn, before
+    // curl_multi_perform, never from the write callback.
+    void refresh_pauses() {
+        const auto now = std::chrono::steady_clock::now();
+        for (auto& transfer : active) {
+            if (!transfer->paused) {
+                continue;
+            }
+            transfer->stall.note_paused();
+            if (now < transfer->pause_until) {
+                continue;
+            }
+            // Clear the flag BEFORE resuming: curl_easy_pause may invoke the callback
+            // synchronously, and a second PAUSE from it must win (S6c P1).
+            transfer->paused = false;
+            static_cast<void>(curl_easy_pause(transfer->easy.get(), CURLPAUSE_CONT));
         }
     }
 
@@ -849,11 +896,24 @@ struct Session {
         return !any_task_pending(states);
     }
 
+    // The next loop wake-up is the nearest of: the 50 ms cancellation slice while transfers run,
+    // the nearest retry deadline, and the nearest rate-limiter pause.
+    [[nodiscard]] int next_poll_timeout() const {
+        int timeout = running == 0 ? nearest_retry_timeout(states) : 50;
+        const auto now = std::chrono::steady_clock::now();
+        for (const auto& transfer : active) {
+            if (!transfer->paused) {
+                continue;
+            }
+            const auto left =
+                std::chrono::ceil<std::chrono::milliseconds>(transfer->pause_until - now).count();
+            timeout = std::min(timeout, static_cast<int>(std::clamp<std::int64_t>(left, 1, 500)));
+        }
+        return timeout;
+    }
+
     void poll() const {
-        // 50 ms bounds cancellation latency; when only retries are pending, wake at the nearest
-        // retry deadline instead of spinning.
-        const int timeout = running == 0 ? nearest_retry_timeout(states) : 50;
-        static_cast<void>(curl_multi_poll(multi, nullptr, 0, timeout, nullptr));
+        static_cast<void>(curl_multi_poll(multi, nullptr, 0, next_poll_timeout(), nullptr));
     }
 };
 
@@ -879,6 +939,7 @@ LoopExit run_event_loop(Session& session) {
             return LoopExit::done;
         }
 
+        session.refresh_pauses();
         const CURLMcode multi_code = curl_multi_perform(session.multi, &session.running);
         if (multi_code != CURLM_OK) {
             session.multi_error = curl_multi_strerror(multi_code);

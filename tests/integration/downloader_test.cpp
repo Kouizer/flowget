@@ -1,10 +1,13 @@
 #include <flowget/download.h>
 #include <flowget/downloader.h>
 #include <flowget/http_client.h>
+#include <flowget/rate_limiter.h>
+#include <flowget/sha256.h>
 #include <flowget/storage.h>
 
 #include "support/http_test_server.h"
 
+#include <algorithm>
 #include <atomic>
 #include <charconv>
 #include <chrono>
@@ -12,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -666,6 +670,197 @@ TEST(SegmentedDownload, WritesToNonAsciiPath) {
     EXPECT_EQ(summary.bytes_written, static_cast<std::int64_t>(payload.size()));
     ASSERT_TRUE(std::filesystem::exists(file));
     EXPECT_EQ(read_file(options.output_path), payload);
+}
+
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+constexpr bool kSanitizerBuild = true;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+constexpr bool kSanitizerBuild = true;
+#else
+constexpr bool kSanitizerBuild = false;
+#endif
+#else
+constexpr bool kSanitizerBuild = false;
+#endif
+
+std::string sha256_hex(std::string_view bytes) {
+    return flowget::Sha256::hex_digest(bytes.data(), bytes.size());
+}
+
+// S6c P6: the shared limiter caps the whole download, however many connections carry it.
+TEST(SegmentedDownload, EightConnectionsShareOneRateLimit) {
+    constexpr std::int64_t kSize = 8 * kMiB;
+    constexpr std::int64_t kRate = 4 * kMiB;
+    const std::string payload = make_payload(static_cast<std::size_t>(kSize));
+    HttpTestServer server([&payload](const Request&) {
+        Response response;
+        response.status = 200;
+        response.honor_range = true;
+        response.body = payload;
+        return response;
+    });
+
+    HttpClient client;
+    Downloader downloader{client};
+    DownloadOptions options = make_options(server, "rate-8.bin");
+    options.connections = 8;
+    auto limiter = std::make_shared<flowget::RateLimiter>(kRate);
+    options.rate_limiter = limiter;
+
+    const auto started = std::chrono::steady_clock::now();
+    const DownloadSummary summary = downloader.download(options);
+    const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now() - started)
+                                .count();
+
+    ASSERT_TRUE(summary.ok()) << summary.message;
+    ASSERT_FALSE(summary.fallback) << summary.fallback_reason;
+    EXPECT_EQ(summary.connections, 8);
+    const std::string written = read_file(options.output_path);
+    EXPECT_EQ(sha256_hex(written), sha256_hex(payload));
+    const std::int64_t expected_ms =
+        (kSize - limiter->capacity()) * 1000 / static_cast<std::int64_t>(kRate);
+    EXPECT_GE(elapsed_ms, expected_ms * 95 / 100);
+    EXPECT_LE(elapsed_ms, expected_ms * (kSanitizerBuild ? 130 : 110) / 100);
+}
+
+// The limiter is global to the download, so the connection count must not change the total speed:
+// one stream and four segments both have to land inside the same P6 band.
+TEST(SegmentedDownload, OneAndFourConnectionsFinishInSimilarTime) {
+    constexpr std::int64_t kSize = 8 * kMiB;
+    constexpr std::int64_t kRate = 4 * kMiB;
+    const std::string payload = make_payload(static_cast<std::size_t>(kSize));
+    HttpTestServer server([&payload](const Request&) {
+        Response response;
+        response.status = 200;
+        response.honor_range = true;
+        response.body = payload;
+        return response;
+    });
+
+    HttpClient client;
+    Downloader downloader{client};
+    auto limiter = std::make_shared<flowget::RateLimiter>(kRate);
+    const auto run = [&](int connections, const std::string& name) {
+        DownloadOptions options = make_options(server, name);
+        options.connections = connections;
+        options.rate_limiter = limiter;
+        const auto started = std::chrono::steady_clock::now();
+        const DownloadSummary summary = downloader.download(options);
+        const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::steady_clock::now() - started)
+                                    .count();
+        EXPECT_TRUE(summary.ok()) << summary.message;
+        EXPECT_EQ(read_file(options.output_path), payload);
+        return elapsed_ms;
+    };
+
+    const std::int64_t one = run(1, "rate-1.bin");
+    const std::int64_t four = run(4, "rate-4.bin");
+    const std::int64_t expected_ms =
+        (kSize - limiter->capacity()) * 1000 / static_cast<std::int64_t>(kRate);
+    const std::int64_t upper_ms = expected_ms * (kSanitizerBuild ? 130 : 110) / 100;
+    EXPECT_GE(one, expected_ms * 95 / 100);
+    EXPECT_LE(one, upper_ms);
+    EXPECT_GE(four, expected_ms * 95 / 100);
+    EXPECT_LE(four, upper_ms);
+    EXPECT_LE(std::max(one, four) * 100, std::min(one, four) * 130);
+}
+
+// A paused transfer must notice Ctrl+C just like a streaming one (S6c P5).
+TEST(SegmentedDownload, CancelsDuringASegmentPauseWithinTwoSeconds) {
+    const std::string payload = make_payload(kPayloadSize);
+    HttpTestServer server([&payload](const Request&) {
+        Response response;
+        response.status = 200;
+        response.honor_range = true;
+        response.body = payload;
+        return response;
+    });
+
+    HttpClient client;
+    Downloader downloader{client};
+    DownloadOptions options = make_options(server, "rate-cancel.bin");
+    options.connections = 8;
+    options.rate_limiter = std::make_shared<flowget::RateLimiter>(32 * 1024);
+
+    std::atomic<bool> cancel{false};
+    const auto started = std::chrono::steady_clock::now();
+    const DownloadSummary summary = downloader.download(
+        options,
+        [&cancel](const DownloadProgress& progress) {
+            if (progress.bytes_written > 16 * 1024) {
+                cancel.store(true);
+            }
+        },
+        &cancel);
+    const auto elapsed = std::chrono::steady_clock::now() - started;
+
+    EXPECT_EQ(summary.http.error, HttpError::aborted);
+    EXPECT_LT(elapsed, std::chrono::seconds{2});
+}
+
+// A 429 retry wait must not buy a token refill: the transfer resumes at the same rate, so the total
+// time is (size - capacity) / rate plus roughly the Retry-After delay, never less.
+TEST(SegmentedDownload, RetryAfter429StillRespectsTheRate) {
+    constexpr std::int64_t kSize = 8 * kMiB;
+    constexpr std::int64_t kRate = 4 * kMiB;
+    const std::string payload = make_payload(static_cast<std::size_t>(kSize));
+    std::atomic<int> failed{0};
+    HttpTestServer server([&payload, &failed](const Request& request) {
+        const std::optional<ByteRange> range = requested_range(request);
+        if (!range.has_value()) {
+            Response response;
+            response.status = 200;
+            response.body = payload;
+            return response;
+        }
+        if (is_probe_request(request)) {
+            Response response;
+            response.status = 206;
+            response.headers["Content-Range"] = "bytes 0-0/" + std::to_string(payload.size());
+            response.body = payload.substr(0, 1);
+            return response;
+        }
+        if (failed.fetch_add(1) == 0) {
+            Response response;
+            response.status = 429;
+            response.headers["Retry-After"] = "1";
+            response.body = "retry me";
+            return response;
+        }
+        Response response;
+        response.status = 200;
+        response.honor_range = true;
+        response.body = payload;
+        return response;
+    });
+
+    HttpClient client;
+    Downloader downloader{client};
+    DownloadOptions options = make_options(server, "rate-429.bin");
+    options.connections = 4;
+    auto limiter = std::make_shared<flowget::RateLimiter>(kRate);
+    options.rate_limiter = limiter;
+
+    const auto started = std::chrono::steady_clock::now();
+    const DownloadSummary summary = downloader.download(options);
+    const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now() - started)
+                                .count();
+
+    ASSERT_TRUE(summary.ok()) << summary.message;
+    EXPECT_FALSE(summary.fallback) << summary.fallback_reason;
+    EXPECT_EQ(read_file(options.output_path), payload);
+    // HEAD + ranged probe + four ranges + the retried range.
+    EXPECT_GE(server.request_count(), 2U + 4U + 1U);
+    const std::int64_t expected_ms =
+        (kSize - limiter->capacity()) * 1000 / static_cast<std::int64_t>(kRate);
+    // The other segments keep downloading during the 1 s Retry-After wait, so the total is bounded
+    // below by the rate alone; if the wait serialised, it may add up to the delay.
+    EXPECT_GE(elapsed_ms, expected_ms * 95 / 100);
+    EXPECT_LE(elapsed_ms, expected_ms + 1600);
 }
 
 } // namespace
