@@ -20,6 +20,7 @@ add_library(
     src/resume_sidecar.cpp
     src/retry_policy.cpp
     src/retry_wait.cpp
+    src/rate_limiter.cpp
     src/file_replace.cpp
     src/storage.cpp)
 

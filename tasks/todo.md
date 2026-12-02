@@ -115,7 +115,9 @@ Görev tanımı ve onaylı P1–P6: [S6-plan.md](S6-plan.md) §8, §9.5, §11, �
 
 - [x] **Adım 0** — S6b2 perf iddiası "belirsiz" olarak düzeltildi (todo/measurements/archive), P1–P6
       plana işlendi, taban ikili `build/perf/base/flowget-cli.exe` (`HASH.txt` = `300264d`).
-- [ ] Adım 1 — `RateLimiter` token bucket + birim/TSan testleri
+- [x] **Adım 1** — `RateLimiter` token bucket (mutex'li, enjekte saat, 1 TiB/s clamp) + 11 birim testi
+      (`tests/unit/rate_limiter_test.cpp`), TSan testi dahil. Windows `flowget_unit_tests` 152/152;
+      linux-x64/asan/tsan 3/3 PASSED; clang-tidy **4 = baseline**.
 - [ ] Adım 2 — `StallGuard` + LOW_SPEED kaldırma
 - [ ] Adım 3 — `BodySink` → `SinkOutcome` (davranış değişmeden)
 - [ ] Adım 4 — tek akışta duraklatma + limiter
