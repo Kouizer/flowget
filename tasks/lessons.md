@@ -102,3 +102,14 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
 - **2026-11-30 — Test sunucusunun `honor_range`'i hata gövdesini dilimliyordu:** Dilimlemeyi yalnız
   gerçek kaynak gövdesi dönen başarılı yanıtta aç; 4xx/5xx gövdesi `Range` ile eşleştirilmez.
   Kontrol: 403-after-progress testi hata gövdesini dilimsiz alır ve 3 isteği doğrular.
+- **2026-12-01 — Tek akışta `restart_fresh` retry bütçesini tüketmiyordu:** Bütçesiz özel yeniden
+  başlatma yolu bırakma; her yeniden deneme ortak `RetryPolicy` tavanlarından birini tüketmeli veya
+  açıkça tek atışlık olmalı. Kontrol: `ServerAlwaysContradictsTheSidecarTerminates` sonlu sürede biter.
+- **2026-12-01 — Varsayılan argümandaki lambda clang-tidy mutasyon analizini bozuyor:** Saat/RNG gibi
+  üretim bağımlılıklarını adlandırılmış `static` fonksiyonla ver; varsayılan argümanda lambda yok.
+  Kontrol: `check_linux.ps1` clang-tidy adımı baseline'ı aşmaz.
+- **2026-12-02 — Fırtına tavanı ve ilerleme duvarı yalnız deneme sonunu görüyordu:** Tavan "ardışık
+  ilerlemesiz retry" olmalı ve akan baytlar hem motor duvarını hem görev duvarını tazelemeli; yazma
+  callback'ine iş ekleme. Kontrol: `LongFlakyDownloadDoesNotHitTheStormCap`,
+  `NoProgressStormStillHitsTheCap`, `ActiveProgressKeepsTheStormBudgetAlive`,
+  `WallDoesNotFireWhileOtherSegmentsStream`.

@@ -573,3 +573,62 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: Karışık status senaryolarında dilimlemeyi yalnız gerçek gövdeye veren
   dalda aç; hata yanıtının kısa gövdesi `Range` ile eşleştirilmez. `403AfterProgress...` testi
   artık 3 isteği ve son isteğin `Range` başlığını doğrular.
+
+### 2026-12-01 — Tek akışta `restart_fresh` retry bütçesini tüketmiyordu
+- Belirti: `RetrySingleStream.ServerAlwaysContradictsTheSidecarTerminates` senaryosunda sunucu her
+  ranged isteğe yanlış aralıklı 206, her düz isteğe 128 KiB'de kopan 200 dönüyordu. İndirme
+  sonlanmıyor, her turda 128 KiB daha yazıp yeni bir checkpoint yayınlıyor ve bir sonraki resume
+  aynı çelişkiyle yeniden başlıyordu.
+- Kök neden: `single_stream_download.cpp` içindeki `restart_fresh` yolu (sidecar ile 206 aralığı
+  çeliştiğinde dosyayı baştan açan eski davranış) `RetryPolicy` bütçesini hiç tüketmiyordu. Her
+  çelişki "bedava" bir yeniden başlatma üretiyor, ilerleme de checkpoint'i tazelediği için hiçbir
+  tavan devreye girmiyordu. Yani bütçe yalnız taşıma hatalarını sayıyor, checkpoint çelişkisini
+  saymıyordu.
+- Düzeltme: Yeniden başlatma **tek atışlık** yapıldı: ilk çelişkide bir kez `restart_fresh`
+  uygulanır, aynı indirme içinde ikinci çelişki normal retry/terminal yoluna girer. Böylece
+  sunucunun sürekli çelişmesi sonlu sürede hata verir.
+- Tekrarını önleyen kontrol: `RetrySingleStream.ServerAlwaysContradictsTheSidecarTerminates`
+  indirmenin 20 s içinde bittiğini, istek sayısının 2–7 aralığında kaldığını ve `ok()==false`
+  olduğunu doğrular. Kural: bütçesiz "özel" yeniden başlatma yolu bırakma; her yeniden deneme
+  ortak `RetryPolicy` tavanlarından birini tüketmeli veya açıkça tek atışlık olmalı.
+
+### 2026-12-01 — `ConnectionBudget` varsayılan argümanındaki lambda clang-tidy analizini bozdu
+- Belirti: Linux clang-tidy kapısı `run_segmented` içinde 11 adet sahte `misc-const-correctness`
+  bulgusu üretti; bulguların tamamı "can be declared const" diyordu ve kod değişmeden sayı
+  oynuyordu.
+- Kök neden: `ConnectionBudget` kurucusunun `clock` parametresinin **varsayılan argümanı** bir
+  lambda'ydı. Varsayılan argüman her çağıranın gövdesine materialize edildiği için clang-tidy'nin
+  mutasyon analizi `run_segmented` gövdesinde çöküyor ve tüm yerel değişkenleri yanlışlıkla
+  "const yapılabilir" olarak işaretliyordu. Sorun kodun const'lığı değil, analiz aracının gördüğü
+  sentetik closure'dı.
+- Düzeltme: Varsayılan argüman `&ConnectionBudget::now` adlı `static` fonksiyona çevrildi; davranış
+  aynı, closure yok, analiz temiz. `scripts/clang_tidy_baseline.txt` bu düzeltmeyle 5'ten 4'e
+  indirildi (ratchet).
+- Tekrarını önleyen kontrol: Varsayılan argümanda lambda kullanma; saat/RNG gibi üretim
+  bağımlılıklarını adlandırılmış `static` fonksiyonla ver. Kontrol: `scripts/check_linux.ps1`
+  clang-tidy adımı baseline'ı aşmamalı; `misc-const-correctness` sayısı kod değişmeden artmamalı.
+
+### 2026-12-02 — Fırtına tavanı ve ilerleme duvarı deneme sonuna bağlıydı
+- Belirti: `LongFlakyDownloadDoesNotHitTheStormCap` mevcut kodda "the retry storm cap was reached"
+  ile düştü; `ActiveProgressKeepsTheStormBudgetAlive` aynı mesajla düştü;
+  `WallDoesNotFireWhileOtherSegmentsStream` ise 503 terminaliyle düştü. Uzun ama sağlıklı bir
+  indirme, kopma sayısı `max(16, 4 × görev)`i aşınca ölüyordu; diğer segmentler akarken bir
+  segmentin 503'ü duvarı tetikliyordu.
+- Kök neden: İki ayrı sayaç da yalnız **deneme sonunda** güncelleniyordu. (1)
+  `EngineState.retries_started` indirme ömrü boyunca toplam retry'ı sayıyor, ilerleme onu
+  sıfırlamıyordu. (2) `engine.last_global_progress` ve görev başına `RetryPolicy::last_progress_`
+  yalnız `judge_transfer()` içinde, yani deneme bittiğinde ilerliyordu; hâlâ akan baytlar
+  görünmüyordu. Bu yüzden "hiçbir görev ilerlemedi" duvarı, aslında ilerleyen bir indirmeyi
+  kesiyordu.
+- Düzeltme: (1) `retries_started` artık **ardışık ilerlemesiz retry** sayısı; indirme genelinde
+  `>= progress_reset_bytes` büyüme olunca sıfırlanıyor. (2) `Session::note_progress()` döngü
+  seviyesinde `current_progress()`i izliyor; eşik aşılınca motor duvarını ve fırtına bütçesini
+  sıfırlıyor, ayrıca bekleyen/aktif görevlerin **duvar zaman damgasını** tazeliyor. Görevin
+  deneme/bekleme bütçeleri hâlâ kendi hatalarını sayıyor; yalnız duvar indirme geneline bağlandı.
+  Yazma callback'ine iş eklenmedi (S6 plan §2-A).
+- Tekrarını önleyen kontrol: `LongFlakyDownloadDoesNotHitTheStormCap` (40+ kopma, 8 MiB, SHA-256
+  doğru), `NoProgressStormStillHitsTheCap` (ilerlemesiz fırtına hâlâ tavanı vurur),
+  `ActiveProgressKeepsTheStormBudgetAlive` (503 zinciri sürerken diğer üç segment akar) ve
+  `WallDoesNotFireWhileOtherSegmentsStream` (duvar süresinden uzun 503 gövdesi; diğer segment
+  akarken indirme tamamlanır). Kural: ilerleme tavanı/duvarı **akan** baytları görmeli; tavan ve
+  duvar testleri progress-aware olmalı.
