@@ -125,7 +125,7 @@ kararları aynen devralır; aşağıdaki beş nokta uygulamanın sözleşmesidir
   düşmez, gerçek `Content-Range` uyuşmazlığı hâlâ fallback, ETag → `resume_invalidated`, `io` retry
   edilmez) yeşil; SHA-256 doğru; Ctrl+C backoff sırasında ≤ 2 s; `ctest` ve üç preset yeşil.
 
-### S6c — `RateLimiter` (mutex'li global token bucket) + motor entegrasyonu
+### S6c — `RateLimiter` (mutex'li global token bucket) + motor entegrasyonu (TAMAMLANDI, 2026-12-02)
 
 - `core/include/flowget/rate_limiter.h`, `core/src/rate_limiter.cpp`,
   `tests/unit/rate_limiter_test.cpp`; `BodySink` sonucu `accepted/abort/pause` + `pause_for` olur.
@@ -139,6 +139,15 @@ kararları aynen devralır; aşağıdaki beş nokta uygulamanın sözleşmesidir
   iptal testleri; **pause/resume'lu indirmede yazılan toplam bayt = dosya boyutu, SHA-256 doğru**
   (çift sayım yok); 8 bağlantıda toplam hız hedefin ±%10'u içinde; limiter TSan birim testi yeşil;
   `ctest` ve üç preset yeşil.
+
+**Gerçekleşme notu:** P1–P6 aynen uygulandı. `RateLimiter` tek yaprak mutex, `double` bakiye,
+1 TiB/s tavan, `capacity = clamp(rate/10, 1 KiB, 1 MiB)`. Limiter açıkken
+`receive_buffer_size = clamp(capacity, 1 KiB, 16 KiB)` (256 KiB varsayılanı tek callback'te
+saniyelerce borç üretiyordu). `StallGuard` 90 s varsayılan, transfer başına; `CURLOPT_LOW_SPEED_*`
+kaldırıldı. Windows `ctest` 3/3, üç Linux preset 3/3, clang-tidy **4 = baseline**; birim 50×,
+zamanlı entegrasyon 20× flake 0. Sıcak yol A/B (limiter kapalı) GA'yı [0,95; 1,05] içine
+daraltamadı → **belirsiz**; limiter yükü 4 GiB/s'de oran 1,2176 (ön kanıt). Ayrıntı:
+[S6c arşivi](archive/S6c.md), `measurements.md`.
 
 ### S6d — CLI `--rate-limit` + süreç testleri
 

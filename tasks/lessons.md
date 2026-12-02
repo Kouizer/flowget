@@ -113,3 +113,6 @@ kontrol** tutulur; baÅŸlÄ±k arÅŸivdekiyle birebir aynÄ±dÄ±r. Kural: kÃ¶k neden y
   callback'ine iÅŸ ekleme. Kontrol: `LongFlakyDownloadDoesNotHitTheStormCap`,
   `NoProgressStormStillHitsTheCap`, `ActiveProgressKeepsTheStormBudgetAlive`,
   `WallDoesNotFireWhileOtherSegmentsStream`.
+- **2026-12-02 — Silinen geçici test eski ikilide kaldı:** Geçici ölçüm testini silince aynı adımda
+  yeniden derle; kapanışta --gtest_list_tests ile geçici test adının yokluğunu doğrula.
+  Kontrol: build + liste + ctest yeşil.

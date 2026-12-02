@@ -632,3 +632,14 @@ AynÄ± hata ikinci kez olursa ilgili test/CI kontrolÃ¼ eklenir.
   `WallDoesNotFireWhileOtherSegmentsStream` (duvar sÃ¼resinden uzun 503 gÃ¶vdesi; diÄŸer segment
   akarken indirme tamamlanÄ±r). Kural: ilerleme tavanÄ±/duvarÄ± **akan** baytlarÄ± gÃ¶rmeli; tavan ve
   duvar testleri progress-aware olmalÄ±.
+
+### 2026-12-02 — Silinen geçici ölçüm testi eski ikilide kalıp ctest'i zaman aşımına düşürdü
+- Belirti: kapanış ctest koşusunda lowget_integration_tests 300 s zaman aşımına düştü; logda
+  yalnız kapanışta var olmaması gereken SegmentedDownload.TempLimiterOverheadAB çalışıyordu.
+- Kök neden: limiter yükü ölçümü için eklenen geçici test kaynaktan silinmişti ama test ikilisi
+  yeniden derlenmemişti. ctest kaynağı değil eski .exe'yi çalıştırdı; test 318 s sürünce
+  zaman aşımı geldi. Adım 6 yalnız doküman değiştirdiği için derleme atlanmıştı.
+- Düzeltme: cmake --build --preset windows-x64 ile ikiliyi yeniden derle, ctest 3/3 geçti.
+- Tekrarını önleyen kontrol: geçici test/ölçüm kodunu silince **aynı adımda** yeniden derle ve
+  --gtest_list_tests çıktısında geçici adın olmadığını doğrula; kapanış kapısından önce build'in
+  güncel olduğundan emin ol. Kural: "kaynak temiz" tek başına yeterli değil, ikili de güncel olmalı.

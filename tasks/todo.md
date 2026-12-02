@@ -1,7 +1,7 @@
 # FlowGet — Yol Haritası (todo)
 
 > Onay durumu: **ONAYLANDI** — M0 ve M1'in S5b'ye kadarki dilimleri tamamlandı; **S6 planı koşullu
-> onaylandı (2026-11-28), S6a, S6b1 ve S6b2 tamamlandı (2026-12-02); sıradaki dilim S6c** (ayrıntı:
+> onaylandı (2026-11-28), S6a, S6b1, S6b2 ve S6c tamamlandı (2026-12-02); sıradaki dilim S6d** (ayrıntı:
 > [S6-plan.md](S6-plan.md)).
 > Kural: Bir madde ancak **kanıtıyla** (test çıktısı, ölçüm, CI linki) kapatılır.
 > **Arşiv:** biten dilimlerin tam planı ve kanıtı [`tasks/archive/`](archive/) altında; ölçüm tabloları
@@ -36,7 +36,8 @@
 | S6a | `RetryPolicy` saf mantık + birim testleri | **TAMAMLANDI** | [S6a.md](archive/S6a.md) |
 | S6b1 | Sınıflandırma + `retry_after` + probe/tek akış retry | **TAMAMLANDI** | [S6b1.md](archive/S6b1.md) |
 | S6b2 | Segmentli retry + `ConnectionBudget` + ilerleme duvarı | **TAMAMLANDI** | [S6b2.md](archive/S6b2.md) |
-| S6c–S6e | `RateLimiter`, CLI, ölçüm | PLAN | [S6-plan.md](S6-plan.md) |
+| S6c | `RateLimiter` + BodySink duraklatma + stall bekçisi | **TAMAMLANDI** | [S6c.md](archive/S6c.md) |
+| S6d–S6e | CLI `--rate-limit`, ölçüm, TSan kapanışı | PLAN | [S6-plan.md](S6-plan.md) |
 | S7 | `DynamicSplitter` + benchmark tablosu | | bu dosya |
 | S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS | | bu dosya |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
@@ -86,7 +87,7 @@ kesintiden sonra devam ettirilebilir indirmek; UI yok.
 `done` → `Range: bytes=N-` + `If-Range`, 200 → sıfırdan; validatorsüz/boyutsuz yanıtta sidecar yok.
 Tam plan, riskler, DoD ve kanıt: [S5b.md](archive/S5b.md); ölçümler: [measurements.md](measurements.md).
 
-## S6 — `RetryPolicy` + `RateLimiter` (S6a–S6b2 tamamlandı, sıradaki S6c)
+## S6 — `RetryPolicy` + `RateLimiter` (S6a–S6c tamamlandı, sıradaki S6d)
 
 - Kapsam: `RetryPolicy` (ilerleme tabanlı deneme bütçesi, `Retry-After`, 403/429/503), `RateLimiter`
   (mutex'li global token bucket + `CURL_WRITEFUNC_PAUSE`), CLI `--rate-limit`; dilimler S6a, S6b1,
@@ -103,53 +104,25 @@ sınıflandırması, durable checkpoint'ten retry, iptal ve ilerlemeye bağlı f
 Windows `ctest` 3/3 (86,29 s), üç Linux preset PASSED, clang-tidy **4 = baseline**, yeni testler
 Windows/ASan 50× ve TSan 20× **0 flake**; perf A/B **belirsiz**: eşleşmiş oran 0,982, %95 GA
 [0,7319; 1,6945]; makine gürültülü, ham süreler iki kümeye ayrıldı. Yazma callback'ine yalnız bir
-`error_status != 0` dalı eklendi, risk düşük ama **KANITLANMADI** — S6c Adım 6'da sessiz makinede
-tekrar ölçülecek. Bilinen
+`error_status != 0` dalı eklendi, risk düşük ama **KANITLANMADI** — S6c Adım 6'da 256 MiB'de
+yeniden ölçüldü, yine **belirsiz** kaldı; S6e/S7'de sessiz makinede tekrar denenecek. Bilinen
 sapma: görev duvarı indirme geneli ilerlemeyle tazeleniyor (yalnız zaman damgası; deneme/bekleme
 bütçeleri görev başına kalıyor).
 Plan + kanıt + commit listesi: [S6b2.md](archive/S6b2.md).
 
-## S6c — `RateLimiter` + BodySink duraklatma + stall bekçisi (DEVAM EDİYOR)
+## S6c — `RateLimiter` + BodySink duraklatma + stall bekçisi (TAMAMLANDI 2026-12-02)
 
-Görev tanımı ve onaylı P1–P6: [S6-plan.md](S6-plan.md) §8, §9.5, §11, §12.
-
-- [x] **Adım 0** — S6b2 perf iddiası "belirsiz" olarak düzeltildi (todo/measurements/archive), P1–P6
-      plana işlendi, taban ikili `build/perf/base/flowget-cli.exe` (`HASH.txt` = `300264d`).
-- [x] **Adım 1** — `RateLimiter` token bucket (mutex'li, enjekte saat, 1 TiB/s clamp) + 11 birim testi
-      (`tests/unit/rate_limiter_test.cpp`), TSan testi dahil. Windows `flowget_unit_tests` 152/152;
-      linux-x64/asan/tsan 3/3 PASSED; clang-tidy **4 = baseline**.
-- [x] **Adım 2** — `StallGuard` (başlık-yalnız) + `CURLOPT_LOW_SPEED_*` kaldırıldı; tek akış transportu
-      ve segmentli motorda transfer başına bekçi; `HttpRequest::stall_timeout` +
-      `RetrySettings::stall_timeout` (90 s); transport döngüsü iptali kendi kontrol ediyor
-      (`CURLE_ABORTED_BY_CALLBACK`). 6 birim + 2 entegrasyon testi; **önce-düşen kanıt**:
-      bekçi kapalı + LOW_SPEED geri → `StalledAfterHeadersTimesOut` 5,02 s'de düştü, düzeltmeyle
-      1,06 s'de geçti. Windows `ctest` 3/3 (90,65 s), linux-x64 3/3, clang-tidy 4 = baseline.
-- [x] **Adım 3** — `BodySink` artık `SinkOutcome` (`SinkStatus::accepted/abort/pause`) döndürüyor;
-      transport, probe ve tek akış mekanik güncellendi, `pause` hiçbir yerde üretilmiyor. Windows
-      `ctest` 3/3 (91,92 s), clang-tidy **4 = baseline** (libcurl `char*` callback imzası için
-      gerekçeli NOLINT).
-- [x] **Adım 4** — `DownloadOptions::rate_limiter`; tek akış `write_body` jetonu **yazmadan önce**
-      harcıyor (PAUSE sonrası libcurl aynı yığını yeniden teslim eder). Transport PAUSE/`CURLPAUSE_CONT`
-      döngüsü, duraklamada `StallGuard::note_paused`, poll = min(50 ms, kalan süre). Limiter aktifken
-      HTTP/1.1 + `clamp(capacity, 1 KiB, 16 KiB)` tampon. 6 yeni entegrasyon testi. **Mutasyon kanıtı**:
-      "önce yaz, sonra PAUSE" → `PauseDoesNotDoubleCountBytes` 131072 yerine 235930 bayt yazıp düştü;
-      geri alınınca geçti. Windows `ctest` 3/3, clang-tidy 4 = baseline.
-- [x] **Adım 5** — segmentli motorda transfer başına PAUSE/`CURLPAUSE_CONT`; `Transfer::limiter`,
-      `paused`, `pause_until`; duraklamada `note_paused` ve `expire_stalled` atlıyor; poll zaman
-      aşımı `nearest_retry_timeout` + en yakın `pause_until` birleşimi. `Downloader` fallback'i
-      seçeneği aynen taşıyor. 4 yeni entegrasyon testi (8 bağlantı P6, 1 vs 4 benzer süre, duraklamada
-      iptal, 429 + limiter). Windows `ctest` 3/3, clang-tidy 4 = baseline.
-- [x] **Adım 6** — sıcak yol A/B (limiter kapalı) `build/perf/ab.ps1`: 256 MiB, loopback, 8 bağlantı,
-      3 tur × 30 eşleşmiş çift; eşleşmiş oran medyanı 1,0264 / 0,8217 / 0,9944, GA'lar
-      [0,8854; 1,2360], [0,6452; 0,9598], [0,9419; 1,1573] → **belirsiz**, "regresyon yok" denmedi.
-      Limiter yükü (4 GiB/s, 10 çift, geçici koşu): oran 1,2176 (ön kanıt; tampon küçültmesi olası
-      neden). `tasks/measurements.md`'ye işlendi.
-- [ ] Adım 7 — kapanış kapıları + arşiv
+Global token bucket (`RateLimiter`), tek akışta ve segmentli motorda `CURL_WRITEFUNC_PAUSE` /
+`CURLPAUSE_CONT` (jeton yazmadan önce), transfer başına 90 s `StallGuard`, HTTP/1.1 + 16 KiB
+tampon. Windows `ctest` 3/3, üç Linux preset 3/3, tidy 4 = baseline; birim 50×, zamanlı
+entegrasyon 20× (Windows + ASan), TSan'da birim 20× flake 0. Sıcak yol A/B **belirsiz** (GA
+[0,95; 1,05]'e daralmadı); limiter yükü 4 GiB/s'de 1,2176 (ön kanıt). Tam plan, kanıt ve sapmalar:
+[S6c.md](archive/S6c.md).
 
 ## Sıradaki adımlar
 
-1. **S6c** — `RateLimiter` (mutex'li global token bucket) + motor entegrasyonu
-   ([S6-plan.md](S6-plan.md) S6c bölümü). Sonra S6d → S6e; her dilim kendi kanıtıyla kapanır.
+1. **S6d** — CLI `--rate-limit` (`K/M/G`, `0` = sınırsız) + süreç testleri
+   ([S6-plan.md](S6-plan.md) S6d bölümü). Sonra S6e; her dilim kendi kanıtıyla kapanır.
 2. **S7** — `DynamicSplitter` (EWMA) + benchmark tablosu; aşağıdaki tabanla yeniden ölçüm.
 
 ## S6b1 — sınıflandırma + `retry_after` + probe/tek akış retry (TAMAMLANDI 2026-11-30)
@@ -189,9 +162,13 @@ sıra ısınma/önbellek etkisini ayırmaz). Ayrıntı ve metrik tablosu:
 
 ## S7 — ertelenenler
 
-- [ ] S6b2 perf A/B'si **belirsizdi** (eşleşmiş oran 0,982; GA [0,7319; 1,6945]; gürültülü makine).
-      S6c Adım 6'da sessiz makinede (≥256 MiB, ≥30 çift) yeniden ölçülecek; sonuç "belirsiz" kalırsa
-      "regresyon yok" denmez.
+- [ ] S6c sıcak yol A/B'si **belirsiz** (3 tur × 30 çift; oran 1,0264 / 0,8217 / 0,9944; GA'lar
+      [0,95; 1,05] dışında; gürültülü makine). S6e/S7'de sessiz makinede `build/perf/ab.ps1` ile
+      yeniden ölç; daralmazsa "belirsiz" kalır, "regresyon yok" denmez.
+- [ ] S6c limiter yükü (4 GiB/s) ön kanıtı: oran 1,2176, GA yok. 16 KiB tampon küçültmesinin payını
+      sessiz makinede ayır; yüksek hızda tampon ölçekleme gerekip gerekmediğine karar ver.
+- [ ] S6c HTTP/1.1 pininin protokol düzeyinde testi yok (libcurl ayarı); mümkünse test sunucusunda
+      sürüm doğrulaması ekle.
 - [ ] S5a-2a checkpoint maliyetini **sessiz makinede** yeniden ölç (loopback GA üst ucu +%6,6; tek
       batch'e bakma, eşleşmiş oran + bootstrap GA kullan).
 - [ ] S5b `--connections 1` A/B'sini sessiz makinede, WAN ve gerçek disk üzerinde yeniden ölç;
