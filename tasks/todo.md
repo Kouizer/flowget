@@ -124,7 +124,10 @@ Görev tanımı ve onaylı P1–P6: [S6-plan.md](S6-plan.md) §8, §9.5, §11, �
       (`CURLE_ABORTED_BY_CALLBACK`). 6 birim + 2 entegrasyon testi; **önce-düşen kanıt**:
       bekçi kapalı + LOW_SPEED geri → `StalledAfterHeadersTimesOut` 5,02 s'de düştü, düzeltmeyle
       1,06 s'de geçti. Windows `ctest` 3/3 (90,65 s), linux-x64 3/3, clang-tidy 4 = baseline.
-- [ ] Adım 3 — `BodySink` → `SinkOutcome` (davranış değişmeden)
+- [x] **Adım 3** — `BodySink` artık `SinkOutcome` (`SinkStatus::accepted/abort/pause`) döndürüyor;
+      transport, probe ve tek akış mekanik güncellendi, `pause` hiçbir yerde üretilmiyor. Windows
+      `ctest` 3/3 (91,92 s), clang-tidy **4 = baseline** (libcurl `char*` callback imzası için
+      gerekçeli NOLINT).
 - [ ] Adım 4 — tek akışta duraklatma + limiter
 - [ ] Adım 5 — segmentli motorda duraklatma
 - [ ] Adım 6 — sıcak yol ölçümü (limiter kapalı) + limiter yükü

@@ -458,7 +458,7 @@ AttemptResult run_attempt(HttpClient& client,
     // sink can learn the file size (preallocation) and the validator (checkpoint decision).
     request.on_response = [&ctx](const HttpResponse& response) { handle_response(ctx, response); };
     const BodySink sink = [&ctx](const std::byte* data, std::size_t size) {
-        return write_body(ctx, data, size);
+        return write_body(ctx, data, size) ? SinkOutcome::accept() : SinkOutcome::aborted();
     };
 
     ctx.attempt.summary.http = client.get(request, sink, cancel);

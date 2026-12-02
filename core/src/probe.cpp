@@ -84,7 +84,7 @@ RangedAttempt fetch_ranged(HttpClient& client,
         std::int64_t accepted = 0;
         const BodySink sink = [&accepted, limit](const std::byte* /*data*/, std::size_t size) {
             accepted += static_cast<std::int64_t>(size);
-            return accepted <= limit;
+            return accepted <= limit ? SinkOutcome::accept() : SinkOutcome::aborted();
         };
         attempt.result = client.get(request, sink, cancel);
         const bool cancelled = cancel != nullptr && cancel->load(std::memory_order_relaxed);

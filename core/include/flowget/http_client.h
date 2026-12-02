@@ -85,9 +85,33 @@ struct HttpRequest {
     std::function<void(const HttpResponse&)> on_response;
 };
 
-// Body callback: returns false to abort the transfer. Bytes are delivered in arrival order and are
-// only valid for the duration of the call.
-using BodySink = std::function<bool(const std::byte* data, std::size_t size)>;
+// Result of one body callback (S6 plan §9.4). `pause` means "not a single byte was taken" and is
+// mapped onto CURL_WRITEFUNC_PAUSE by the transport; it must never be returned after writing part
+// of the buffer, because libcurl re-delivers the whole chunk on resume.
+enum class SinkStatus { accepted, abort, pause };
+
+struct SinkOutcome {
+    SinkStatus status = SinkStatus::accepted;
+    // Only meaningful for `pause`: how long the engine should wait before continuing. Zero lets
+    // the engine pick its own minimum slice.
+    std::chrono::milliseconds pause_for{0};
+
+    static SinkOutcome accept() {
+        return SinkOutcome{};
+    }
+
+    static SinkOutcome aborted() {
+        return SinkOutcome{SinkStatus::abort, std::chrono::milliseconds{0}};
+    }
+
+    static SinkOutcome paused(std::chrono::milliseconds duration) {
+        return SinkOutcome{SinkStatus::pause, duration};
+    }
+};
+
+// Body callback. Bytes are delivered in arrival order and are only valid for the duration of the
+// call. There is deliberately no conversion from bool: every caller states accepted/abort/pause.
+using BodySink = std::function<SinkOutcome(const std::byte* data, std::size_t size)>;
 
 struct HttpResult {
     HttpError error = HttpError::none;

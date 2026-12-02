@@ -126,6 +126,8 @@ std::size_t on_header(char* buffer, std::size_t size, std::size_t count, void* u
     return total;
 }
 
+// libcurl's curl_write_callback fixes the first parameter as `char*`; the body is only read here.
+// NOLINTNEXTLINE(readability-non-const-parameter): required by the libcurl callback signature
 std::size_t on_body(char* buffer, std::size_t size, std::size_t count, void* userdata) {
     auto* context = static_cast<RequestContext*>(userdata);
     const std::size_t total = size * count;
@@ -137,8 +139,12 @@ std::size_t on_body(char* buffer, std::size_t size, std::size_t count, void* use
     }
     // libcurl hands the body over as char*; BodySink takes std::byte* because the bytes are opaque.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): C callback boundary
-    if (!(*context->sink)(reinterpret_cast<const std::byte*>(buffer), total)) {
-        return 0; // Returning a short count aborts the transfer (CURLE_WRITE_ERROR).
+    const auto* bytes = reinterpret_cast<const std::byte*>(buffer);
+    const SinkOutcome outcome = (*context->sink)(bytes, total);
+    if (outcome.status != SinkStatus::accepted) {
+        // No sink produces `pause` yet; honouring the pause comes with the rate-limiter commit.
+        // Returning a short count aborts the transfer (CURLE_WRITE_ERROR).
+        return 0;
     }
     context->bytes_received += static_cast<std::int64_t>(total);
     return total;
