@@ -10,6 +10,7 @@
 #include "retry_input.h"
 #include "retry_wait.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -219,20 +220,26 @@ bool write_chunk(AttemptContext& ctx, const std::byte* data, std::size_t size) {
     return true;
 }
 
-bool write_body(AttemptContext& ctx, const std::byte* data, std::size_t size) {
+SinkOutcome write_body(AttemptContext& ctx, const std::byte* data, std::size_t size) {
     if (ctx.write_failed || ctx.checkpoint_fatal) {
-        return false;
+        return SinkOutcome::aborted();
     }
     if (!ctx.write_allowed) {
         // An error body, or a response that must not be written: drain it and let the transport
-        // report the status.
-        return true;
+        // report the status. It consumes no rate-limiter tokens either.
+        return SinkOutcome::accept();
+    }
+    // Consume BEFORE writing: libcurl re-delivers the whole chunk after a PAUSE, so a byte that
+    // reached the file before returning `paused` would be written twice on resume.
+    const auto& limiter = ctx.options->rate_limiter;
+    if (limiter && !limiter->unlimited() && !limiter->try_consume(size)) {
+        return SinkOutcome::paused(limiter->time_until_available());
     }
     if (!write_chunk(ctx, data, size)) {
-        return false;
+        return SinkOutcome::aborted();
     }
     report_progress(ctx);
-    return maybe_publish_checkpoint(ctx);
+    return maybe_publish_checkpoint(ctx) ? SinkOutcome::accept() : SinkOutcome::aborted();
 }
 
 // A 206 to a range request must describe exactly the durable prefix the sidecar claims. If-Range
@@ -351,6 +358,14 @@ HttpRequest build_request(const DownloadOptions& options,
     request.user_agent = options.user_agent;
     request.headers = options.headers;
     request.stall_timeout = options.retry.stall_timeout;
+    // A rate-limited body is pinned to HTTP/1.1: an HTTP/2 pause can buffer up to 10 MB per stream
+    // and would defeat throttling (S6 plan §9.3). The smaller receive buffer keeps one callback
+    // from overshooting a slow bucket by many seconds of debt (P1).
+    if (options.rate_limiter && !options.rate_limiter->unlimited()) {
+        request.http11_only = true;
+        request.receive_buffer_size = static_cast<std::size_t>(std::clamp<std::int64_t>(
+            options.rate_limiter->capacity(), 1024, std::int64_t{16} * 1024));
+    }
     if (resume != nullptr) {
         // Open-ended suffix: the server sends `total - done` bytes starting at `done`.
         request.range_start = resumed_from;
@@ -458,7 +473,7 @@ AttemptResult run_attempt(HttpClient& client,
     // sink can learn the file size (preallocation) and the validator (checkpoint decision).
     request.on_response = [&ctx](const HttpResponse& response) { handle_response(ctx, response); };
     const BodySink sink = [&ctx](const std::byte* data, std::size_t size) {
-        return write_body(ctx, data, size) ? SinkOutcome::accept() : SinkOutcome::aborted();
+        return write_body(ctx, data, size);
     };
 
     ctx.attempt.summary.http = client.get(request, sink, cancel);

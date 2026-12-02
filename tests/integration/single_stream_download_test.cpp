@@ -1,6 +1,8 @@
 #include <flowget/download.h>
 #include <flowget/http_client.h>
+#include <flowget/rate_limiter.h>
 #include <flowget/resume_state.h>
+#include <flowget/sha256.h>
 #include <flowget/single_stream_download.h>
 #include <flowget/storage.h>
 
@@ -332,6 +334,193 @@ TEST(SingleStreamDownload, CancelsThrottledTransferAndRemovesPartialFile) {
     EXPECT_FALSE(file_exists(options.output_path));
     // The server sends no validator, so there is nothing a later run could verify: no sidecar.
     EXPECT_FALSE(file_exists(flowget::resume_sidecar_path(options.output_path)));
+}
+
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+constexpr bool kSanitizerBuild = true;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+constexpr bool kSanitizerBuild = true;
+#else
+constexpr bool kSanitizerBuild = false;
+#endif
+#else
+constexpr bool kSanitizerBuild = false;
+#endif
+
+std::string sha256_hex(std::string_view bytes) {
+    return flowget::Sha256::hex_digest(bytes.data(), bytes.size());
+}
+
+// S6c P1: the sink must consume a chunk before writing it, because libcurl re-delivers the same
+// chunk after a pause. Mutating write_body to "write, then pause" writes every paused chunk twice
+// and this test fails with a size or hash mismatch.
+TEST(SingleStreamDownload, PauseDoesNotDoubleCountBytes) {
+    const std::string payload = make_payload(128 * 1024);
+    HttpTestServer server([&payload](const flowget::test::Request&) {
+        flowget::test::Response response;
+        response.status = 200;
+        response.body = payload;
+        return response;
+    });
+
+    HttpClient client;
+    SingleStreamDownloader downloader{client};
+    flowget::DownloadOptions options;
+    options.url = server.url("/paused.bin");
+    options.output_path = to_utf8(make_temp_dir() / "paused.bin");
+    // capacity = 128 KiB / 10 = 13107 bytes and the receive buffer is clamped to that, so a 128 KiB
+    // body needs several pauses.
+    options.rate_limiter = std::make_shared<flowget::RateLimiter>(128 * 1024);
+
+    const flowget::DownloadSummary summary = downloader.download(options);
+
+    ASSERT_TRUE(summary.ok()) << summary.message;
+    EXPECT_EQ(summary.bytes_written, static_cast<std::int64_t>(payload.size()));
+    const std::string written = read_file(options.output_path);
+    EXPECT_EQ(written.size(), payload.size());
+    EXPECT_EQ(sha256_hex(written), sha256_hex(payload));
+}
+
+TEST(SingleStreamDownload, RateLimitedSingleStreamWritesTheBodyVerbatim) {
+    const std::string payload = make_payload(128 * 1024);
+    HttpTestServer server([&payload](const flowget::test::Request&) {
+        flowget::test::Response response;
+        response.status = 200;
+        response.body = payload;
+        return response;
+    });
+
+    HttpClient client;
+    SingleStreamDownloader downloader{client};
+    flowget::DownloadOptions options;
+    options.url = server.url("/limited.bin");
+    options.output_path = to_utf8(make_temp_dir() / "limited.bin");
+    options.rate_limiter = std::make_shared<flowget::RateLimiter>(512 * 1024);
+
+    const flowget::DownloadSummary summary = downloader.download(options);
+
+    ASSERT_TRUE(summary.ok()) << summary.message;
+    EXPECT_EQ(read_file(options.output_path), payload);
+}
+
+// S6c P6: the limiter may never let the download finish before (size - capacity) / rate; the upper
+// bound only guards against a limiter that is far too slow. Sanitizers slow everything down, so
+// they get a wider upper bound.
+TEST(SingleStreamDownload, RateLimitBoundsTheDuration) {
+    constexpr std::int64_t kSize = 512 * 1024;
+    constexpr std::uint64_t kRate = 256 * 1024;
+    const std::string payload = make_payload(static_cast<std::size_t>(kSize));
+    HttpTestServer server([&payload](const flowget::test::Request&) {
+        flowget::test::Response response;
+        response.status = 200;
+        response.body = payload;
+        return response;
+    });
+
+    HttpClient client;
+    SingleStreamDownloader downloader{client};
+    flowget::DownloadOptions options;
+    options.url = server.url("/timed.bin");
+    options.output_path = to_utf8(make_temp_dir() / "timed.bin");
+    auto limiter = std::make_shared<flowget::RateLimiter>(kRate);
+    options.rate_limiter = limiter;
+
+    const auto started = std::chrono::steady_clock::now();
+    const flowget::DownloadSummary summary = downloader.download(options);
+    const auto elapsed = std::chrono::steady_clock::now() - started;
+    const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
+
+    ASSERT_TRUE(summary.ok()) << summary.message;
+    EXPECT_EQ(read_file(options.output_path), payload);
+    // The debt rule lets one chunk overshoot the balance, so the lower bound tolerates that chunk.
+    const std::int64_t expected_ms = static_cast<std::int64_t>(
+        (kSize - limiter->capacity()) * 1000 / static_cast<std::int64_t>(kRate));
+    const std::int64_t upper_ms = expected_ms * (kSanitizerBuild ? 130 : 110) / 100;
+    EXPECT_GE(elapsed_ms, expected_ms * 95 / 100);
+    EXPECT_LE(elapsed_ms, upper_ms);
+}
+
+// A paused transfer is not a stalled one: the PAUSE refreshes the watchdog even when a single wait
+// is longer than the stall timeout (1 s pause > 500 ms timeout).
+TEST(SingleStreamDownload, PausedTimeDoesNotCountTowardsStall) {
+    const std::string payload = make_payload(4 * 1024);
+    HttpTestServer server([&payload](const flowget::test::Request&) {
+        flowget::test::Response response;
+        response.status = 200;
+        response.body = payload;
+        return response;
+    });
+
+    HttpClient client;
+    SingleStreamDownloader downloader{client};
+    flowget::DownloadOptions options;
+    options.url = server.url("/pause-stall.bin");
+    options.output_path = to_utf8(make_temp_dir() / "pause-stall.bin");
+    options.rate_limiter = std::make_shared<flowget::RateLimiter>(1024);
+    options.retry.stall_timeout = std::chrono::milliseconds{500};
+
+    const flowget::DownloadSummary summary = downloader.download(options);
+
+    ASSERT_TRUE(summary.ok()) << summary.message;
+    EXPECT_EQ(read_file(options.output_path), payload);
+}
+
+TEST(SingleStreamDownload, CancelsDuringAPauseWithinTwoSeconds) {
+    const std::string payload = make_payload(1024 * 1024);
+    HttpTestServer server([&payload](const flowget::test::Request&) {
+        flowget::test::Response response;
+        response.status = 200;
+        response.body = payload;
+        return response;
+    });
+
+    HttpClient client;
+    SingleStreamDownloader downloader{client};
+    flowget::DownloadOptions options;
+    options.url = server.url("/pause-cancel.bin");
+    options.output_path = to_utf8(make_temp_dir() / "pause-cancel.bin");
+    options.rate_limiter = std::make_shared<flowget::RateLimiter>(64 * 1024);
+
+    std::atomic<bool> cancel{false};
+    const auto started = std::chrono::steady_clock::now();
+    const flowget::DownloadSummary summary = downloader.download(
+        options,
+        [&cancel](const flowget::DownloadProgress& progress) {
+            if (progress.bytes_written > 8 * 1024) {
+                cancel.store(true);
+            }
+        },
+        &cancel);
+    const auto elapsed = std::chrono::steady_clock::now() - started;
+
+    EXPECT_EQ(summary.http.error, HttpError::aborted);
+    EXPECT_LT(elapsed, std::chrono::seconds{2});
+}
+
+TEST(SingleStreamDownload, AnUnlimitedLimiterBehavesLikeNoLimiter) {
+    const std::string payload = make_payload(64 * 1024);
+    HttpTestServer server([&payload](const flowget::test::Request&) {
+        flowget::test::Response response;
+        response.status = 200;
+        response.body = payload;
+        return response;
+    });
+
+    HttpClient client;
+    SingleStreamDownloader downloader{client};
+    flowget::DownloadOptions options;
+    options.url = server.url("/unlimited.bin");
+    options.output_path = to_utf8(make_temp_dir() / "unlimited.bin");
+    options.rate_limiter = std::make_shared<flowget::RateLimiter>(0);
+
+    const auto started = std::chrono::steady_clock::now();
+    const flowget::DownloadSummary summary = downloader.download(options);
+    const auto elapsed = std::chrono::steady_clock::now() - started;
+
+    ASSERT_TRUE(summary.ok()) << summary.message;
+    EXPECT_EQ(read_file(options.output_path), payload);
+    EXPECT_LT(elapsed, std::chrono::seconds{2});
 }
 
 TEST(SingleStreamDownload, WritesToNonAsciiPath) {

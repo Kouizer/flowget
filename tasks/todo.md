@@ -128,7 +128,12 @@ Görev tanımı ve onaylı P1–P6: [S6-plan.md](S6-plan.md) §8, §9.5, §11, �
       transport, probe ve tek akış mekanik güncellendi, `pause` hiçbir yerde üretilmiyor. Windows
       `ctest` 3/3 (91,92 s), clang-tidy **4 = baseline** (libcurl `char*` callback imzası için
       gerekçeli NOLINT).
-- [ ] Adım 4 — tek akışta duraklatma + limiter
+- [x] **Adım 4** — `DownloadOptions::rate_limiter`; tek akış `write_body` jetonu **yazmadan önce**
+      harcıyor (PAUSE sonrası libcurl aynı yığını yeniden teslim eder). Transport PAUSE/`CURLPAUSE_CONT`
+      döngüsü, duraklamada `StallGuard::note_paused`, poll = min(50 ms, kalan süre). Limiter aktifken
+      HTTP/1.1 + `clamp(capacity, 1 KiB, 16 KiB)` tampon. 6 yeni entegrasyon testi. **Mutasyon kanıtı**:
+      "önce yaz, sonra PAUSE" → `PauseDoesNotDoubleCountBytes` 131072 yerine 235930 bayt yazıp düştü;
+      geri alınınca geçti. Windows `ctest` 3/3, clang-tidy 4 = baseline.
 - [ ] Adım 5 — segmentli motorda duraklatma
 - [ ] Adım 6 — sıcak yol ölçümü (limiter kapalı) + limiter yükü
 - [ ] Adım 7 — kapanış kapıları + arşiv

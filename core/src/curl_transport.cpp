@@ -3,8 +3,10 @@
 #include "curl_common.h"
 #include "stall_guard.h"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -30,6 +32,10 @@ struct RequestContext {
     // No header or body byte for `stall_timeout` aborts the transfer. Header callbacks alone count:
     // a server that sends headers and then goes silent is stalled just like one that never answers.
     std::optional<detail::StallGuard> stall;
+    // A rate-limiter pause. While `paused` is set, libcurl keeps the chunk and re-delivers it on
+    // CURLPAUSE_CONT, so no byte may be counted before that (S6c P1/P5).
+    bool paused = false;
+    std::chrono::steady_clock::time_point pause_until;
 };
 
 long parse_status_line(std::string_view line) {
@@ -141,13 +147,26 @@ std::size_t on_body(char* buffer, std::size_t size, std::size_t count, void* use
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): C callback boundary
     const auto* bytes = reinterpret_cast<const std::byte*>(buffer);
     const SinkOutcome outcome = (*context->sink)(bytes, total);
-    if (outcome.status != SinkStatus::accepted) {
-        // No sink produces `pause` yet; honouring the pause comes with the rate-limiter commit.
-        // Returning a short count aborts the transfer (CURLE_WRITE_ERROR).
-        return 0;
+    switch (outcome.status) {
+    case SinkStatus::accepted:
+        context->bytes_received += static_cast<std::int64_t>(total);
+        return total;
+    case SinkStatus::pause:
+        // CURL_WRITEFUNC_PAUSE tells libcurl to keep this chunk and redeliver it on resume. No byte
+        // is counted here; the sink already guaranteed it wrote nothing either.
+        context->paused = true;
+        context->pause_until =
+            std::chrono::steady_clock::now() +
+            (outcome.pause_for > std::chrono::milliseconds::zero() ? outcome.pause_for
+                                                                   : std::chrono::milliseconds{1});
+        if (context->stall.has_value()) {
+            context->stall->note_paused();
+        }
+        return CURL_WRITEFUNC_PAUSE;
+    case SinkStatus::abort:
+        break;
     }
-    context->bytes_received += static_cast<std::int64_t>(total);
-    return total;
+    return 0; // Returning a short count aborts the transfer (CURLE_WRITE_ERROR).
 }
 
 int on_progress(void* userdata,
@@ -220,6 +239,86 @@ HttpResult finish_result(CURL* handle,
     return result;
 }
 
+// Give the watchdog a fresh deadline while paused, then resume once the limiter allows it. A paused
+// handle is deliberately excluded from the stall check: throttling is not a dead peer.
+void refresh_pause(CURL* handle, RequestContext& context) {
+    if (!context.paused) {
+        return;
+    }
+    if (context.stall.has_value()) {
+        context.stall->note_paused();
+    }
+    if (std::chrono::steady_clock::now() < context.pause_until) {
+        return;
+    }
+    // Clear the flag BEFORE resuming: curl_easy_pause may invoke the callback synchronously, and a
+    // second PAUSE from it must win (S6c P1).
+    context.paused = false;
+    static_cast<void>(curl_easy_pause(handle, CURLPAUSE_CONT));
+}
+
+// Returns CURLE_OK while the transfer should continue, otherwise the code that ends it.
+CURLcode stop_code(CURL* handle, RequestContext& context, const std::atomic<bool>* cancel) {
+    if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
+        return CURLE_ABORTED_BY_CALLBACK;
+    }
+    refresh_pause(handle, context);
+    if (!context.paused && context.stall.has_value() && context.stall->expired()) {
+        return CURLE_OPERATION_TIMEDOUT;
+    }
+    return CURLE_OK;
+}
+
+// Milliseconds to wait for socket activity; a pause wakes exactly at its own deadline. Bounded to
+// 50 ms so cancellation is noticed promptly.
+int poll_timeout_ms(const RequestContext& context) {
+    if (!context.paused) {
+        return 50;
+    }
+    const auto remaining = context.pause_until - std::chrono::steady_clock::now();
+    const auto remaining_ms = std::chrono::ceil<std::chrono::milliseconds>(remaining).count();
+    return static_cast<int>(std::clamp<std::int64_t>(remaining_ms, 1, 50));
+}
+
+// Drives the multi handle until completion, cancellation or a stalled watchdog. A paused transfer
+// is still alive even when libcurl reports no running handle, so the loop keeps polling.
+CURLcode run_transfer_loop(CURLM* multi,
+                           CURL* handle,
+                           RequestContext& context,
+                           const std::atomic<bool>* cancel,
+                           HttpResult& result) {
+    int running = 0;
+    while (true) {
+        const CURLcode stop = stop_code(handle, context, cancel);
+        if (stop != CURLE_OK) {
+            return stop;
+        }
+        const CURLMcode multi_code = curl_multi_perform(multi, &running);
+        if (multi_code != CURLM_OK) {
+            result.error = HttpError::internal;
+            result.message = curl_multi_strerror(multi_code);
+            return CURLE_OK;
+        }
+        if (running == 0 && !context.paused) {
+            return CURLE_OK;
+        }
+        static_cast<void>(curl_multi_poll(multi, nullptr, 0, poll_timeout_ms(context), nullptr));
+    }
+}
+
+// A CURLMSG_DONE message carries the transfer result; without one the loop's own code stands.
+void apply_completion(CURLM* multi, CURLcode& transfer_code) {
+    int queued = 0;
+    while (const CURLMsg* message = curl_multi_info_read(multi, &queued)) {
+        if (message->msg == CURLMSG_DONE) {
+            // libcurl's CURLMsg::data is a union by design; `result` is the documented member
+            // after CURLMSG_DONE and has no variant equivalent.
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access): documented union member
+            transfer_code = message->data.result;
+        }
+    }
+}
+
 class CurlTransport final : public HttpTransport {
 public:
     CurlTransport() {
@@ -276,41 +375,8 @@ public:
             return result;
         }
 
-        int running = 0;
-        CURLcode transfer_code = CURLE_OK;
-        while (true) {
-            // The loop checks cancellation itself: a PAUSE'd transfer may not invoke xferinfo, so
-            // relying on the callback alone would delay Ctrl+C until the transfer resumed (S6c P5).
-            if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
-                transfer_code = CURLE_ABORTED_BY_CALLBACK;
-                break;
-            }
-            if (context.stall.has_value() && context.stall->expired()) {
-                transfer_code = CURLE_OPERATION_TIMEDOUT;
-                break;
-            }
-            const CURLMcode multi_code = curl_multi_perform(multi.get(), &running);
-            if (multi_code != CURLM_OK) {
-                result.error = HttpError::internal;
-                result.message = curl_multi_strerror(multi_code);
-                break;
-            }
-            if (running == 0) {
-                break;
-            }
-            // 50 ms poll interval bounds cancellation latency without busy-waiting.
-            static_cast<void>(curl_multi_poll(multi.get(), nullptr, 0, 50, nullptr));
-        }
-
-        int queued = 0;
-        while (const CURLMsg* message = curl_multi_info_read(multi.get(), &queued)) {
-            if (message->msg == CURLMSG_DONE) {
-                // libcurl's CURLMsg::data is a union by design; `result` is the documented member
-                // after CURLMSG_DONE and has no variant equivalent.
-                // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access): documented union member
-                transfer_code = message->data.result;
-            }
-        }
+        CURLcode transfer_code = run_transfer_loop(multi.get(), handle, context, cancel, result);
+        apply_completion(multi.get(), transfer_code);
         curl_multi_remove_handle(multi.get(), handle);
 
         // A transport-level multi failure already carries the error; otherwise assemble the result

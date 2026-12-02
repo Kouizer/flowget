@@ -2,12 +2,14 @@
 #define FLOWGET_DOWNLOAD_H
 
 #include <flowget/http_client.h>
+#include <flowget/rate_limiter.h>
 #include <flowget/retry_policy.h>
 
 #include <atomic>
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 
 namespace flowget {
@@ -41,6 +43,10 @@ struct DownloadOptions {
     // Retry tuning for this download (S6). The defaults are the production values; the test suite
     // lowers the millisecond fields so retry scenarios do not pay seconds of backoff.
     RetrySettings retry;
+    // Shared token bucket for every connection of this download (S6c). nullptr and
+    // RateLimiter(0) both mean "unlimited"; the engines treat them identically. The limiter is
+    // global to the download: retry waits do not consume tokens.
+    std::shared_ptr<RateLimiter> rate_limiter;
 };
 
 struct DownloadProgress {
