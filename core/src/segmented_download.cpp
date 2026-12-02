@@ -882,6 +882,73 @@ LoopExit run_event_loop(Session& session) {
     }
 }
 
+// Maps the event loop exit and the abort verdict onto the caller-visible failure. Returns nullopt
+// only when every range is complete, so the success path can finalize the file. Keeping this out of
+// run_segmented holds both functions below the cognitive-complexity gate (S6b2 alignment E).
+std::optional<SegmentedOutcome> failure_outcome(Session& session, LoopExit exit) {
+    SegmentedOutcome outcome;
+    DownloadSummary& summary = outcome.summary;
+    summary.bytes_written = session.current_progress();
+
+    // Cancel, transport/disk failures and a terminal retry verdict keep the partial file, so
+    // publish whatever is durable before returning. The pre-S6b2 engine checkpointed every finished
+    // segment; without this, a terminal verdict would lose the last attempt's bytes. A data flush
+    // failure is terminal: the sidecar must not claim those bytes.
+    const bool cancelled_now = session.cancelled();
+    const bool write_failed = session.abort_verdict.kind == VerdictKind::io;
+    const bool retry_exhausted = session.abort_verdict.kind == VerdictKind::terminal;
+    if (!session.fatal_flush_failure && (cancelled_now || write_failed || retry_exhausted ||
+                                         !session.multi_error.empty() || session.setup_failed)) {
+        if (session.checkpoint() == CheckpointResult::data_flush_failed) {
+            session.fatal_flush_failure = true;
+        }
+    }
+
+    if (cancelled_now && !session.fatal_flush_failure) {
+        summary.http.error = HttpError::aborted;
+        summary.message = "download cancelled";
+        return outcome;
+    }
+    if (session.fatal_flush_failure) {
+        summary.http.error = HttpError::io;
+        summary.message = session.checkpoint_error.empty() ? "cannot flush the downloaded data"
+                                                           : session.checkpoint_error;
+        return outcome;
+    }
+    if (!session.multi_error.empty()) {
+        summary.http.error = HttpError::internal;
+        summary.message = session.multi_error;
+        return outcome;
+    }
+    if (session.setup_failed) {
+        summary.http.error = HttpError::internal;
+        summary.message = std::move(session.setup_error);
+        return outcome;
+    }
+    if (write_failed) {
+        summary.http.error = HttpError::io;
+        summary.message = std::move(session.abort_verdict.message);
+        return outcome;
+    }
+    if (session.abort_verdict.kind == VerdictKind::fallback) {
+        outcome.resume_invalidated = session.resume_invalidated;
+        outcome.fallback_reason = std::move(session.abort_verdict.message);
+        return outcome;
+    }
+    if (session.abort_verdict.kind == VerdictKind::terminal) {
+        summary.http.error = session.abort_verdict.error;
+        summary.http.response.status = session.abort_verdict.status;
+        summary.message = std::move(session.abort_verdict.message);
+        return outcome;
+    }
+    if (exit == LoopExit::stuck || !all_tasks_done(session.states)) {
+        summary.http.error = HttpError::internal;
+        summary.message = "a segment did not finish";
+        return outcome;
+    }
+    return std::nullopt;
+}
+
 bool validate_plan(const std::vector<SegmentTask>& tasks,
                    const ProbeResult& probe,
                    std::int64_t& total,
@@ -1038,64 +1105,10 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
     if (!session.active.empty()) {
         session.fold_active();
     }
+    if (auto failure = failure_outcome(session, exit)) {
+        return std::move(*failure);
+    }
     summary.bytes_written = session.current_progress();
-
-    // Cancel, transport/disk failures and a terminal retry verdict keep the partial file, so
-    // publish whatever is durable before returning. The pre-S6b2 engine checkpointed every finished
-    // segment; without this, a terminal verdict would lose the last attempt's bytes. A data flush
-    // failure is terminal: the sidecar must not claim those bytes.
-    const bool cancelled_now = session.cancelled();
-    const bool write_failed = session.abort_verdict.kind == VerdictKind::io;
-    const bool retry_exhausted = session.abort_verdict.kind == VerdictKind::terminal;
-    if (!session.fatal_flush_failure && (cancelled_now || write_failed || retry_exhausted ||
-                                         !session.multi_error.empty() || session.setup_failed)) {
-        if (session.checkpoint() == CheckpointResult::data_flush_failed) {
-            session.fatal_flush_failure = true;
-        }
-    }
-
-    if (cancelled_now && !session.fatal_flush_failure) {
-        summary.http.error = HttpError::aborted;
-        summary.message = "download cancelled";
-        return outcome;
-    }
-    if (session.fatal_flush_failure) {
-        summary.http.error = HttpError::io;
-        summary.message = session.checkpoint_error.empty() ? "cannot flush the downloaded data"
-                                                           : session.checkpoint_error;
-        return outcome;
-    }
-    if (!session.multi_error.empty()) {
-        summary.http.error = HttpError::internal;
-        summary.message = session.multi_error;
-        return outcome;
-    }
-    if (session.setup_failed) {
-        summary.http.error = HttpError::internal;
-        summary.message = std::move(session.setup_error);
-        return outcome;
-    }
-    if (write_failed) {
-        summary.http.error = HttpError::io;
-        summary.message = std::move(session.abort_verdict.message);
-        return outcome;
-    }
-    if (session.abort_verdict.kind == VerdictKind::fallback) {
-        outcome.resume_invalidated = session.resume_invalidated;
-        outcome.fallback_reason = std::move(session.abort_verdict.message);
-        return outcome;
-    }
-    if (session.abort_verdict.kind == VerdictKind::terminal) {
-        summary.http.error = session.abort_verdict.error;
-        summary.http.response.status = session.abort_verdict.status;
-        summary.message = std::move(session.abort_verdict.message);
-        return outcome;
-    }
-    if (exit == LoopExit::stuck || !all_tasks_done(session.states)) {
-        summary.http.error = HttpError::internal;
-        summary.message = "a segment did not finish";
-        return outcome;
-    }
 
     // Synthesise the response from the probe: the individual 206s describe the same representation
     // that the caller asked for, and a 206 status is what a range-capable server answered.
