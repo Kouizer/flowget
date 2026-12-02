@@ -350,6 +350,7 @@ HttpRequest build_request(const DownloadOptions& options,
     request.url = options.url;
     request.user_agent = options.user_agent;
     request.headers = options.headers;
+    request.stall_timeout = options.retry.stall_timeout;
     if (resume != nullptr) {
         // Open-ended suffix: the server sends `total - done` bytes starting at `done`.
         request.range_start = resumed_from;

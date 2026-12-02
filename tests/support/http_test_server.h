@@ -49,6 +49,9 @@ struct Response {
     // Accept the request but never write a response. The connection is closed by the client (or by
     // server teardown), which makes "GET is fine, HEAD stalls" reproducible in one handler.
     bool stall = false;
+    // Send the status line and headers, then go silent: the body never arrives. This is the S6c
+    // stall-guard case (LOW_SPEED no longer exists).
+    bool stall_after_headers = false;
     // Convenience for the S6 retry tests: written as a `Retry-After` header when non-empty.
     std::string retry_after;
 };

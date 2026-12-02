@@ -1,6 +1,7 @@
 #include <flowget/http_client.h>
 
 #include "curl_common.h"
+#include "stall_guard.h"
 
 #include <array>
 #include <charconv>
@@ -26,6 +27,9 @@ struct RequestContext {
     std::int64_t bytes_received = 0;
     long status = 0;
     bool response_announced = false;
+    // No header or body byte for `stall_timeout` aborts the transfer. Header callbacks alone count:
+    // a server that sends headers and then goes silent is stalled just like one that never answers.
+    std::optional<detail::StallGuard> stall;
 };
 
 long parse_status_line(std::string_view line) {
@@ -86,6 +90,9 @@ bool is_final_response(long status) {
 std::size_t on_header(char* buffer, std::size_t size, std::size_t count, void* userdata) {
     auto* context = static_cast<RequestContext*>(userdata);
     const std::size_t total = size * count;
+    if (context->stall.has_value()) {
+        context->stall->note_activity();
+    }
     const std::string_view line{buffer, total};
 
     // A new status line starts the headers of a new response (redirect chain): keep only the final
@@ -122,6 +129,9 @@ std::size_t on_header(char* buffer, std::size_t size, std::size_t count, void* u
 std::size_t on_body(char* buffer, std::size_t size, std::size_t count, void* userdata) {
     auto* context = static_cast<RequestContext*>(userdata);
     const std::size_t total = size * count;
+    if (context->stall.has_value()) {
+        context->stall->note_activity();
+    }
     if (context->sink == nullptr) {
         return total;
     }
@@ -146,6 +156,64 @@ int on_progress(void* userdata,
     return 0;
 }
 
+// Turns the finished easy handle into the caller-visible result. Kept out of get() so the transfer
+// loop and this assembly stay below the cognitive-complexity gate (S6c).
+HttpResult finish_result(CURL* handle,
+                         CURLcode transfer_code,
+                         const RequestContext& context,
+                         bool cancelled,
+                         const char* error_buffer) {
+    HttpResult result;
+    result.curl_code = static_cast<int>(transfer_code);
+
+    long status = 0;
+    static_cast<void>(curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &status));
+    result.response.status = status;
+
+    curl_off_t content_length = -1;
+    static_cast<void>(
+        curl_easy_getinfo(handle, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &content_length));
+    result.response.content_length = static_cast<std::int64_t>(content_length);
+
+    char* effective_url = nullptr;
+    static_cast<void>(curl_easy_getinfo(handle, CURLINFO_EFFECTIVE_URL, &effective_url));
+    if (effective_url != nullptr) {
+        result.response.effective_url = effective_url;
+    }
+
+    result.response.etag = detail::header_value(context.headers, "etag");
+    result.response.last_modified = detail::header_value(context.headers, "last-modified");
+    result.response.accept_ranges = detail::header_value(context.headers, "accept-ranges");
+    result.response.content_range = detail::header_value(context.headers, "content-range");
+    result.response.content_type = detail::header_value(context.headers, "content-type");
+    result.response.content_disposition =
+        detail::header_value(context.headers, "content-disposition");
+    result.response.retry_after = detail::header_value(context.headers, "retry-after");
+
+    if (transfer_code == CURLE_OK) {
+        if (status >= 400) {
+            result.error = HttpError::http_status;
+            result.message = "HTTP status " + std::to_string(status);
+        }
+        return result;
+    }
+
+    if (cancelled &&
+        (transfer_code == CURLE_WRITE_ERROR || transfer_code == CURLE_ABORTED_BY_CALLBACK)) {
+        result.error = HttpError::aborted;
+        result.message = "transfer cancelled";
+        return result;
+    }
+
+    result.error = detail::map_curl_error(transfer_code);
+    if (error_buffer[0] != '\0') {
+        result.message = error_buffer;
+    } else {
+        result.message = curl_easy_strerror(transfer_code);
+    }
+    return result;
+}
+
 class CurlTransport final : public HttpTransport {
 public:
     CurlTransport() {
@@ -160,6 +228,9 @@ public:
         context.sink = &sink;
         context.cancel = cancel;
         context.on_response = request.on_response ? &request.on_response : nullptr;
+        if (request.stall_timeout > std::chrono::milliseconds::zero()) {
+            context.stall.emplace(request.stall_timeout);
+        }
 
         const detail::MultiHandle multi{curl_multi_init()};
         const detail::EasyHandle easy{curl_easy_init()};
@@ -202,6 +273,16 @@ public:
         int running = 0;
         CURLcode transfer_code = CURLE_OK;
         while (true) {
+            // The loop checks cancellation itself: a PAUSE'd transfer may not invoke xferinfo, so
+            // relying on the callback alone would delay Ctrl+C until the transfer resumed (S6c P5).
+            if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
+                transfer_code = CURLE_ABORTED_BY_CALLBACK;
+                break;
+            }
+            if (context.stall.has_value() && context.stall->expired()) {
+                transfer_code = CURLE_OPERATION_TIMEDOUT;
+                break;
+            }
             const CURLMcode multi_code = curl_multi_perform(multi.get(), &running);
             if (multi_code != CURLM_OK) {
                 result.error = HttpError::internal;
@@ -226,57 +307,13 @@ public:
         }
         curl_multi_remove_handle(multi.get(), handle);
 
-        const long status = [&] {
-            long value = 0;
-            static_cast<void>(curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &value));
-            return value;
-        }();
-        result.response.status = status;
-        result.curl_code = static_cast<int>(transfer_code);
-
-        curl_off_t content_length = -1;
-        static_cast<void>(
-            curl_easy_getinfo(handle, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &content_length));
-        result.response.content_length = static_cast<std::int64_t>(content_length);
-
-        char* effective_url = nullptr;
-        static_cast<void>(curl_easy_getinfo(handle, CURLINFO_EFFECTIVE_URL, &effective_url));
-        if (effective_url != nullptr) {
-            result.response.effective_url = effective_url;
+        // A transport-level multi failure already carries the error; otherwise assemble the result
+        // from the easy handle.
+        if (result.error != HttpError::none) {
+            return result;
         }
-
-        result.response.etag = detail::header_value(context.headers, "etag");
-        result.response.last_modified = detail::header_value(context.headers, "last-modified");
-        result.response.accept_ranges = detail::header_value(context.headers, "accept-ranges");
-        result.response.content_range = detail::header_value(context.headers, "content-range");
-        result.response.content_type = detail::header_value(context.headers, "content-type");
-        result.response.content_disposition =
-            detail::header_value(context.headers, "content-disposition");
-        result.response.retry_after = detail::header_value(context.headers, "retry-after");
-
         const bool cancelled = cancel != nullptr && cancel->load(std::memory_order_relaxed);
-        if (transfer_code == CURLE_OK) {
-            if (status >= 400) {
-                result.error = HttpError::http_status;
-                result.message = "HTTP status " + std::to_string(status);
-            }
-            return result;
-        }
-
-        if (cancelled &&
-            (transfer_code == CURLE_WRITE_ERROR || transfer_code == CURLE_ABORTED_BY_CALLBACK)) {
-            result.error = HttpError::aborted;
-            result.message = "transfer cancelled";
-            return result;
-        }
-
-        result.error = detail::map_curl_error(transfer_code);
-        if (error_buffer[0] != '\0') {
-            result.message = error_buffer.data();
-        } else {
-            result.message = curl_easy_strerror(transfer_code);
-        }
-        return result;
+        return finish_result(handle, transfer_code, context, cancelled, error_buffer.data());
     }
 };
 

@@ -443,7 +443,15 @@ struct HttpTestServer::Impl {
                     served.headers["Content-Range"] = served.content_range_override;
                 }
                 if (write_head(client, served) && request.method != "HEAD") {
-                    static_cast<void>(write_body(client, served));
+                    if (served.stall_after_headers) {
+                        // Headers are on the wire; the body never is. Read until the peer gives up
+                        // so server teardown still unblocks this thread.
+                        char byte = 0;
+                        while (::recv(client, &byte, static_cast<SocketIoSize>(1), 0) > 0) {
+                        }
+                    } else {
+                        static_cast<void>(write_body(client, served));
+                    }
                 }
             }
         }

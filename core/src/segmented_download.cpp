@@ -11,6 +11,7 @@
 #include "resume_checkpoint.h"
 #include "resume_sidecar.h"
 #include "retry_input.h"
+#include "stall_guard.h"
 
 #include <algorithm>
 #include <array>
@@ -42,6 +43,8 @@ constexpr int kRetryStormFactor = 4;
 // One worker for one byte range. A unique_ptr keeps the address stable because libcurl stores the
 // pointer in the easy handle's callbacks.
 struct Transfer {
+    explicit Transfer(std::chrono::milliseconds stall_timeout) : stall(stall_timeout) {}
+
     // The range actually requested: [range start + done, range end). `done_base` is the part that
     // was already on disk before this attempt.
     Segment segment;
@@ -76,6 +79,9 @@ struct Transfer {
     std::int64_t written = 0;
     std::string mismatch;
     std::string io_error;
+    // Per-task watchdog: one stalled range must fail and retry even while other ranges stream. A
+    // non-positive timeout disables it.
+    StallGuard stall;
 };
 
 // Per-task retry state. `done` is the in-memory resume point: it only advances from a finished
@@ -224,6 +230,7 @@ void validate_headers(Transfer& transfer) {
 std::size_t on_header(char* buffer, std::size_t size, std::size_t count, void* userdata) {
     auto& transfer = *static_cast<Transfer*>(userdata);
     const std::size_t total = size * count;
+    transfer.stall.note_activity();
     const std::string_view line{buffer, total};
 
     if (line.starts_with("HTTP/")) {
@@ -265,6 +272,7 @@ std::size_t on_header(char* buffer, std::size_t size, std::size_t count, void* u
 std::size_t on_body(char* buffer, std::size_t size, std::size_t count, void* userdata) {
     auto& transfer = *static_cast<Transfer*>(userdata);
     const std::size_t total = size * count;
+    transfer.stall.note_activity();
     if (!transfer.mismatch.empty() || !transfer.io_error.empty()) {
         return 0;
     }
@@ -382,7 +390,7 @@ std::unique_ptr<Transfer> start_transfer(CURLM* multi,
                                          const SegmentTask& task,
                                          std::int64_t done,
                                          bool resume_expected) {
-    auto transfer = std::make_unique<Transfer>();
+    auto transfer = std::make_unique<Transfer>(options.retry.stall_timeout);
     transfer->segment = Segment{task.range.offset + done, task.range.length - done};
     transfer->done_base = done;
     transfer->task_index = task_index;
@@ -400,6 +408,7 @@ std::unique_ptr<Transfer> start_transfer(CURLM* multi,
     // serves the representation (signed CDN URLs differ from the user's original URL).
     request.url = probe.effective_url.empty() ? options.url : probe.effective_url;
     request.user_agent = options.user_agent;
+    request.stall_timeout = options.retry.stall_timeout;
     request.range_start = transfer->segment.offset;
     request.range_length = transfer->segment.length;
     if (!configure_easy(
@@ -741,6 +750,21 @@ struct Session {
         return true;
     }
 
+    // A transfer that received no byte for its stall timeout is finished here: libcurl has no
+    // per-transfer low-speed abort any more (S6c P2). judge_transfer then retries it with the
+    // normal budget, even while the other ranges keep streaming.
+    void expire_stalled(std::vector<Transfer*>& finished) {
+        for (auto& transfer : active) {
+            if (!transfer->added || !transfer->stall.expired()) {
+                continue;
+            }
+            curl_multi_remove_handle(multi, transfer->easy.get());
+            transfer->added = false;
+            transfer->result = CURLE_OPERATION_TIMEDOUT;
+            finished.push_back(transfer.get());
+        }
+    }
+
     void remove_finished(const std::vector<Transfer*>& finished) {
         for (Transfer* transfer : finished) {
             by_handle.erase(transfer->easy.get());
@@ -863,6 +887,7 @@ LoopExit run_event_loop(Session& session) {
 
         std::vector<Transfer*> finished;
         session.collect_finished(finished);
+        session.expire_stalled(finished);
         const bool keep_going = session.process_finished(finished);
         session.remove_finished(finished);
         if (!keep_going) {

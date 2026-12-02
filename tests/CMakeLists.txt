@@ -34,6 +34,7 @@ add_executable(flowget_unit_tests
                unit/retry_wait_test.cpp
                unit/connection_budget_test.cpp
                unit/rate_limiter_test.cpp
+               unit/stall_guard_test.cpp
 )
 target_link_libraries(flowget_unit_tests PRIVATE FlowGet::core GTest::gtest_main)
 # core/src is on the include path for the internal test seams that are not public API:
@@ -53,6 +54,7 @@ add_executable(flowget_integration_tests
                integration/resume_store_test.cpp
                integration/segmented_engine_test.cpp
                integration/resume_download_test.cpp
+               integration/stall_test.cpp
                support/http_test_server.cpp)
 # core/src is on the include path for the internal test seams that are not public API: file_replace.h
 # (atomic sidecar writes). Same idea as storage_detail.h, which is public only for tests.

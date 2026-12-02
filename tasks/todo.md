@@ -118,7 +118,12 @@ Görev tanımı ve onaylı P1–P6: [S6-plan.md](S6-plan.md) §8, §9.5, §11, �
 - [x] **Adım 1** — `RateLimiter` token bucket (mutex'li, enjekte saat, 1 TiB/s clamp) + 11 birim testi
       (`tests/unit/rate_limiter_test.cpp`), TSan testi dahil. Windows `flowget_unit_tests` 152/152;
       linux-x64/asan/tsan 3/3 PASSED; clang-tidy **4 = baseline**.
-- [ ] Adım 2 — `StallGuard` + LOW_SPEED kaldırma
+- [x] **Adım 2** — `StallGuard` (başlık-yalnız) + `CURLOPT_LOW_SPEED_*` kaldırıldı; tek akış transportu
+      ve segmentli motorda transfer başına bekçi; `HttpRequest::stall_timeout` +
+      `RetrySettings::stall_timeout` (90 s); transport döngüsü iptali kendi kontrol ediyor
+      (`CURLE_ABORTED_BY_CALLBACK`). 6 birim + 2 entegrasyon testi; **önce-düşen kanıt**:
+      bekçi kapalı + LOW_SPEED geri → `StalledAfterHeadersTimesOut` 5,02 s'de düştü, düzeltmeyle
+      1,06 s'de geçti. Windows `ctest` 3/3 (90,65 s), linux-x64 3/3, clang-tidy 4 = baseline.
 - [ ] Adım 3 — `BodySink` → `SinkOutcome` (davranış değişmeden)
 - [ ] Adım 4 — tek akışta duraklatma + limiter
 - [ ] Adım 5 — segmentli motorda duraklatma

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -126,11 +127,21 @@ bool configure_easy(CURL* handle,
     curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(handle, CURLOPT_TCP_KEEPALIVE, 1L);
     curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, 15L);
-    curl_easy_setopt(handle, CURLOPT_LOW_SPEED_LIMIT, 1L);
-    curl_easy_setopt(handle, CURLOPT_LOW_SPEED_TIME, 60L);
+    // LOW_SPEED_* is gone on purpose: libcurl compares an average speed and excludes a paused
+    // transfer from its timeout, which cannot distinguish throttling from a dead peer. The engine's
+    // StallGuard covers "no byte at all arrived" instead (S6c P2).
     curl_easy_setopt(handle, CURLOPT_USERAGENT, request.user_agent.c_str());
     curl_easy_setopt(handle, CURLOPT_ERRORBUFFER, error_buffer);
-    curl_easy_setopt(handle, CURLOPT_BUFFERSIZE, kReceiveBufferSize);
+    const std::size_t buffer_size = request.receive_buffer_size > 0
+                                        ? request.receive_buffer_size
+                                        : static_cast<std::size_t>(kReceiveBufferSize);
+    const auto max_buffer = static_cast<std::size_t>(std::numeric_limits<long>::max());
+    curl_easy_setopt(handle,
+                     CURLOPT_BUFFERSIZE,
+                     static_cast<long>(std::min<std::size_t>(buffer_size, max_buffer)));
+    if (request.http11_only) {
+        curl_easy_setopt(handle, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+    }
     if (outgoing_headers != nullptr) {
         curl_easy_setopt(handle, CURLOPT_HTTPHEADER, outgoing_headers);
     }

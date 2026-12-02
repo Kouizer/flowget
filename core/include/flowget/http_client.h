@@ -2,6 +2,7 @@
 #define FLOWGET_HTTP_CLIENT_H
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -61,8 +62,17 @@ struct HttpRequest {
     std::map<std::string, std::string> headers;
     bool follow_redirects = true;
     // Hard limit for the whole transfer, redirects included. 0 keeps the transport defaults
-    // (connect timeout + low-speed abort). Used by probing, where a stalled server must not block.
+    // (connect timeout + the stall guard). Used by probing, where a stalled server must not block.
     std::int64_t timeout_ms = 0;
+    // Pin the request to HTTP/1.1 even when it carries no Range. The rate limiter sets this: HTTP/2
+    // pause can buffer up to 10 MB per stream and would defeat throttling (S6 plan §9.3).
+    bool http11_only = false;
+    // libcurl receive buffer in bytes; 0 keeps the 256 KiB default. The rate limiter shrinks it so
+    // a single callback cannot overshoot a slow bucket by many seconds of debt (S6c P1).
+    std::size_t receive_buffer_size = 0;
+    // No header or body byte for this long aborts the transfer with HttpError::timeout (S6c P2).
+    // Deliberate rate-limiter pauses do not count. Zero disables the guard.
+    std::chrono::milliseconds stall_timeout{90'000};
     // Optional byte range: `range_length` bytes starting at `range_start`. Both -1 means "no Range
     // header". `range_length == -1` with a non-negative `range_start` asks for the open-ended
     // suffix `bytes=start-`, which is what a single-stream resume sends. A ranged request is pinned

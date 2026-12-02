@@ -34,6 +34,10 @@ struct RetrySettings {
     std::chrono::milliseconds backoff_cap = kBackoffCap;
     std::chrono::milliseconds retry_after_cap = kRetryAfterCap;
     std::chrono::milliseconds retry_after_floor = kRetryAfterFloor;
+    // Per-transfer stall watchdog (S6c). Independent of the retry budgets: a transfer that receives
+    // no byte for this long fails with HttpError::timeout and then consumes the normal retry
+    // budget.
+    std::chrono::milliseconds stall_timeout{90'000};
 };
 
 // What the policy should do with a failed attempt (S6 plan §3).
