@@ -1013,6 +1013,67 @@ TEST_F(SegmentedEngineTest, NoProgressStormStillHitsTheCap) {
     EXPECT_GE(server.request_count(), 16U);
 }
 
+TEST_F(SegmentedEngineTest, TerminalFailurePublishesTheFinalCheckpoint) {
+    // The pre-S6b2 engine checkpointed every finished segment, including a failed one. A terminal
+    // retry verdict must keep that guarantee: the bytes the last attempt accepted are on disk and
+    // the next run may resume from them.
+    const std::string payload = make_payload(static_cast<std::size_t>(2 * kMiB));
+    constexpr std::int64_t kFirstDrop = 128 * 1024;
+    constexpr std::int64_t kSmallDrop = 1024;
+    std::atomic<bool> failing{true};
+    CapturedRequests captured;
+    HttpTestServer server([&payload, &failing, &captured](const Request& request) {
+        captured.add(request);
+        Response response;
+        response.status = 200;
+        response.honor_range = true;
+        response.body = payload;
+        if (failing.load()) {
+            response.drop_after_bytes = request.index == 0 ? static_cast<std::size_t>(kFirstDrop)
+                                                           : static_cast<std::size_t>(kSmallDrop);
+        }
+        return response;
+    });
+
+    DownloadOptions download = options(server, "terminal-checkpoint.bin");
+    download.retry.max_consecutive_no_progress_attempts = 2;
+    download.retry.base_backoff = std::chrono::milliseconds{1};
+    download.retry.backoff_cap = std::chrono::milliseconds{1};
+    download.retry.max_retry_wait_without_progress = std::chrono::seconds{60};
+    download.retry.max_no_progress_wall = std::chrono::seconds{60};
+    const ProbeResult probe = make_probe(download.url, 2 * kMiB, "\"strong\"", "");
+    const std::vector<SegmentTask> tasks = {{Segment{0, 2 * kMiB}, 0}};
+
+    const SegmentedOutcome failed =
+        run_segmented(download, probe, tasks, nullptr, nullptr, SegmentedSettings{});
+    EXPECT_EQ(failed.summary.http.error, HttpError::connect);
+    EXPECT_FALSE(failed.summary.ok());
+
+    const std::string sidecar = flowget::resume_sidecar_path(download.output_path);
+    ASSERT_TRUE(file_exists(sidecar));
+    const ResumeParseResult parsed = flowget::parse_resume_state(read_sidecar_file(sidecar));
+    ASSERT_TRUE(parsed.ok()) << parsed.error;
+    const std::int64_t durable = kFirstDrop + (2 * kSmallDrop);
+    EXPECT_EQ(parsed.state.bytes_done(), durable);
+
+    // The next run continues from the checkpoint instead of re-downloading the durable prefix.
+    failing.store(false);
+    const std::vector<SegmentTask> retry_tasks = {
+        {Segment{parsed.state.segments.front().start, parsed.state.segments.front().length()},
+         parsed.state.segments.front().done}};
+    const SegmentedOutcome resumed =
+        run_segmented(download, probe, retry_tasks, nullptr, nullptr, SegmentedSettings{});
+    ASSERT_TRUE(resumed.summary.ok()) << resumed.summary.message;
+    EXPECT_EQ(read_file(download.output_path), payload);
+
+    const std::vector<Request> requests = captured.snapshot();
+    ASSERT_FALSE(requests.empty());
+    const auto last_range = requests.back().headers.find("range");
+    ASSERT_NE(last_range, requests.back().headers.end());
+    EXPECT_EQ(last_range->second,
+              "bytes=" + std::to_string(durable) + "-" + std::to_string(2 * kMiB - 1));
+}
+
 TEST_F(SegmentedEngineTest, ServerIgnoringRangeAndDroppingTerminates) {
     // A server that ignores Range and streams the whole representation is a semantic mismatch, not
     // progress: the engine must fall back once instead of retrying the same range forever.

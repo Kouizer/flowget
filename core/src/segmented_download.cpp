@@ -1040,12 +1040,15 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
     }
     summary.bytes_written = session.current_progress();
 
-    // Cancel and transport/disk failures keep the partial file, so publish whatever is durable
-    // before returning. A data flush failure is terminal: the sidecar must not claim those bytes.
+    // Cancel, transport/disk failures and a terminal retry verdict keep the partial file, so
+    // publish whatever is durable before returning. The pre-S6b2 engine checkpointed every finished
+    // segment; without this, a terminal verdict would lose the last attempt's bytes. A data flush
+    // failure is terminal: the sidecar must not claim those bytes.
     const bool cancelled_now = session.cancelled();
     const bool write_failed = session.abort_verdict.kind == VerdictKind::io;
-    if (!session.fatal_flush_failure &&
-        (cancelled_now || write_failed || !session.multi_error.empty() || session.setup_failed)) {
+    const bool retry_exhausted = session.abort_verdict.kind == VerdictKind::terminal;
+    if (!session.fatal_flush_failure && (cancelled_now || write_failed || retry_exhausted ||
+                                         !session.multi_error.empty() || session.setup_failed)) {
         if (session.checkpoint() == CheckpointResult::data_flush_failed) {
             session.fatal_flush_failure = true;
         }
