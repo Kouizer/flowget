@@ -1013,6 +1013,117 @@ TEST_F(SegmentedEngineTest, NoProgressStormStillHitsTheCap) {
     EXPECT_GE(server.request_count(), 16U);
 }
 
+TEST_F(SegmentedEngineTest, ActiveProgressKeepsTheStormBudgetAlive) {
+    // One segment keeps answering 503 while the other three are still streaming. Their in-flight
+    // bytes are download-wide progress, so the storm budget must reset without waiting for an
+    // attempt to finish. Before the loop-level progress mark this download died at the storm cap.
+    const std::string payload = make_payload(static_cast<std::size_t>(8 * kMiB));
+    std::atomic<int> throttled_attempts{0};
+    HttpTestServer server([&payload, &throttled_attempts](const Request& request) {
+        Response response;
+        const std::optional<std::int64_t> start = range_start(request);
+        if (start.has_value() && *start == 0) {
+            if (throttled_attempts.fetch_add(1) < 20) {
+                response.status = 503;
+                response.body = "busy";
+                return response;
+            }
+            response.status = 200;
+            response.honor_range = true;
+            response.body = payload;
+            return response;
+        }
+        response.status = 200;
+        response.honor_range = true;
+        response.body = payload;
+        // Slow enough to keep the other three segments streaming for the whole 503 chain.
+        response.throttle_bytes_per_second = 1024 * 1024;
+        return response;
+    });
+
+    DownloadOptions download = options(server, "active-progress-storm.bin");
+    download.retry.base_backoff = std::chrono::milliseconds{100};
+    download.retry.backoff_cap = std::chrono::milliseconds{100};
+    download.retry.max_consecutive_no_progress_attempts = 1000;
+    download.retry.max_retry_wait_without_progress = std::chrono::seconds{60};
+    download.retry.max_no_progress_wall = std::chrono::seconds{60};
+    const ProbeResult probe = make_probe(download.url, 8 * kMiB, "\"strong\"", "");
+    std::vector<SegmentTask> tasks;
+    for (int index = 0; index < 4; ++index) {
+        tasks.push_back(SegmentTask{Segment{index * 2 * kMiB, 2 * kMiB}, 0});
+    }
+
+    // The first 503 halves the target; a budget wider than the four planned tasks keeps the retry
+    // running while the other three stream, which is the situation under test.
+    flowget::ConnectionBudget budget{8};
+    SegmentedSettings settings;
+    settings.connection_budget = &budget;
+    const SegmentedOutcome outcome =
+        run_segmented(download, probe, tasks, nullptr, nullptr, settings);
+    ASSERT_TRUE(outcome.summary.ok()) << outcome.summary.message;
+    EXPECT_TRUE(outcome.fallback_reason.empty()) << outcome.fallback_reason;
+    EXPECT_EQ(read_file(download.output_path), payload);
+    EXPECT_GE(throttled_attempts.load(), 20);
+}
+
+TEST_F(SegmentedEngineTest, WallDoesNotFireWhileOtherSegmentsStream) {
+    // The failing segment made progress, then its retry answered 503 with a deliberately slow body.
+    // That attempt outlives the wall, while the other segment is still streaming. The in-flight
+    // bytes of the other segment must move both the download-wide wall and the per-task wall;
+    // before the loop-level progress mark this download died at the wall even though it kept
+    // moving.
+    const std::string payload = make_payload(static_cast<std::size_t>(2 * kMiB));
+    const std::string slow_error_body(static_cast<std::size_t>(kMiB), 'x');
+    std::atomic<int> first_attempts{0};
+    HttpTestServer server([&payload, &slow_error_body, &first_attempts](const Request& request) {
+        Response response;
+        const std::optional<std::int64_t> start = range_start(request);
+        if (start.has_value() && *start < kMiB) {
+            const int attempt = first_attempts.fetch_add(1);
+            if (attempt == 0) {
+                response.status = 200;
+                response.honor_range = true;
+                response.body = payload;
+                response.drop_after_bytes = 128 * 1024;
+                return response;
+            }
+            if (attempt == 1) {
+                // One second of error body: longer than the 400 ms wall below.
+                response.status = 503;
+                response.body = slow_error_body;
+                response.throttle_bytes_per_second = kMiB;
+                return response;
+            }
+            response.status = 200;
+            response.honor_range = true;
+            response.body = payload;
+            return response;
+        }
+        response.status = 200;
+        response.honor_range = true;
+        response.body = payload;
+        // Slow enough to keep the other segment streaming while the 503 body drains.
+        response.throttle_bytes_per_second = 512 * 1024;
+        return response;
+    });
+
+    DownloadOptions download = options(server, "wall-other-streams.bin");
+    download.retry.max_no_progress_wall = std::chrono::milliseconds{400};
+    download.retry.base_backoff = std::chrono::milliseconds{10};
+    download.retry.backoff_cap = std::chrono::milliseconds{10};
+    download.retry.max_consecutive_no_progress_attempts = 1000;
+    download.retry.max_retry_wait_without_progress = std::chrono::seconds{60};
+    const ProbeResult probe = make_probe(download.url, 2 * kMiB, "\"strong\"", "");
+    const std::vector<SegmentTask> tasks = {{Segment{0, kMiB}, 0}, {Segment{kMiB, kMiB}, 0}};
+
+    const SegmentedOutcome outcome =
+        run_segmented(download, probe, tasks, nullptr, nullptr, SegmentedSettings{});
+    ASSERT_TRUE(outcome.summary.ok()) << outcome.summary.message;
+    EXPECT_TRUE(outcome.fallback_reason.empty()) << outcome.fallback_reason;
+    EXPECT_EQ(read_file(download.output_path), payload);
+    EXPECT_GE(first_attempts.load(), 2);
+}
+
 TEST_F(SegmentedEngineTest, TerminalFailurePublishesTheFinalCheckpoint) {
     // The pre-S6b2 engine checkpointed every finished segment, including a failed one. A terminal
     // retry verdict must keep that guarantee: the bytes the last attempt accepted are on disk and

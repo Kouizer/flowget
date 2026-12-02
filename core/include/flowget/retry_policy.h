@@ -106,6 +106,13 @@ public:
     // attempt clears the failure and wait budgets and moves the no-progress wall.
     void note_progress(std::int64_t bytes);
 
+    // Download-wide progress (another segment is streaming) moves this task's no-progress wall.
+    // Only the wall timestamp moves: the attempt and wait budgets still count this task's own
+    // failures, so a task that keeps failing cannot retry forever just because others progress.
+    void note_download_progress() {
+        last_progress_ = steady_clock_();
+    }
+
     // Ends the current attempt and decides whether (and after how long) to retry it.
     [[nodiscard]] RetryDecision on_failure(const RetryInput& input,
                                            std::string_view retry_after = {});

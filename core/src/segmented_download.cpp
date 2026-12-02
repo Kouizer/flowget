@@ -767,6 +767,12 @@ struct Session {
             engine.retry.progress_reset_bytes) {
             engine.progress_mark = engine.progress_high_water;
             reset_storm_budget(engine, now);
+            // The per-task wall is a layer-1 budget, but a retry must not die while the download
+            // as a whole is still moving (the specified WallDoesNotFireWhileOtherSegmentsStream
+            // case). Only the wall moves; attempt/wait budgets stay per task.
+            for (TaskState& task : states) {
+                task.policy.note_download_progress();
+            }
         }
     }
 
