@@ -127,10 +127,23 @@ struct EngineState {
     // The probe already answered 2xx/416, which makes `prior_success` true from the first segment
     // (S6 plan §3). Any segment byte written raises it further; it never goes back down.
     bool prior_success = true;
+    // Consecutive no-progress retries, not the lifetime total: real progress clears it (S6b2
+    // alignment C layer 3). The storm cap must never end a long download that keeps moving.
     int retries_started = 0;
     int max_retries = 0;
+    // Download-wide high-water and the mark at the last budget reset. Active transfers are counted
+    // by the loop-level note_progress(), so bytes still streaming keep the wall alive.
+    std::int64_t progress_high_water = 0;
+    std::int64_t progress_mark = 0;
     std::chrono::steady_clock::time_point last_global_progress;
 };
+
+// Real download-wide progress restarts the storm budget and the no-progress wall. The same
+// threshold as the per-task RetryPolicy keeps the two layers consistent (S6 plan §4).
+void reset_storm_budget(EngineState& engine, std::chrono::steady_clock::time_point now) {
+    engine.retries_started = 0;
+    engine.last_global_progress = now;
+}
 
 long parse_status_line(std::string_view line) {
     const std::size_t space = line.find(' ');
@@ -433,10 +446,11 @@ Verdict judge_transfer(EngineState& engine, TaskState& task, const Transfer& tra
         const std::int64_t delta = attempt_end - task.high_water;
         task.high_water = attempt_end;
         task.policy.note_progress(delta);
-        // The download-wide wall is only reset by real progress, with the same 64 KiB threshold as
-        // the per-task budget (alignment A/C).
+        // The download-wide wall and storm budget are only reset by real progress, with the same
+        // 64 KiB threshold as the per-task budget (alignment A/C). The loop-level note_progress()
+        // repeats this for bytes that are still streaming.
         if (delta >= engine.retry.progress_reset_bytes) {
-            engine.last_global_progress = now;
+            reset_storm_budget(engine, now);
         }
     }
     if (transfer.written > 0) {
@@ -735,12 +749,24 @@ struct Session {
         }
     }
 
+    // Called once per loop turn, never from the write callback: bytes that an active transfer has
+    // already accepted count as download-wide progress even before its attempt ends. That keeps the
+    // no-progress wall and the storm budget from firing while other segments are streaming.
     void note_progress() {
+        const auto now = std::chrono::steady_clock::now();
         const std::int64_t progress_now = current_progress();
         if (progress_now > last_seen_progress) {
             last_seen_progress = progress_now;
             budget->on_progress();
             apply_connection_limit();
+        }
+        if (progress_now > engine.progress_high_water) {
+            engine.progress_high_water = progress_now;
+        }
+        if (engine.progress_high_water - engine.progress_mark >=
+            engine.retry.progress_reset_bytes) {
+            engine.progress_mark = engine.progress_high_water;
+            reset_storm_budget(engine, now);
         }
     }
 
@@ -986,6 +1012,8 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
     session.engine.cancel = cancel;
     session.engine.max_retries =
         std::max(kMinRetryStormCap, kRetryStormFactor * static_cast<int>(tasks.size()));
+    session.engine.progress_high_water = base_done;
+    session.engine.progress_mark = base_done;
     session.engine.last_global_progress = std::chrono::steady_clock::now();
     session.states.reserve(tasks.size());
     for (const SegmentTask& task : tasks) {
