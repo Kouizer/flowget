@@ -8,6 +8,7 @@
 
 #include "file_replace.h"
 #include "support/http_test_server.h"
+#include "support/timing.h"
 
 #include <atomic>
 #include <chrono>
@@ -336,18 +337,6 @@ TEST(SingleStreamDownload, CancelsThrottledTransferAndRemovesPartialFile) {
     EXPECT_FALSE(file_exists(flowget::resume_sidecar_path(options.output_path)));
 }
 
-#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
-constexpr bool kSanitizerBuild = true;
-#elif defined(__has_feature)
-#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
-constexpr bool kSanitizerBuild = true;
-#else
-constexpr bool kSanitizerBuild = false;
-#endif
-#else
-constexpr bool kSanitizerBuild = false;
-#endif
-
 std::string sha256_hex(std::string_view bytes) {
     return flowget::Sha256::hex_digest(bytes.data(), bytes.size());
 }
@@ -436,7 +425,7 @@ TEST(SingleStreamDownload, RateLimitBoundsTheDuration) {
     // The debt rule lets one chunk overshoot the balance, so the lower bound tolerates that chunk.
     const std::int64_t expected_ms = static_cast<std::int64_t>(
         (kSize - limiter->capacity()) * 1000 / static_cast<std::int64_t>(kRate));
-    const std::int64_t upper_ms = expected_ms * (kSanitizerBuild ? 130 : 110) / 100;
+    const std::int64_t upper_ms = flowget::test::expected_upper_bound(expected_ms);
     EXPECT_GE(elapsed_ms, expected_ms * 95 / 100);
     EXPECT_LE(elapsed_ms, upper_ms);
 }

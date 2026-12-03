@@ -113,11 +113,15 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
   callback'ine iş ekleme. Kontrol: `LongFlakyDownloadDoesNotHitTheStormCap`,
   `NoProgressStormStillHitsTheCap`, `ActiveProgressKeepsTheStormBudgetAlive`,
   `WallDoesNotFireWhileOtherSegmentsStream`.
-- **2026-12-02 � Silinen ge�ici test eski ikilide kald�:** Ge�ici �l��m testini silince ayn� ad�mda
-  yeniden derle; kapan��ta --gtest_list_tests ile ge�ici test ad�n�n yoklu�unu do�rula.
-  Kontrol: build + liste + ctest ye�il.
+- **2026-12-02 — Silinen geçici test eski ikilide kaldı:** Geçici ölçüm testini silince aynı adımda
+  yeniden derle; kapanışta --gtest_list_tests ile geçici test adının yokluğunu doğrula.
+  Kontrol: build + liste + ctest yeşil.
 
 - **2026-12-02 — Limiter tamponuna konan sabit 16 KiB üst sınırı yüksek hızda callback sayısını 16 kat
   artırdı:** Hız/tampon sabiti koyarken en yüksek ve en düşük uçta ayrı ayrı düşün; sıcak yola etkisini
   ölçmeden sabit seçme. Kontrol: `RateLimiter.ReceiveBufferOnlyShrinksBelowTheDefault` (1 MiB kapasite
   → 256 KiB, 24 KiB → 24 KiB, 1 KiB → 1 KiB, sınırsız → 0); limiter yükü S6e'de ölçülecek.
+- **2026-12-03 — Oransal-yalnız üst sınır kısa beklenen sürelerde kırılgandı:** Üst sınır
+  `max(beklenen × 1,10, beklenen + 500 ms)` olmalı (sanitizer'da oransal pay %30 kalır). Kontrol:
+  `tests/support/timing.h::expected_upper_bound`; tam suite'te bir kez düşen testi "gürültü" deyip
+  geçme, payı hesapla.

@@ -633,16 +633,16 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   akarken indirme tamamlanır). Kural: ilerleme tavanı/duvarı **akan** baytları görmeli; tavan ve
   duvar testleri progress-aware olmalı.
 
-### 2026-12-02 � Silinen ge�ici �l��m testi eski ikilide kal�p ctest'i zaman a��m�na d���rd�
-- Belirti: kapan�� ctest ko�usunda lowget_integration_tests 300 s zaman a��m�na d��t�; logda
-  yaln�z kapan��ta var olmamas� gereken SegmentedDownload.TempLimiterOverheadAB �al���yordu.
-- K�k neden: limiter y�k� �l��m� i�in eklenen ge�ici test kaynaktan silinmi�ti ama test ikilisi
-  yeniden derlenmemi�ti. ctest kayna�� de�il eski .exe'yi �al��t�rd�; test 318 s s�r�nce
-  zaman a��m� geldi. Ad�m 6 yaln�z dok�man de�i�tirdi�i i�in derleme atlanm��t�.
-- D�zeltme: cmake --build --preset windows-x64 ile ikiliyi yeniden derle, ctest 3/3 ge�ti.
-- Tekrar�n� �nleyen kontrol: ge�ici test/�l��m kodunu silince **ayn� ad�mda** yeniden derle ve
-  --gtest_list_tests ��kt�s�nda ge�ici ad�n olmad���n� do�rula; kapan�� kap�s�ndan �nce build'in
-  g�ncel oldu�undan emin ol. Kural: "kaynak temiz" tek ba��na yeterli de�il, ikili de g�ncel olmal�.
+### 2026-12-02 — Silinen geçici ölçüm testi eski ikilide kalıp ctest'i zaman aşımına düşürdü
+- Belirti: kapanış ctest koşusunda flowget_integration_tests 300 s zaman aşımına düştü; logda
+  yalnız kapanışta var olmaması gereken SegmentedDownload.TempLimiterOverheadAB çalışıyordu.
+- Kök neden: limiter yükü ölçümü için eklenen geçici test kaynaktan silinmişti ama test ikilisi
+  yeniden derlenmemişti. ctest kaynağı değil eski .exe'yi çalıştırdı; test 318 s sürünce
+  zaman aşımı geldi. Adım 6 yalnız doküman değiştirdiği için derleme atlanmıştı.
+- Düzeltme: cmake --build --preset windows-x64 ile ikiliyi yeniden derle, ctest 3/3 geçti.
+- Tekrarını önleyen kontrol: geçici test/ölçüm kodunu silince **aynı adımda** yeniden derle ve
+  --gtest_list_tests çıktısında geçici adın olmadığını doğrula; kapanış kapısından önce build'in
+  güncel olduğundan emin ol. Kural: "kaynak temiz" tek başına yeterli değil, ikili de güncel olmalı.
 
 ### 2026-12-02 — Limiter tamponuna konan sabit 16 KiB üst sınırı yüksek hızda callback sayısını artırdı
 - Belirti: S6c limiter yükü A/B'sinde 4 GiB/s'de oran 1,2176 çıktı (hedef < %2); limiter açıkken
@@ -656,3 +656,17 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: `RateLimiter.ReceiveBufferOnlyShrinksBelowTheDefault` dört ucu da
   doğrular. Kural: hız/tampon sabiti koyarken en yüksek ve en düşük uçta ayrı ayrı düşün; sıcak yola
   etkisini ölçmeden sabit seçme. Gerçek limiter yükü S6e'de `--rate-limit 4G` ile ölçülecek.
+
+### 2026-12-03 — Oransal-yalnız üst sınır kısa beklenen sürelerde kırılgandı
+- Belirti: `SingleStreamDownload.RateLimitBoundsTheDuration` tam suite koşusunda bir kez 2098 ms ile
+  düştü; üst sınır 2090 ms idi (beklenen ~1900 ms × 1,10). İzole 20× koşu temizdi.
+- Kök neden: üst sınır yalnız oransaldı. ~1900 ms beklenen sürede %10 pay yalnız ~190 ms; tam
+  suite'te antivirüs, disk ve süreç/bağlantı kurulumu bu payı aşabiliyor. "Gürültü" kök neden değil,
+  payın kendisi yetersizdi.
+- Düzeltme: üst sınır `max(beklenen × 1,10, beklenen + 500 ms)`; sanitizer presetlerinde oransal pay
+  %30 olarak korunur. Ortak yardımcı `tests/support/timing.h::expected_upper_bound`; zamanlı hız
+  testleri (`RateLimitBoundsTheDuration`, `EightConnectionsShareOneRateLimit`,
+  `OneAndFourConnectionsFinishInSimilarTime`) aynı formülü kullanır. Alt sınır (hız aşılmaz) değişmedi.
+- Tekrarını önleyen kontrol: `*RateLimit*` Windows ve ASan 20× flake 0. Kural: oransal-yalnız üst
+  sınır kısa beklenen sürelerde kırılgandır; tam suite'te bir kez düşen testi "gürültü" deyip geçme,
+  payı hesapla. Hız doğruluğunun asıl ölçümü S6e'de (çok örnekli medyan).
