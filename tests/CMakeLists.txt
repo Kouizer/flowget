@@ -35,11 +35,14 @@ add_executable(flowget_unit_tests
                unit/connection_budget_test.cpp
                unit/rate_limiter_test.cpp
                unit/stall_guard_test.cpp
+               unit/rate_limit_arg_test.cpp
 )
 target_link_libraries(flowget_unit_tests PRIVATE FlowGet::core GTest::gtest_main)
 # core/src is on the include path for the internal test seams that are not public API:
 # resume_checkpoint.h (flush-before-publish invariant). Same idea as the integration target.
-target_include_directories(flowget_unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/core/src)
+# cli/src holds the header-only argument parser; the core library never depends on the CLI.
+target_include_directories(flowget_unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/core/src
+                                                      ${PROJECT_SOURCE_DIR}/cli/src)
 
 flowget_set_warnings(flowget_unit_tests)
 
