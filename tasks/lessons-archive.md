@@ -643,3 +643,16 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrar�n� �nleyen kontrol: ge�ici test/�l��m kodunu silince **ayn� ad�mda** yeniden derle ve
   --gtest_list_tests ��kt�s�nda ge�ici ad�n olmad���n� do�rula; kapan�� kap�s�ndan �nce build'in
   g�ncel oldu�undan emin ol. Kural: "kaynak temiz" tek ba��na yeterli de�il, ikili de g�ncel olmal�.
+
+### 2026-12-02 — Limiter tamponuna konan sabit 16 KiB üst sınırı yüksek hızda callback sayısını artırdı
+- Belirti: S6c limiter yükü A/B'sinde 4 GiB/s'de oran 1,2176 çıktı (hedef < %2); limiter açıkken
+  aynı 256 MiB indirme 1911 ms yerine 2678 ms sürdü.
+- Kök neden: P1, `receive_buffer_size`'ı `clamp(capacity, 1 KiB, 16 KiB)` yapıyordu. 1 MiB kapasitede
+  (4 GiB/s) tampon 16 KiB'a düşüyor, 256 KiB varsayılanına göre 16 kat daha fazla `write_at` ve mutex
+  turu üretiyordu. Sezgisel sabit yalnız düşük hız ucu düşünülerek seçilmişti; üst uç ölçülmemişti.
+- Düzeltme: hesap tek saf fonksiyonda toplandı (`limited_receive_buffer()`,
+  `core/src/rate_limit_buffer.h`): `min(kReceiveBufferSize, max(1 KiB, capacity))`, sınırsız limiter
+  için 0. Yüksek hızda tampon varsayılana eşit; düşük hızda capacity'ye iner.
+- Tekrarını önleyen kontrol: `RateLimiter.ReceiveBufferOnlyShrinksBelowTheDefault` dört ucu da
+  doğrular. Kural: hız/tampon sabiti koyarken en yüksek ve en düşük uçta ayrı ayrı düşün; sıcak yola
+  etkisini ölçmeden sabit seçme. Gerçek limiter yükü S6e'de `--rate-limit 4G` ile ölçülecek.

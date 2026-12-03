@@ -116,3 +116,8 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
 - **2026-12-02 � Silinen ge�ici test eski ikilide kald�:** Ge�ici �l��m testini silince ayn� ad�mda
   yeniden derle; kapan��ta --gtest_list_tests ile ge�ici test ad�n�n yoklu�unu do�rula.
   Kontrol: build + liste + ctest ye�il.
+
+- **2026-12-02 — Limiter tamponuna konan sabit 16 KiB üst sınırı yüksek hızda callback sayısını 16 kat
+  artırdı:** Hız/tampon sabiti koyarken en yüksek ve en düşük uçta ayrı ayrı düşün; sıcak yola etkisini
+  ölçmeden sabit seçme. Kontrol: `RateLimiter.ReceiveBufferOnlyShrinksBelowTheDefault` (1 MiB kapasite
+  → 256 KiB, 24 KiB → 24 KiB, 1 KiB → 1 KiB, sınırsız → 0); limiter yükü S6e'de ölçülecek.

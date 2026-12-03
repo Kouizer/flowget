@@ -140,14 +140,16 @@ kararları aynen devralır; aşağıdaki beş nokta uygulamanın sözleşmesidir
   (çift sayım yok); 8 bağlantıda toplam hız hedefin ±%10'u içinde; limiter TSan birim testi yeşil;
   `ctest` ve üç preset yeşil.
 
-**Gerçekleşme notu:** P1–P6 aynen uygulandı. `RateLimiter` tek yaprak mutex, `double` bakiye,
-1 TiB/s tavan, `capacity = clamp(rate/10, 1 KiB, 1 MiB)`. Limiter açıkken
-`receive_buffer_size = clamp(capacity, 1 KiB, 16 KiB)` (256 KiB varsayılanı tek callback'te
-saniyelerce borç üretiyordu). `StallGuard` 90 s varsayılan, transfer başına; `CURLOPT_LOW_SPEED_*`
+**Gerçekleşme notu:** P1–P6 uygulandı; P1'in ilk sürümü 2026-12-02'de düzeltildi. `RateLimiter` tek
+yaprak mutex, `double` bakiye, 1 TiB/s tavan, `capacity = clamp(rate/10, 1 KiB, 1 MiB)`. Limiter
+açıkken `receive_buffer_size = min(kReceiveBufferSize, max(1 KiB, capacity))`
+(`limited_receive_buffer()`, `core/src/rate_limit_buffer.h`; 256 KiB varsayılanı tek callback'te
+saniyelerce borç üretiyordu). İlk sürümdeki sabit 16 KiB üst sınırı yüksek hızda callback sayısını 16
+kat artırıyordu ve kaldırıldı. `StallGuard` 90 s varsayılan, transfer başına; `CURLOPT_LOW_SPEED_*`
 kaldırıldı. Windows `ctest` 3/3, üç Linux preset 3/3, clang-tidy **4 = baseline**; birim 50×,
 zamanlı entegrasyon 20× flake 0. Sıcak yol A/B (limiter kapalı) GA'yı [0,95; 1,05] içine
-daraltamadı → **belirsiz**; limiter yükü 4 GiB/s'de oran 1,2176 (ön kanıt). Ayrıntı:
-[S6c arşivi](archive/S6c.md), `measurements.md`.
+daraltamadı → **belirsiz**. Limiter yükü 4 GiB/s'de oran 1,2176 (ön kanıt) **geçersiz**: neden P1'in
+16 KiB tavanıydı; gerçek ölçüm S6e'de. Ayrıntı: [S6c arşivi](archive/S6c.md), `measurements.md`.
 
 ### S6d — CLI `--rate-limit` + süreç testleri
 
@@ -389,8 +391,8 @@ seviyesinde **ilerleme bekçisi** eklenir:
   düşebilir; bu, tek chunk'lık sınırlı aşım demektir ve ortalama hızı bozmaz. `tokens >= bytes`
   koşulu konsaydı düşük hızda hiçbir chunk geçemezdi (kilitlenme).
 - `time_until_available(bytes, now)`: refill; `tokens > 0` ise 0; değilse `ceil(-tokens / rate)`.
-- Çok düşük hızda (`rate < 1 MiB/s`) `CURLOPT_BUFFERSIZE` 16 KiB'a küçültülür (pause buffer'ı ve
-  tek chunk aşımını küçültmek için); normalde 256 KiB kalır.
+- `CURLOPT_BUFFERSIZE` `min(256 KiB, max(1 KiB, capacity))` olur: düşük hızda tek chunk aşımı
+  küçülür, yüksek hızda varsayılan 256 KiB korunur (sabit üst sınır yok).
 - Limit yalnız gövde baytlarına uygulanır; header/probe trafiği limitlenmez (probe tek baytlık).
 
 ### 9.3 `CURL_WRITEFUNC_PAUSE` akışı ve libcurl bulguları
@@ -450,9 +452,14 @@ kullanır; mevcut `bool` dönen çağıranlar `accepted/abort`'a taşınır.
 
 ### 9.5 S6c başlangıç değişiklikleri (onaylı, 2026-12-02)
 
-P1. `CURLOPT_BUFFERSIZE`: limiter aktifken `clamp(capacity, 1 KiB, 16 KiB)` (plan: rate < 1 MiB/s ise
-    sabit 16 KiB idi). 1 KiB/s'de 16 KiB'lik tek yığın 16 s borç demek; tek akışta checkpoint/ilerleme
-    yalnızca yazmada tetiklendiği için gecikir. Limiter yokken 16 KiB DEĞİL, mevcut
+P1. `CURLOPT_BUFFERSIZE`: limiter aktifken `min(kReceiveBufferSize, max(1 KiB, capacity))`; hesap tek
+    saf fonksiyonda (`limited_receive_buffer()`, `core/src/rate_limit_buffer.h`), tek akış ve
+    segmentli aynı yeri kullanır. 1 KiB/s'de tek yığın 1 KiB'a iner (16 KiB'lik yığın 16 s borç
+    demekti; tek akışta checkpoint/ilerleme yalnızca yazmada tetiklendiği için gecikirdi).
+    **P1'in ilk sürümündeki 16 KiB üst sınırı hataydı:** yüksek hızda (4 GiB/s, capacity 1 MiB)
+    callback sayısını 16 kat artırdı; limiter yükü A/B 1,2176 (ön kanıt). Düzeltildi: yüksek hızda
+    tampon varsayılana eşit, sıcak yol değişmez. Limiter yükünün gerçek ölçümü S6e'de CLI
+    `--rate-limit 4G` ile, aynı ikili, eşleşmiş A/B, ≥30 çift ve GA ile yapılacak. Limiter yokken
     `kReceiveBufferSize` aynen kalır.
 P2. `CURLOPT_LOW_SPEED_LIMIT/TIME` `configure_easy`'den KALDIRILIR. Yerine `StallGuard` gelir: transfer
     başına, varsayılan 90 s, süre `RetrySettings::stall_timeout` (ms) ve `HttpRequest::stall_timeout`

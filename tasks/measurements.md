@@ -119,3 +119,8 @@ girmedi): limiter kapalı medyan **1911 ms**, açık medyan **2678 ms**, eşleş
 16 kat daha çok `write_at` + her chunk'ta mutex), mutex'in kendisi değil. Koşu 318 s sürdü ve makine
 gürültülüydü; GA hesaplanmadı, sonuç **ön kanıt** niteliğinde. Düşük hedef hızlarda küçük tampon
 gerekli; yüksek hızda (4 GiB/s) maliyet gerçek olabilir ve S6e/S7'de sessiz makinede doğrulanmalı.
+
+**Düzeltme (2026-12-02):** Yukarıdaki oranın nedeni P1'in sabit 16 KiB üst sınırıydı; tavan kaldırıldı
+(`min(kReceiveBufferSize, max(1 KiB, capacity))`), yüksek hızda tampon yeniden 256 KiB. Bu yüzden
+1,2176 **limiter yükü kanıtı sayılmaz**. Gerçek ölçüm S6e'de CLI `--rate-limit 4G`, aynı ikili,
+eşleşmiş A/B, ≥30 çift ve GA ile yapılacak.

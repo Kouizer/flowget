@@ -28,8 +28,11 @@ Ek kararlar:
 - `capacity() = clamp(rate / 10, 1 KiB, 1 MiB)`; borç kuralı: bakiye > 0 ise bayt kadar düşülür
   (bakiye negatife gidebilir), değilse hiç düşülmez.
 - Limiter açıkken istek HTTP/1.1'e sabitlenir (HTTP/2 pause'u akış başına 10 MB'a kadar buffer'lar)
-  ve `receive_buffer_size = clamp(capacity, 1 KiB, 16 KiB)` yapılır (256 KiB varsayılanı tek
-  callback'te saniyelerce borç üretirdi).
+  ve `receive_buffer_size = min(kReceiveBufferSize, max(1 KiB, capacity))` yapılır (tek saf fonksiyon
+  `limited_receive_buffer()`; 256 KiB varsayılanı tek callback'te saniyelerce borç üretirdi).
+  **İlk sürümdeki 16 KiB üst sınırı hataydı:** yüksek hızda (4 GiB/s, capacity 1 MiB) callback
+  sayısını 16 kat artırdı (A/B 1,2176, ön kanıt). Düzeltildi; limiter yükünün gerçek ölçümü S6e'de
+  CLI `--rate-limit 4G` ile, aynı ikili, eşleşmiş A/B, ≥30 çift ve GA ile yapılacak.
 - `CURLPAUSE_CONT` yalnız handle'ı süren motor thread'inden çağrılır; `paused` bayrağı **unpause'tan
   önce** temizlenir (callback senkron çalışıp yeniden PAUSE derse o kazanır).
 - `BodySink` `SinkOutcome{SinkStatus::accepted|abort|pause, pause_for}` döndürür; mevcut
@@ -86,8 +89,11 @@ Ek kararlar:
 Ayrıntı ve ölçüm koşulları `tasks/measurements.md`'de.
 
 Limiter yükü (4 GiB/s, 256 MiB, 10 çift, geçici koşu): kapalı 1911 ms, açık 2678 ms, oran
-**1,2176**. Olası neden 16 KiB tampon küçültmesi (16 kat daha çok `write_at`), mutex değil; GA yok,
-**ön kanıt**. S6e/S7'de sessiz makinede doğrulanacak.
+**1,2176**. Neden P1'in sabit 16 KiB üst sınırıydı: yüksek hızda (capacity 1 MiB) callback sayısını 16
+kat artırıyordu; mutex değil. **Düzeltildi** (2026-12-02): tampon artık
+`min(kReceiveBufferSize, max(1 KiB, capacity))`; yüksek hızda varsayılana eşit. Ölçüm GA'sız ve
+gürültülü makinede alındığı için yalnız **ön kanıt**; limiter yükünün gerçek ölçümü S6e'de CLI
+`--rate-limit 4G` ile, aynı ikili, eşleşmiş A/B, ≥30 çift ve GA ile yapılacak.
 
 ## Sapmalar / notlar
 
@@ -106,13 +112,13 @@ Limiter yükü (4 GiB/s, 256 MiB, 10 çift, geçici koşu): kapalı 1911 ms, aç
 ## Ertelenenler
 
 - **S6d:** CLI `--rate-limit` (`K/M/G`, `0` = sınırsız) + süreç testleri.
-- **S6e/S7:** limiter yükünün ve sıcak yolun sessiz makinede, WAN + gerçek diskte yeniden ölçümü;
-  GA daralmazsa "belirsiz" kalır.
-- Limiter yüksek hızda (ör. 4 GiB/s) 16 KiB tampon maliyeti: gerekirse hıza göre tampon ölçekleme
-  ayrı bir karar (plan dışı, şimdilik yok).
+- **S6e:** limiter yükünün gerçek ölçümü (CLI `--rate-limit 4G`, aynı ikili, eşleşmiş A/B, ≥30 çift,
+  GA) ve sıcak yolun sessiz makinede, WAN + gerçek diskte yeniden ölçümü; GA daralmazsa "belirsiz"
+  kalır.
 
 ## Dosyalar
 
+- `core/src/rate_limit_buffer.h` (`kReceiveBufferSize`, `limited_receive_buffer`)
 - `core/include/flowget/rate_limiter.h`, `core/src/rate_limiter.cpp`
 - `core/src/stall_guard.h`
 - `core/include/flowget/http_client.h` (`SinkOutcome`, `stall_timeout`, `http11_only`,

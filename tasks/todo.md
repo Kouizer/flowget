@@ -113,11 +113,18 @@ Plan + kanıt + commit listesi: [S6b2.md](archive/S6b2.md).
 ## S6c — `RateLimiter` + BodySink duraklatma + stall bekçisi (TAMAMLANDI 2026-12-02)
 
 Global token bucket (`RateLimiter`), tek akışta ve segmentli motorda `CURL_WRITEFUNC_PAUSE` /
-`CURLPAUSE_CONT` (jeton yazmadan önce), transfer başına 90 s `StallGuard`, HTTP/1.1 + 16 KiB
-tampon. Windows `ctest` 3/3, üç Linux preset 3/3, tidy 4 = baseline; birim 50×, zamanlı
+`CURLPAUSE_CONT` (jeton yazmadan önce), transfer başına 90 s `StallGuard`, HTTP/1.1 + limiter
+tamponu. Windows `ctest` 3/3, üç Linux preset 3/3, tidy 4 = baseline; birim 50×, zamanlı
 entegrasyon 20× (Windows + ASan), TSan'da birim 20× flake 0. Sıcak yol A/B **belirsiz** (GA
-[0,95; 1,05]'e daralmadı); limiter yükü 4 GiB/s'de 1,2176 (ön kanıt). Tam plan, kanıt ve sapmalar:
+[0,95; 1,05]'e daralmadı); limiter yükü 4 GiB/s'de 1,2176 (ön kanıt; 16 KiB tavanı nedeniyle
+**geçersiz**, S6e'de yeniden ölçülecek). Tam plan, kanıt ve sapmalar:
 [S6c.md](archive/S6c.md).
+
+## S6e — ertelenenler
+
+- [ ] Limiter yükünün **gerçek** ölçümü: CLI `--rate-limit 4G`, aynı ikili, eşleşmiş A/B, ≥30 çift,
+      %95 GA. (S6c'deki 1,2176 oranı P1'in hatalı 16 KiB tampon tavanından geliyordu; tavan
+      2026-12-02'de kaldırıldı, ön kanıt bu yüzden geçersiz sayılır.)
 
 ## Sıradaki adımlar
 
@@ -165,8 +172,8 @@ sıra ısınma/önbellek etkisini ayırmaz). Ayrıntı ve metrik tablosu:
 - [ ] S6c sıcak yol A/B'si **belirsiz** (3 tur × 30 çift; oran 1,0264 / 0,8217 / 0,9944; GA'lar
       [0,95; 1,05] dışında; gürültülü makine). S6e/S7'de sessiz makinede `build/perf/ab.ps1` ile
       yeniden ölç; daralmazsa "belirsiz" kalır, "regresyon yok" denmez.
-- [ ] S6c limiter yükü (4 GiB/s) ön kanıtı: oran 1,2176, GA yok. 16 KiB tampon küçültmesinin payını
-      sessiz makinede ayır; yüksek hızda tampon ölçekleme gerekip gerekmediğine karar ver.
+- [ ] ~~S6c limiter yükü (4 GiB/s) ön kanıtı: oran 1,2176, GA yok; 16 KiB tampon küçültmesinin payını
+      ayır~~ → **S6e'ye taşındı**: 16 KiB tavanı 2026-12-02'de kaldırıldı, ölçüm orada yapılacak.
 - [ ] S6c HTTP/1.1 pininin protokol düzeyinde testi yok (libcurl ayarı); mümkünse test sunucusunda
       sürüm doğrulaması ekle.
 - [ ] S5a-2a checkpoint maliyetini **sessiz makinede** yeniden ölç (loopback GA üst ucu +%6,6; tek
