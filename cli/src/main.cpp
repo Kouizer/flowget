@@ -7,13 +7,16 @@
 #include <flowget/segment_planner.h>
 
 #include "console_cancel.h"
+#include "rate_limit_arg.h"
 
 #include <cctype>
 #include <charconv>
 #include <cinttypes>
+#include <cstdint>
 #include <cstdio>
 #include <limits>
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -31,31 +34,34 @@ namespace {
 constexpr std::string_view kProgramName = "flowget-cli";
 
 void print_usage(std::FILE* out) {
-    std::fprintf(out,
-                 "Usage: %.*s <command> [options]\n"
-                 "\n"
-                 "Commands:\n"
-                 "  get <url> -o <file>   Download one file (segmented when the server allows it)\n"
-                 "  probe <url>           Report size, range support and metadata, no download\n"
-                 "  --version, -V         Print version information and exit\n"
-                 "  --help, -h            Print this help and exit\n"
-                 "\n"
-                 "Get options:\n"
-                 "  -o, --output <file>   Destination path (UTF-8)\n"
-                 "  --connections <n>     Concurrent connections, 1-64 (default: 8)\n"
-                 "                        1 skips probing and downloads over a single stream\n"
-                 "  --no-resume           Ignore a .flowget sidecar and download from zero\n"
-                 "  --user-agent <ua>     User-Agent header (default: FlowGet/0.1.0)\n"
-                 "  --header \"Name: v\"    Extra request header; repeatable\n"
-                 "\n"
-                 "Probe options:\n"
-                 "  --user-agent <ua>     User-Agent header (default: FlowGet/0.1.0)\n"
-                 "  --header \"Name: v\"    Extra request header; repeatable\n"
-                 "\n"
-                 "Resume is on by default: a valid sidecar continues the download.\n"
-                 "Rate limits arrive later in M1.\n",
-                 static_cast<int>(kProgramName.size()),
-                 kProgramName.data());
+    std::fprintf(
+        out,
+        "Usage: %.*s <command> [options]\n"
+        "\n"
+        "Commands:\n"
+        "  get <url> -o <file>   Download one file (segmented when the server allows it)\n"
+        "  probe <url>           Report size, range support and metadata, no download\n"
+        "  --version, -V         Print version information and exit\n"
+        "  --help, -h            Print this help and exit\n"
+        "\n"
+        "Get options:\n"
+        "  -o, --output <file>   Destination path (UTF-8)\n"
+        "  --connections <n>     Concurrent connections, 1-64 (default: 8)\n"
+        "                        1 skips probing and downloads over a single stream\n"
+        "  --no-resume           Ignore a .flowget sidecar and download from zero\n"
+        "  --rate-limit <rate>   Cap the total download speed: bytes/s, or with a K, M or G "
+        "suffix\n"
+        "                        (1024-based, e.g. 512K, 2M). 0 means unlimited (default)\n"
+        "  --user-agent <ua>     User-Agent header (default: FlowGet/0.1.0)\n"
+        "  --header \"Name: v\"    Extra request header; repeatable\n"
+        "\n"
+        "Probe options:\n"
+        "  --user-agent <ua>     User-Agent header (default: FlowGet/0.1.0)\n"
+        "  --header \"Name: v\"    Extra request header; repeatable\n"
+        "\n"
+        "Resume is on by default: a valid sidecar continues the download.\n",
+        static_cast<int>(kProgramName.size()),
+        kProgramName.data());
 }
 
 void print_error(std::string_view message) {
@@ -198,6 +204,21 @@ int run_get(const std::vector<std::string>& args) {
             }
         } else if (arg == "--no-resume") {
             options.resume = false;
+        } else if (arg == "--rate-limit") {
+            std::string value;
+            if (!next_value(value)) {
+                return 2;
+            }
+            std::uint64_t rate = 0;
+            if (!flowget::cli::parse_rate_limit(value, rate)) {
+                print_error(
+                    "--rate-limit expects bytes per second with an optional K, M or G suffix "
+                    "(e.g. 512K, 2M; 0 = unlimited)");
+                return 2;
+            }
+            // 0 means unlimited; the engine treats a null limiter as "no limiting".
+            options.rate_limiter =
+                rate == 0 ? nullptr : std::make_shared<flowget::RateLimiter>(rate);
         } else if (arg == "--user-agent") {
             if (!next_value(options.user_agent)) {
                 return 2;
