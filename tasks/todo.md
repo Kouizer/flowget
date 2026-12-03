@@ -142,6 +142,12 @@ ayrıştırıcı 50× flake 0. Plan + kanıt + commit listesi: [S6d.md](archive/
       Eski artıklar silindikten sonra tam `ctest` sonrası `build/windows-x64/tests/tmp` **0 dosya /
       0 bayt**, depo kökü `tmp\` **yok**. Windows `ctest` 3/3 (114,35 s), üç Linux preset PASSED
       (11,5 min), tidy **4 = baseline**; eski boyutlar 6.199.781.560 / 516.423.680 bayt.
+- [x] **Adım 1 — ölçüm düzeneği:** `scripts/perf/ab.py` + `ab.ps1`; sıfır kopya sunucu, `--a-args` /
+      `--b-args`, `--connections`, istemci CPU süresi (Windows `GetProcessTimes`, POSIX `wait4`),
+      `build/perf/out/<senaryo>.csv` ham satırları, CPU + duvar için medyan/GA ve ön kayıtlı karar,
+      SHA-256 içerik doğrulaması. A=B kendine karşı 16 MiB/5 çift: duvar oranı 0,8636 (GA
+      [0,8133; 1,0834]); CPU sayaç çözünürlüğü 15,625 ms olduğu için oran kaba. `py -m pre_commit`
+      temiz.
 - [ ] Limiter yükünün **gerçek** ölçümü: CLI `--rate-limit 4G`, aynı ikili, eşleşmiş A/B, ≥30 çift,
       %95 GA. (S6c'deki 1,2176 oranı P1'in hatalı 16 KiB tampon tavanından geliyordu; tavan
       2026-12-02'de kaldırıldı, ön kanıt bu yüzden geçersiz sayılır.)
