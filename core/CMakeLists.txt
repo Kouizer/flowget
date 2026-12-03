@@ -21,6 +21,7 @@ add_library(
     src/retry_policy.cpp
     src/retry_wait.cpp
     src/rate_limiter.cpp
+    src/dynamic_splitter.cpp
     src/file_replace.cpp
     src/storage.cpp)
 

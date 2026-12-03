@@ -33,6 +33,7 @@ add_executable(flowget_unit_tests
                unit/retry_policy_test.cpp
                unit/retry_wait_test.cpp
                unit/connection_budget_test.cpp
+               unit/dynamic_splitter_test.cpp
                unit/rate_limiter_test.cpp
                unit/stall_guard_test.cpp
                unit/rate_limit_arg_test.cpp
