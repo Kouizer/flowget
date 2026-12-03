@@ -670,3 +670,30 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: `*RateLimit*` Windows ve ASan 20× flake 0. Kural: oransal-yalnız üst
   sınır kısa beklenen sürelerde kırılgandır; tam suite'te bir kez düşen testi "gürültü" deyip geçme,
   payı hesapla. Hız doğruluğunun asıl ölçümü S6e'de (çok örnekli medyan).
+
+### 2026-12-03 — PowerShell 5.1 boş string argümanı düşürdü; Tee-Object logu UTF-16 yazdı
+- Belirti: `scripts/perf/ab.ps1` ilk koşuda `ab.py: error: argument --a-args: expected one argument`
+  ile düştü. Aynı gün `Tee-Object` ile yazılan `retry_cost_raw.txt` UTF-8 okunduğunda `COST` satırı
+  bulunamadı; dosya 105 satır görünüyordu.
+- Kök neden: Windows PowerShell 5.1 yerel komuta boş string argümanı geçirirken `$AArgs` boşsa
+  `--a-args` ile değeri arasındaki bağı koparıyor (ayrı token kalmıyor). `Tee-Object` varsayılan
+  olarak UTF-16LE + BOM yazıyor; `read_text(encoding="utf-8")` bu yüzden boş/bozuk satırlar üretti.
+- Düzeltme: argümanlar tek token olarak `--a-args=$AArgs` / `--b-args=$BArgs` verildi; log okuyan
+  betik `encoding="utf-16"` kullanıyor. Her iki düzeltme de ölçüm düzeneğinin kendine karşı A=B
+  koşusuyla doğrulandı.
+- Tekrarını önleyen kontrol: yerel komuta boş olabilecek değeri `--flag=$value` biçiminde geçir;
+  PowerShell'in yazdığı logu okurken kodlamayı açıkça belirt ve satır sayısını `COST` sayısıyla
+  karşılaştır. Kural: "argüman iletildi" ve "log okundu" varsayılmaz, harness kendini doğrular.
+
+### 2026-12-03 — Windows süreç CPU sayacı 15,625 ms kuantumlu; kısa A/B oranları çözülemiyor
+- Belirti: A=B kendine karşı 16 MiB/5 çift koşuda CPU süreleri 15,625 / 31,250 / 46,875 ms gibi
+  basamaklara oturdu; oran 0,5 veya 1,5 çıktı. 256 MiB'de bile 256–297 ms CPU'da GA [0,95; 1,05]
+  içine daralmadı.
+- Kök neden: Windows `GetProcessTimes` süreç CPU süresini sistem zamanlayıcı tikleriyle (156.250 ns)
+  raporluyor; kısa koşularda tek tik, oranın paydası kadar büyük bir kuantalama demek. Ölçüm
+  gürültüsü değil, çözünürlük sınırı.
+- Düzeltme: ölçümler 256 MiB ve ≥30 çiftte yapıldı; karar yalnız GA ile verildi, nokta tahminle
+  "regresyon yok" denmedi. Kuantalama `measurements.md`'ye açıkça yazıldı.
+- Tekrarını önleyen kontrol: kısa koşuda CPU 0 ms ise harness hata verir (`cpu_ms <= 0` kontrolü);
+  raporlarda CPU kuantumu ve örnek sayısı birlikte yazılır. Kural: süreç CPU'suyla yapılan A/B'de
+  önce sayaç çözünürlüğünü ölç; GA daralmıyorsa sonuç "belirsiz"dir, "regresyon yok" değildir.

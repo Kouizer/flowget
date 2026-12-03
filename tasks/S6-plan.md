@@ -561,6 +561,22 @@ Release, `exit=0` ve aynı SHA-256; eşleşmiş oran medyanı + %95 bootstrap GA
   iterasyon; rapor yoksa geçer.
 - Sonuçlar `measurements.md`'ye; betik `build/measure_s6.py` (commit edilmez).
 
+**Gerçekleşen (S6e, 2026-12-03; ayrıntı `measurements.md` ve `archive/S6e.md`):**
+
+- Ölçüm düzeneği depoda: `scripts/perf/ab.py` + `ab.ps1`; CPU (Windows `GetProcessTimes`, POSIX
+  `wait4`) + duvar, 30 çift × en fazla 3 tur, SHA-256 doğrulaması.
+- **Sıcak yol (H8/H1):** CPU GA'sı hiçbir turda [0,95; 1,05] içine daralmadı → **belirsiz**.
+  Windows CPU sayacı 15,625 ms kuantumlu; 256–297 ms CPU'da kuantalama tek başına ~%5–6.
+- **Limiter yükü (L8/L1, `--rate-limit 4G`):** nokta 0,9750–1,0278; GA üst ucu > 1,02 ama alt uç
+  < 1,02 → **belirsiz**, hedef AŞILMADI. S6c'nin 1,2176 ön kanıtı geçersiz.
+- **Retry sabit maliyeti:** §12'deki S6a HEAD ikilisi arşivde olmadığı için tek kopma + `Range`
+  devam tanımı kullanıldı (backoff hariç). 40 çift: fark medyanı 0,263 ms, GA [-9,385; 8,507] ms;
+  oran 1,0119 [0,7373; 1,5366]. GA 1,0'ı içeriyor, "%1 altı" kanıtı değil.
+- **Hız doğruluğu:** 256K/1M/8M/64M × 1/8 bağlantı: ham hız ≤ hedef × 1,05; ≥4 s koşularda
+  düzeltilmiş hız −%10/+%5 içinde. §12 kontrolü (200 MiB, 8 bağlantı, 50M) 0,987 → **karşılandı**.
+- **Mutex çekişmesi (bilgi):** ayrı mikro ölçüm yapılmadı; limiter CPU farkı GA ile ayrışmadı.
+- **TSan:** 100 tekrar, 3.000 test çalışması, 0 rapor.
+
 ## 13. Riskler, daha sade yol, ADR ve kalite kapıları
 
 **Riskler:**

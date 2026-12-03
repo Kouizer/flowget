@@ -125,3 +125,9 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
   `max(beklenen × 1,10, beklenen + 500 ms)` olmalı (sanitizer'da oransal pay %30 kalır). Kontrol:
   `tests/support/timing.h::expected_upper_bound`; tam suite'te bir kez düşen testi "gürültü" deyip
   geçme, payı hesapla.
+- **2026-12-03 — PowerShell 5.1 boş string argümanı düşürdü; `Tee-Object` logu UTF-16 yazdı:** Yerel
+  komuta boş olabilecek değeri `--flag=$value` biçiminde geç; logu kodlaması açık okunur. Kontrol:
+  harness A=B kendini doğrular ve ham satır sayısı beklenenle karşılaştırılır.
+- **2026-12-03 — Windows süreç CPU sayacı 15,625 ms kuantumlu:** Kısa A/B oranları çözülemez;
+  ≥256 MiB/≥30 çift kullan, kararı yalnız bootstrap GA ile ver. Kontrol: `cpu_ms <= 0` harness
+  hatası; rapora CPU kuantumu + örnek sayısı yazılır.
