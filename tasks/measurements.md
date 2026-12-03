@@ -191,3 +191,32 @@ yarısının (327,20 MiB/s) altında. Her hedefte 5 koşu medyanı; `--connectio
 **S6-plan §12 farkı:** §12 "200 MiB, 8 bağlantı, `--rate-limit 50M`, ±%10" diyor; §12'ye de uyuldu:
 duvar 4082,63 ms, ham **48,988 MiB/s**, düzeltilmiş **49,329 MiB/s**, düzeltilmiş/hedef **0,987**,
 ±%10 içinde → **OK**. Sonuç: limiter hedefi tutuyor; ne 1 ne 8 bağlantıda taşma yok.
+
+### S6e retry sabit maliyeti (2026-12-03, Windows, loopback)
+
+**Tanım:** `tasks/S6-plan.md` §12'deki "Retry altyapısının sabit maliyeti" satırı A = S6a HEAD,
+B = S6b1 (retry açık, hata yok) diyor; bu, arşivlenmiş ikili olmadığı için doğrudan koşulamadı.
+Adım 4'ün izin verdiği tanıma geçildi: tek bağlantı kopması + `Range` ile yeniden başlama maliyeti,
+backoff beklemesi hariç. A = kopmasız sunucu, B = gövdenin 256 KiB'ından sonra bağlantıyı koparan
+sunucu; aynı `SingleStreamDownloader`, `RetrySettings` 1 ms taban / 4 ms tavan / 1 ms `Retry-After`
+tabanı. 2 MiB gövde, 40 eşleşmiş çift, sıra çift başına rastgele, her koşuda tam gövde karşılaştırması.
+
+| Ölçüm | Değer |
+|---|---|
+| Kopmasız medyan | 21,317 ms |
+| Kopmalı medyan | 22,479 ms |
+| Eşleşmiş fark medyanı | **0,263 ms** |
+| Fark %95 GA | **[-9,385; 8,507] ms** |
+| Oran (B/A) medyanı | **1,0119** |
+| Oran %95 GA | [0,7373; 1,5366] |
+
+Yorum yok: süre çözünürlüğü ve loopback gürültüsü farkı GA içinde sıfırdan ayırmıyor; oran GA'sı
+1,0'ı içeriyor, medyan sapma %1,19. Retry yolu yalnız hata anında çalıştığı için sıcak yolda
+ölçülebilir bir ek maliyet görünmedi; bu sonuç tek başına "sabit maliyet < %1" kanıtı değildir.
+
+**Nasıl tekrarlanır:** `tests/integration/retry_cost_measure_test.cpp` (commit edilmez; `DISABLED_`
+test, normal `ctest`'e girmez) `tests/CMakeLists.txt`'e geçici eklenir, Windows derlenir ve
+`build\windows-x64\tests\flowget_integration_tests.exe --gtest_also_run_disabled_tests
+--gtest_filter=RetryCostMeasure.DISABLED_SingleDropVsNoDrop` çalıştırılır. `COST,<çift>,<taban_ms>,
+<kopmalı_ms>` satırları `build/perf/retry_cost_raw.txt`'e yazılır; medyan ve GA
+`build/perf/parse_retry_cost.py` ile hesaplanır. Ölçüm sonrası dosya ve CMake satırı kaldırılır.

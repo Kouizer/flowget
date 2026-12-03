@@ -158,6 +158,10 @@ ayrıştırıcı 50× flake 0. Plan + kanıt + commit listesi: [S6d.md](archive/
       başlatma 28,25 ms; 256K/1M/8M/64M × 1/8 bağlantı × 5 koşu. Ham hız hedefin %105'ini aşmadı;
       ≥4 s koşularda düzeltilmiş hız [-%10, +%5] içinde. §12 (200 MiB, 8 bağlantı, 50M, ±%10):
       0,987 → OK. Ayrıntı: [measurements.md](measurements.md).
+- [x] **Adım 4 — retry sabit maliyeti (2026-12-03):** §12 tanımı arşiv ikili istediği için Adım 4'ün
+      izin verdiği tanım: 2 MiB gövde, 256 KiB'ta kopma + `Range` ile devam, backoff ~1 ms, 40 çift.
+      Fark medyanı **0,263 ms**, %95 GA **[-9,385; 8,507] ms**; oran 1,0119 [0,7373; 1,5366].
+      GA 0'ı/1,0'ı içeriyor; "sabit maliyet < %1" kanıtı DEĞİL. Ayrıntı: [measurements.md](measurements.md).
 
 ## Sıradaki adımlar
 
