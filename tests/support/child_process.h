@@ -19,6 +19,8 @@
 
 #include <flowget/resume_state.h>
 
+#include "support/temp_dir.h"
+
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -39,26 +41,6 @@ std::filesystem::path from_utf8(const std::string& utf8);
 
 // The flowget-cli binary, baked in at compile time by tests/CMakeLists.txt.
 std::filesystem::path cli_path();
-
-// Owns a unique scratch directory under <cwd>/tmp/process-N. The destructor removes it, but keeps
-// it when the current test has already failed so the artifacts can be inspected.
-class TempDir {
-public:
-    TempDir();
-    ~TempDir();
-
-    TempDir(const TempDir&) = delete;
-    TempDir& operator=(const TempDir&) = delete;
-    TempDir(TempDir&&) = delete;
-    TempDir& operator=(TempDir&&) = delete;
-
-    [[nodiscard]] const std::filesystem::path& path() const {
-        return path_;
-    }
-
-private:
-    std::filesystem::path path_;
-};
 
 std::string read_text_file(const std::filesystem::path& path);
 

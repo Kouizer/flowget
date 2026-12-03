@@ -7,6 +7,7 @@
 #include "file_replace.h"
 #include "segmented_download.h"
 #include "support/http_test_server.h"
+#include "support/temp_dir.h"
 
 #include <algorithm>
 #include <atomic>
@@ -62,16 +63,6 @@ std::string make_payload(std::size_t size) {
         byte = static_cast<char>(state & 0xFFU);
     }
     return payload;
-}
-
-std::filesystem::path make_temp_dir() {
-    static std::atomic<int> counter{0};
-    const std::filesystem::path directory =
-        std::filesystem::current_path() / "tmp" /
-        ("segmented-engine-" + std::to_string(counter.fetch_add(1)));
-    std::filesystem::remove_all(directory);
-    std::filesystem::create_directories(directory);
-    return directory;
 }
 
 std::string to_utf8(const std::filesystem::path& path) {
@@ -354,9 +345,11 @@ protected:
     DownloadOptions options(const HttpTestServer& server, const std::string& name) {
         DownloadOptions result;
         result.url = server.url("/" + name);
-        result.output_path = to_utf8(make_temp_dir() / name);
+        result.output_path = to_utf8(temp_dir_.path() / name);
         return result;
     }
+
+    flowget::test::TempDir temp_dir_;
 };
 
 TEST_F(SegmentedEngineTest, ResumesFromTaskProgressAndSkipsFinishedRanges) {

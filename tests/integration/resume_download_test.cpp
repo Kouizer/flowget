@@ -6,6 +6,7 @@
 
 #include "file_replace.h"
 #include "support/http_test_server.h"
+#include "support/temp_dir.h"
 
 #include <algorithm>
 #include <atomic>
@@ -63,15 +64,6 @@ std::string make_payload(std::size_t size, std::uint64_t seed = 0x9e3779b97f4a7c
         byte = static_cast<char>(state & 0xFFU);
     }
     return payload;
-}
-
-std::filesystem::path make_temp_dir() {
-    static std::atomic<int> counter{0};
-    const std::filesystem::path directory = std::filesystem::current_path() / "tmp" /
-                                            ("resume-" + std::to_string(counter.fetch_add(1)));
-    std::filesystem::remove_all(directory);
-    std::filesystem::create_directories(directory);
-    return directory;
 }
 
 std::string to_utf8(const std::filesystem::path& path) {
@@ -230,13 +222,20 @@ Response ranged_response(const std::string& payload) {
     return response;
 }
 
-DownloadOptions make_options(const HttpTestServer& server, const std::string& name) {
+DownloadOptions make_options(const HttpTestServer& server,
+                             const std::filesystem::path& directory,
+                             const std::string& name) {
     DownloadOptions options;
     options.url = server.url("/" + name);
-    options.output_path = to_utf8(make_temp_dir() / name);
+    options.output_path = to_utf8(directory / name);
     options.connections = kConnections;
     return options;
 }
+
+class ResumeDownload : public ::testing::Test {
+protected:
+    flowget::test::TempDir temp_dir_;
+};
 
 // Cancels once the progress callback reports the requested share of the file.
 std::function<void(const DownloadProgress&)>
@@ -260,7 +259,7 @@ DownloadSummary cancel_first_run(const DownloadOptions& options, std::int64_t to
     return summary;
 }
 
-TEST(ResumeDownload, ContinuesFromACheckpointAfterCancellation) {
+TEST_F(ResumeDownload, ContinuesFromACheckpointAfterCancellation) {
     const std::string payload = make_payload(kPayloadSize);
     CapturedRequests captured;
     HttpTestServer server([&payload, &captured](const Request& request) {
@@ -270,7 +269,7 @@ TEST(ResumeDownload, ContinuesFromACheckpointAfterCancellation) {
         return response;
     });
 
-    DownloadOptions options = make_options(server, "continue.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "continue.bin");
     std::vector<std::int64_t> notices;
     options.on_resume = [&notices](std::int64_t bytes) { notices.push_back(bytes); };
 
@@ -324,7 +323,7 @@ TEST(ResumeDownload, ContinuesFromACheckpointAfterCancellation) {
     EXPECT_EQ(requested_starts, expected_starts);
 }
 
-TEST(ResumeDownload, SingleStreamResumesItsOwnSidecar) {
+TEST_F(ResumeDownload, SingleStreamResumesItsOwnSidecar) {
     const std::string payload = make_payload(2 * kMiB);
     const std::int64_t total = static_cast<std::int64_t>(payload.size());
     const std::int64_t durable = 700 * 1024;
@@ -334,7 +333,7 @@ TEST(ResumeDownload, SingleStreamResumesItsOwnSidecar) {
         return ranged_response(payload);
     });
 
-    DownloadOptions options = make_options(server, "single-resume.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "single-resume.bin");
     options.connections = 1;
     std::vector<std::int64_t> notices;
     options.on_resume = [&notices](std::int64_t bytes) { notices.push_back(bytes); };
@@ -373,7 +372,7 @@ TEST(ResumeDownload, SingleStreamResumesItsOwnSidecar) {
     EXPECT_EQ(notices.front(), durable);
 }
 
-TEST(ResumeDownload, PublishesPeriodicCheckpointsDuringALongTransfer) {
+TEST_F(ResumeDownload, PublishesPeriodicCheckpointsDuringALongTransfer) {
     const std::string payload = make_payload(4 * kMiB);
     HttpTestServer server([&payload](const Request&) {
         Response response = ranged_response(payload);
@@ -382,7 +381,7 @@ TEST(ResumeDownload, PublishesPeriodicCheckpointsDuringALongTransfer) {
         return response;
     });
 
-    DownloadOptions options = make_options(server, "periodic.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "periodic.bin");
     options.connections = 2;
 
     std::atomic<bool> stop{false};
@@ -426,7 +425,7 @@ TEST(ResumeDownload, PublishesPeriodicCheckpointsDuringALongTransfer) {
     EXPECT_TRUE(saw_incomplete.load());
 }
 
-TEST(ResumeDownload, RedirectTargetMayChangeWhileTheOriginalUrlResumes) {
+TEST_F(ResumeDownload, RedirectTargetMayChangeWhileTheOriginalUrlResumes) {
     const std::string payload = make_payload(kPayloadSize);
     std::atomic<int> version{1};
     CapturedRequests captured;
@@ -445,7 +444,7 @@ TEST(ResumeDownload, RedirectTargetMayChangeWhileTheOriginalUrlResumes) {
 
     DownloadOptions options;
     options.url = server.url("/start");
-    options.output_path = to_utf8(make_temp_dir() / "redirect.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "redirect.bin");
     options.connections = kConnections;
 
     cancel_first_run(options, static_cast<std::int64_t>(payload.size()));
@@ -482,7 +481,7 @@ TEST(ResumeDownload, RedirectTargetMayChangeWhileTheOriginalUrlResumes) {
     EXPECT_TRUE(saw_segment);
 }
 
-TEST(ResumeDownload, RestartsFromZeroWhenTheEtagChanges) {
+TEST_F(ResumeDownload, RestartsFromZeroWhenTheEtagChanges) {
     const std::string first_payload = make_payload(kPayloadSize);
     const std::string second_payload = make_payload(kPayloadSize, 0x2545f4914f6cdd1dULL);
     std::atomic<int> version{1};
@@ -495,7 +494,7 @@ TEST(ResumeDownload, RestartsFromZeroWhenTheEtagChanges) {
         return response;
     });
 
-    DownloadOptions options = make_options(server, "etag-change.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "etag-change.bin");
     cancel_first_run(options, static_cast<std::int64_t>(first_payload.size()));
 
     version.store(2);
@@ -511,7 +510,7 @@ TEST(ResumeDownload, RestartsFromZeroWhenTheEtagChanges) {
     EXPECT_FALSE(file_exists(flowget::resume_sidecar_path(options.output_path)));
 }
 
-TEST(ResumeDownload, UsesLastModifiedForIfRangeWhenTheEtagIsWeak) {
+TEST_F(ResumeDownload, UsesLastModifiedForIfRangeWhenTheEtagIsWeak) {
     const std::string payload = make_payload(kPayloadSize);
     CapturedRequests captured;
     HttpTestServer server([&payload, &captured](const Request& request) {
@@ -522,7 +521,7 @@ TEST(ResumeDownload, UsesLastModifiedForIfRangeWhenTheEtagIsWeak) {
         return response;
     });
 
-    DownloadOptions options = make_options(server, "weak-etag.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "weak-etag.bin");
     cancel_first_run(options, static_cast<std::int64_t>(payload.size()));
     captured.clear();
 
@@ -549,7 +548,7 @@ TEST(ResumeDownload, UsesLastModifiedForIfRangeWhenTheEtagIsWeak) {
     EXPECT_TRUE(saw_segment);
 }
 
-TEST(ResumeDownload, WithoutAValidatorNoCheckpointIsWrittenAndTheNextRunStartsFresh) {
+TEST_F(ResumeDownload, WithoutAValidatorNoCheckpointIsWrittenAndTheNextRunStartsFresh) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload](const Request&) {
         Response response;
@@ -560,7 +559,7 @@ TEST(ResumeDownload, WithoutAValidatorNoCheckpointIsWrittenAndTheNextRunStartsFr
         return response;
     });
 
-    DownloadOptions options = make_options(server, "no-validator.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "no-validator.bin");
     cancel_first_run(options, static_cast<std::int64_t>(payload.size()));
     EXPECT_FALSE(file_exists(flowget::resume_sidecar_path(options.output_path)));
 
@@ -573,7 +572,7 @@ TEST(ResumeDownload, WithoutAValidatorNoCheckpointIsWrittenAndTheNextRunStartsFr
     EXPECT_EQ(read_file(options.output_path), payload);
 }
 
-TEST(ResumeDownload, DiscardsCorruptSidecarsAndDownloadsFresh) {
+TEST_F(ResumeDownload, DiscardsCorruptSidecarsAndDownloadsFresh) {
     const std::string payload = make_payload(kPayloadSize);
     const auto total = static_cast<std::int64_t>(payload.size());
     HttpTestServer server([&payload](const Request&) { return ranged_response(payload); });
@@ -603,7 +602,7 @@ TEST(ResumeDownload, DiscardsCorruptSidecarsAndDownloadsFresh) {
         DownloadOptions options;
         options.url = url;
         options.output_path =
-            to_utf8(make_temp_dir() / ("corrupt-" + std::to_string(index) + ".bin"));
+            to_utf8(temp_dir_.path() / ("corrupt-" + std::to_string(index) + ".bin"));
         options.connections = kConnections;
         preallocate_file(options.output_path, total);
         write_sidecar(options.output_path, variants[index]);
@@ -620,7 +619,7 @@ TEST(ResumeDownload, DiscardsCorruptSidecarsAndDownloadsFresh) {
     }
 }
 
-TEST(ResumeDownload, RestartsWhenThePartialFileIsMissingOrHasTheWrongSize) {
+TEST_F(ResumeDownload, RestartsWhenThePartialFileIsMissingOrHasTheWrongSize) {
     const std::string payload = make_payload(kPayloadSize);
     const auto total = static_cast<std::int64_t>(payload.size());
     HttpTestServer server([&payload](const Request&) { return ranged_response(payload); });
@@ -632,7 +631,7 @@ TEST(ResumeDownload, RestartsWhenThePartialFileIsMissingOrHasTheWrongSize) {
         DownloadOptions options;
         options.url = url;
         options.output_path =
-            to_utf8(make_temp_dir() / (create_file ? "wrong-size.bin" : "missing.bin"));
+            to_utf8(temp_dir_.path() / (create_file ? "wrong-size.bin" : "missing.bin"));
         options.connections = kConnections;
         if (create_file) {
             preallocate_file(options.output_path, total / 2);
@@ -651,7 +650,7 @@ TEST(ResumeDownload, RestartsWhenThePartialFileIsMissingOrHasTheWrongSize) {
     }
 }
 
-TEST(ResumeDownload, AlreadyCompleteOutputNeedsNoRequest) {
+TEST_F(ResumeDownload, AlreadyCompleteOutputNeedsNoRequest) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([](const Request&) {
         Response response;
@@ -659,7 +658,7 @@ TEST(ResumeDownload, AlreadyCompleteOutputNeedsNoRequest) {
         return response;
     });
 
-    DownloadOptions options = make_options(server, "complete.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "complete.bin");
     write_file(options.output_path, payload);
 
     ResumeState state;
@@ -688,7 +687,7 @@ TEST(ResumeDownload, AlreadyCompleteOutputNeedsNoRequest) {
     EXPECT_FALSE(file_exists(flowget::resume_sidecar_path(options.output_path)));
 }
 
-TEST(ResumeDownload, ResumeFalseDeletesTheSidecarAndStartsOver) {
+TEST_F(ResumeDownload, ResumeFalseDeletesTheSidecarAndStartsOver) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload](const Request&) {
         Response response = ranged_response(payload);
@@ -696,7 +695,7 @@ TEST(ResumeDownload, ResumeFalseDeletesTheSidecarAndStartsOver) {
         return response;
     });
 
-    DownloadOptions options = make_options(server, "no-resume.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "no-resume.bin");
     cancel_first_run(options, static_cast<std::int64_t>(payload.size()));
     ASSERT_TRUE(file_exists(flowget::resume_sidecar_path(options.output_path)));
 
@@ -711,7 +710,7 @@ TEST(ResumeDownload, ResumeFalseDeletesTheSidecarAndStartsOver) {
     EXPECT_FALSE(file_exists(flowget::resume_sidecar_path(options.output_path)));
 }
 
-TEST(ResumeDownload, FallsBackToASingleStreamOnContentLengthMismatch) {
+TEST_F(ResumeDownload, FallsBackToASingleStreamOnContentLengthMismatch) {
     const std::string payload = make_payload(kPayloadSize);
     std::atomic<bool> lie{false};
     HttpTestServer server([&payload, &lie](const Request& request) {
@@ -724,7 +723,7 @@ TEST(ResumeDownload, FallsBackToASingleStreamOnContentLengthMismatch) {
         return response;
     });
 
-    DownloadOptions options = make_options(server, "bad-length.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "bad-length.bin");
     cancel_first_run(options, static_cast<std::int64_t>(payload.size()));
     lie.store(true);
 
@@ -740,7 +739,7 @@ TEST(ResumeDownload, FallsBackToASingleStreamOnContentLengthMismatch) {
     EXPECT_FALSE(file_exists(flowget::resume_sidecar_path(options.output_path)));
 }
 
-TEST(ResumeDownload, AChangedRepresentationCostsOneReplanThenASingleStream) {
+TEST_F(ResumeDownload, AChangedRepresentationCostsOneReplanThenASingleStream) {
     const std::string payload = make_payload(kPayloadSize);
     std::atomic<bool> reject_resume{false};
     std::atomic<int> rejected{0};
@@ -759,7 +758,7 @@ TEST(ResumeDownload, AChangedRepresentationCostsOneReplanThenASingleStream) {
         return response;
     });
 
-    DownloadOptions options = make_options(server, "changed.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "changed.bin");
     cancel_first_run(options, static_cast<std::int64_t>(payload.size()));
     reject_resume.store(true);
 

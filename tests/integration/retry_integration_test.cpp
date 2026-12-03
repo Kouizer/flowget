@@ -11,6 +11,7 @@
 #include <flowget/single_stream_download.h>
 
 #include "support/http_test_server.h"
+#include "support/temp_dir.h"
 
 #include <algorithm>
 #include <atomic>
@@ -58,15 +59,6 @@ std::string make_payload(std::size_t size) {
     return payload;
 }
 
-std::filesystem::path make_temp_dir() {
-    static std::atomic<int> counter{0};
-    const std::filesystem::path directory =
-        std::filesystem::current_path() / "tmp" / ("retry-" + std::to_string(counter.fetch_add(1)));
-    std::filesystem::remove_all(directory);
-    std::filesystem::create_directories(directory);
-    return directory;
-}
-
 std::string to_utf8(const std::filesystem::path& path) {
     const std::u8string value = path.u8string();
     return std::string{value.begin(), value.end()};
@@ -103,13 +95,25 @@ flowget::RetrySettings fast_retry() {
     return settings;
 }
 
-DownloadOptions make_options(const HttpTestServer& server, std::string_view name) {
+DownloadOptions make_options(const HttpTestServer& server,
+                             const std::filesystem::path& directory,
+                             std::string_view name) {
     DownloadOptions options;
     options.url = server.url("/" + std::string{name});
-    options.output_path = to_utf8(make_temp_dir() / std::string{name});
+    options.output_path = to_utf8(directory / std::string{name});
     options.retry = fast_retry();
     return options;
 }
+
+class RetrySingleStream : public ::testing::Test {
+protected:
+    flowget::test::TempDir temp_dir_;
+};
+
+class RetryEightConnections : public ::testing::Test {
+protected:
+    flowget::test::TempDir temp_dir_;
+};
 
 // Start of the `Range: bytes=<start>-` request, when present.
 std::optional<std::int64_t> range_start(const Request& request) {
@@ -150,7 +154,7 @@ struct CapturedRequests {
 // publishes the durable prefix before retrying.
 constexpr std::size_t kDropAfterBytes = 256 * kKiB;
 
-TEST(RetrySingleStream, DroppedTransferResumesFromDone) {
+TEST_F(RetrySingleStream, DroppedTransferResumesFromDone) {
     const std::string payload = make_payload(2 * kMiB);
     CapturedRequests captured;
     HttpTestServer server([&payload, &captured](const Request& request) {
@@ -167,7 +171,7 @@ TEST(RetrySingleStream, DroppedTransferResumesFromDone) {
 
     HttpClient client;
     SingleStreamDownloader downloader{client};
-    DownloadOptions options = make_options(server, "resume-from-done.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "resume-from-done.bin");
 
     const DownloadSummary summary = downloader.download(options);
 
@@ -187,7 +191,7 @@ TEST(RetrySingleStream, DroppedTransferResumesFromDone) {
     EXPECT_NE(requests[1].headers.count("if-range"), 0U);
 }
 
-TEST(RetrySingleStream, TwentyDisconnectsWithProgressComplete) {
+TEST_F(RetrySingleStream, TwentyDisconnectsWithProgressComplete) {
     // 8 MiB and 20 drops of 256 KiB: every attempt advances the durable high-water by at least
     // kProgressResetBytes, so the retry budget is reset each time and the 21st request completes.
     const std::string payload = make_payload(8 * kMiB);
@@ -204,7 +208,7 @@ TEST(RetrySingleStream, TwentyDisconnectsWithProgressComplete) {
 
     HttpClient client;
     SingleStreamDownloader downloader{client};
-    DownloadOptions options = make_options(server, "twenty-drops.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "twenty-drops.bin");
 
     const DownloadSummary summary = downloader.download(options);
 
@@ -215,7 +219,7 @@ TEST(RetrySingleStream, TwentyDisconnectsWithProgressComplete) {
     EXPECT_FALSE(sidecar_exists(options.output_path));
 }
 
-TEST(RetrySingleStream, RetryAfterZeroCompletes) {
+TEST_F(RetrySingleStream, RetryAfterZeroCompletes) {
     const std::string payload = make_payload(128 * kKiB);
     HttpTestServer server([&payload](const Request& request) {
         Response response;
@@ -231,7 +235,7 @@ TEST(RetrySingleStream, RetryAfterZeroCompletes) {
 
     HttpClient client;
     SingleStreamDownloader downloader{client};
-    DownloadOptions options = make_options(server, "retry-after-zero.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "retry-after-zero.bin");
 
     const DownloadSummary summary = downloader.download(options);
 
@@ -240,7 +244,7 @@ TEST(RetrySingleStream, RetryAfterZeroCompletes) {
     EXPECT_EQ(read_file(options.output_path), payload);
 }
 
-TEST(RetrySingleStream, ServiceUnavailableWaitsAtLeastOneSecond) {
+TEST_F(RetrySingleStream, ServiceUnavailableWaitsAtLeastOneSecond) {
     const std::string payload = make_payload(64 * kKiB);
     HttpTestServer server([&payload](const Request& request) {
         Response response;
@@ -256,7 +260,7 @@ TEST(RetrySingleStream, ServiceUnavailableWaitsAtLeastOneSecond) {
 
     HttpClient client;
     SingleStreamDownloader downloader{client};
-    DownloadOptions options = make_options(server, "retry-after-one.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "retry-after-one.bin");
 
     const auto started = std::chrono::steady_clock::now();
     const DownloadSummary summary = downloader.download(options);
@@ -269,7 +273,7 @@ TEST(RetrySingleStream, ServiceUnavailableWaitsAtLeastOneSecond) {
     EXPECT_EQ(read_file(options.output_path), payload);
 }
 
-TEST(RetrySingleStream, ServerErrorIsRetried) {
+TEST_F(RetrySingleStream, ServerErrorIsRetried) {
     const std::string payload = make_payload(64 * kKiB);
     HttpTestServer server([&payload](const Request& request) {
         Response response;
@@ -284,7 +288,7 @@ TEST(RetrySingleStream, ServerErrorIsRetried) {
 
     HttpClient client;
     SingleStreamDownloader downloader{client};
-    DownloadOptions options = make_options(server, "server-error.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "server-error.bin");
 
     const DownloadSummary summary = downloader.download(options);
 
@@ -293,7 +297,7 @@ TEST(RetrySingleStream, ServerErrorIsRetried) {
     EXPECT_EQ(read_file(options.output_path), payload);
 }
 
-TEST(RetrySingleStream, NotFoundIsNotRetried) {
+TEST_F(RetrySingleStream, NotFoundIsNotRetried) {
     HttpTestServer server([](const Request&) {
         Response response;
         response.status = 404;
@@ -303,7 +307,7 @@ TEST(RetrySingleStream, NotFoundIsNotRetried) {
 
     HttpClient client;
     SingleStreamDownloader downloader{client};
-    DownloadOptions options = make_options(server, "not-found.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "not-found.bin");
 
     const DownloadSummary summary = downloader.download(options);
 
@@ -314,7 +318,7 @@ TEST(RetrySingleStream, NotFoundIsNotRetried) {
     EXPECT_FALSE(file_exists(options.output_path));
 }
 
-TEST(RetrySingleStream, FirstRequest403IsPermanent) {
+TEST_F(RetrySingleStream, FirstRequest403IsPermanent) {
     HttpTestServer server([](const Request&) {
         Response response;
         response.status = 403;
@@ -324,7 +328,7 @@ TEST(RetrySingleStream, FirstRequest403IsPermanent) {
 
     HttpClient client;
     SingleStreamDownloader downloader{client};
-    DownloadOptions options = make_options(server, "forbidden.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "forbidden.bin");
 
     const DownloadSummary summary = downloader.download(options);
 
@@ -335,7 +339,7 @@ TEST(RetrySingleStream, FirstRequest403IsPermanent) {
     EXPECT_FALSE(file_exists(options.output_path));
 }
 
-TEST(RetrySingleStream, 403AfterProgressIsRetriedAsThrottle) {
+TEST_F(RetrySingleStream, 403AfterProgressIsRetriedAsThrottle) {
     const std::string payload = make_payload(1 * kMiB);
     CapturedRequests captured;
     HttpTestServer server([&payload, &captured](const Request& request) {
@@ -361,7 +365,7 @@ TEST(RetrySingleStream, 403AfterProgressIsRetriedAsThrottle) {
 
     HttpClient client;
     SingleStreamDownloader downloader{client};
-    DownloadOptions options = make_options(server, "throttle-after-progress.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "throttle-after-progress.bin");
 
     const DownloadSummary summary = downloader.download(options);
 
@@ -377,7 +381,7 @@ TEST(RetrySingleStream, 403AfterProgressIsRetriedAsThrottle) {
     EXPECT_TRUE(range_start(requests[2]).has_value());
 }
 
-TEST(RetrySingleStream, RetryAfterOverSixtySecondsIsCappedAndLogged) {
+TEST_F(RetrySingleStream, RetryAfterOverSixtySecondsIsCappedAndLogged) {
     // The production cap is 60 s (covered by the unit test); this run lowers it to 40 ms so the
     // suite does not wait a minute while still exercising the same clip + warn path.
     const std::string payload = make_payload(64 * kKiB);
@@ -395,7 +399,7 @@ TEST(RetrySingleStream, RetryAfterOverSixtySecondsIsCappedAndLogged) {
 
     HttpClient client;
     SingleStreamDownloader downloader{client};
-    DownloadOptions options = make_options(server, "retry-after-cap.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "retry-after-cap.bin");
     options.retry.retry_after_cap = std::chrono::milliseconds{40};
 
     std::ostringstream captured_log;
@@ -423,7 +427,7 @@ TEST(RetrySingleStream, RetryAfterOverSixtySecondsIsCappedAndLogged) {
     EXPECT_EQ(occurrences, 1U) << log;
 }
 
-TEST(RetrySingleStream, ServerIgnoringRangeAndDroppingTerminates) {
+TEST_F(RetrySingleStream, ServerIgnoringRangeAndDroppingTerminates) {
     // Every answer is 200 and restarts from byte zero; the server is never allowed to reset the
     // retry budget by rewriting the same prefix. The download must fail after the no-progress
     // budget instead of looping forever.
@@ -439,7 +443,7 @@ TEST(RetrySingleStream, ServerIgnoringRangeAndDroppingTerminates) {
 
     HttpClient client;
     SingleStreamDownloader downloader{client};
-    DownloadOptions options = make_options(server, "ignores-range-drops.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "ignores-range-drops.bin");
 
     const auto started = std::chrono::steady_clock::now();
     const DownloadSummary summary = downloader.download(options);
@@ -453,7 +457,7 @@ TEST(RetrySingleStream, ServerIgnoringRangeAndDroppingTerminates) {
     EXPECT_LE(server.request_count(), 7U);
 }
 
-TEST(RetrySingleStream, ServerAlwaysContradictsTheSidecarTerminates) {
+TEST_F(RetrySingleStream, ServerAlwaysContradictsTheSidecarTerminates) {
     // A server that answers every ranged request with a 206 for the wrong range and every plain
     // request with a partial body used to reset the budget through the free restart_fresh path:
     // each cycle wrote another 128 KiB, published a checkpoint, and the next resume restarted
@@ -482,7 +486,7 @@ TEST(RetrySingleStream, ServerAlwaysContradictsTheSidecarTerminates) {
 
     HttpClient client;
     SingleStreamDownloader downloader{client};
-    DownloadOptions options = make_options(server, "contradicting-sidecar.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "contradicting-sidecar.bin");
 
     // A valid sidecar with 1 MiB durable: the first attempt really is a resume.
     const std::int64_t durable = 1 * kMiB;
@@ -513,7 +517,7 @@ TEST(RetrySingleStream, ServerAlwaysContradictsTheSidecarTerminates) {
     EXPECT_NE(summary.message.find("contradict"), std::string::npos) << summary.message;
 }
 
-TEST(RetrySingleStream, ValidatorlessDropStartsFromZero) {
+TEST_F(RetrySingleStream, ValidatorlessDropStartsFromZero) {
     const std::string payload = make_payload(512 * kKiB);
     CapturedRequests captured;
     HttpTestServer server([&payload, &captured](const Request& request) {
@@ -529,7 +533,7 @@ TEST(RetrySingleStream, ValidatorlessDropStartsFromZero) {
 
     HttpClient client;
     SingleStreamDownloader downloader{client};
-    DownloadOptions options = make_options(server, "no-validator.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "no-validator.bin");
 
     const DownloadSummary summary = downloader.download(options);
 
@@ -547,7 +551,7 @@ TEST(RetrySingleStream, ValidatorlessDropStartsFromZero) {
 // The 8-connection entry point probes first and, for a file below the minimum segment size, falls
 // back to the single stream. Both the authoritative probe request and the fallback stream must
 // retry, and the stream must resume from its durable offset (S6b1 spec, test list).
-TEST(RetryEightConnections, ProbeAndFallbackStreamAreRetried) {
+TEST_F(RetryEightConnections, ProbeAndFallbackStreamAreRetried) {
     const std::string payload = make_payload(512 * kKiB);
     CapturedRequests captured;
     std::atomic<int> probe_attempts{0};
@@ -588,7 +592,7 @@ TEST(RetryEightConnections, ProbeAndFallbackStreamAreRetried) {
 
     HttpClient client;
     flowget::Downloader downloader{client};
-    DownloadOptions options = make_options(server, "eight-connections.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "eight-connections.bin");
     options.connections = 8;
 
     const DownloadSummary summary = downloader.download(options);
@@ -608,7 +612,7 @@ TEST(RetryEightConnections, ProbeAndFallbackStreamAreRetried) {
     EXPECT_NE(requests.back().headers.count("if-range"), 0U);
 }
 
-TEST(RetryEightConnections, ProbePermanentStatusIsNotRetried) {
+TEST_F(RetryEightConnections, ProbePermanentStatusIsNotRetried) {
     std::atomic<int> ranged_attempts{0};
     HttpTestServer server([&ranged_attempts](const Request& request) {
         Response response;
@@ -624,7 +628,7 @@ TEST(RetryEightConnections, ProbePermanentStatusIsNotRetried) {
 
     HttpClient client;
     flowget::Downloader downloader{client};
-    DownloadOptions options = make_options(server, "eight-connections-404.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "eight-connections-404.bin");
     options.connections = 8;
 
     const DownloadSummary summary = downloader.download(options);
@@ -636,7 +640,7 @@ TEST(RetryEightConnections, ProbePermanentStatusIsNotRetried) {
     EXPECT_FALSE(file_exists(options.output_path));
 }
 
-TEST(RetryEightConnections, ProbeExhaustionReportsTheFinalFailure) {
+TEST_F(RetryEightConnections, ProbeExhaustionReportsTheFinalFailure) {
     std::atomic<int> ranged_attempts{0};
     HttpTestServer server([&ranged_attempts](const Request& request) {
         Response response;
@@ -653,7 +657,7 @@ TEST(RetryEightConnections, ProbeExhaustionReportsTheFinalFailure) {
 
     HttpClient client;
     flowget::Downloader downloader{client};
-    DownloadOptions options = make_options(server, "eight-connections-busy.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "eight-connections-busy.bin");
     options.connections = 8;
 
     const DownloadSummary summary = downloader.download(options);

@@ -36,12 +36,13 @@ add_executable(flowget_unit_tests
                unit/rate_limiter_test.cpp
                unit/stall_guard_test.cpp
                unit/rate_limit_arg_test.cpp
-)
+               support/temp_dir.cpp)
 target_link_libraries(flowget_unit_tests PRIVATE FlowGet::core GTest::gtest_main)
 # core/src is on the include path for the internal test seams that are not public API:
 # resume_checkpoint.h (flush-before-publish invariant). Same idea as the integration target.
 # cli/src holds the header-only argument parser; the core library never depends on the CLI.
-target_include_directories(flowget_unit_tests PRIVATE ${PROJECT_SOURCE_DIR}/core/src
+target_include_directories(flowget_unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+                                                      ${PROJECT_SOURCE_DIR}/core/src
                                                       ${PROJECT_SOURCE_DIR}/cli/src)
 
 flowget_set_warnings(flowget_unit_tests)
@@ -58,7 +59,8 @@ add_executable(flowget_integration_tests
                integration/segmented_engine_test.cpp
                integration/resume_download_test.cpp
                integration/stall_test.cpp
-               support/http_test_server.cpp)
+               support/http_test_server.cpp
+               support/temp_dir.cpp)
 # core/src is on the include path for the internal test seams that are not public API: file_replace.h
 # (atomic sidecar writes). Same idea as storage_detail.h, which is public only for tests.
 target_include_directories(flowget_integration_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
@@ -79,7 +81,8 @@ if(FLOWGET_BUILD_CLI)
                    integration/process_resume_test.cpp
                    integration/process_rate_limit_test.cpp
                    support/child_process.cpp
-                   support/http_test_server.cpp)
+                   support/http_test_server.cpp
+                   support/temp_dir.cpp)
     target_include_directories(flowget_process_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
                                                              ${PROJECT_SOURCE_DIR}/core/src)
     target_link_libraries(flowget_process_tests PRIVATE FlowGet::core GTest::gtest_main

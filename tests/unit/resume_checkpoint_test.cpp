@@ -3,6 +3,7 @@
 
 #include "file_replace.h"
 #include "resume_checkpoint.h"
+#include "support/temp_dir.h"
 
 #include <cstddef>
 #include <filesystem>
@@ -83,15 +84,6 @@ private:
     bool open_ = false;
 };
 
-std::filesystem::path make_temp_dir() {
-    const std::filesystem::path directory =
-        std::filesystem::current_path() / "resume_checkpoint_artifacts";
-    std::error_code error;
-    std::filesystem::remove_all(directory, error);
-    std::filesystem::create_directories(directory, error);
-    return directory;
-}
-
 // Sidecar reads go through the same IStorage read_only path the engine uses
 // (FILE_SHARE_READ|WRITE|DELETE); an ifstream would not share delete on Windows.
 std::string read_text(const std::filesystem::path& path) {
@@ -121,7 +113,8 @@ ResumeState sample_state() {
 }
 
 TEST(ResumeCheckpoint, FlushesTheDataBeforePublishingTheSidecar) {
-    const std::filesystem::path sidecar = make_temp_dir() / "out.bin.flowget";
+    const flowget::test::TempDir temp_dir;
+    const std::filesystem::path sidecar = temp_dir.path() / "out.bin.flowget";
     FakeStorage storage;
     const ResumeState state = sample_state();
 
@@ -139,7 +132,8 @@ TEST(ResumeCheckpoint, FlushesTheDataBeforePublishingTheSidecar) {
 }
 
 TEST(ResumeCheckpoint, FlushFailureLeavesThePreviousSidecarUntouched) {
-    const std::filesystem::path sidecar = make_temp_dir() / "out.bin.flowget";
+    const flowget::test::TempDir temp_dir;
+    const std::filesystem::path sidecar = temp_dir.path() / "out.bin.flowget";
     write_text(sidecar, "previous sidecar\n");
 
     FakeStorage storage;

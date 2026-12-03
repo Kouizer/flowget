@@ -135,8 +135,13 @@ sınırı `max(%10, +500 ms)` oldu (sanitizer %30). Windows `ctest` 3/3 (115,84 
 PASSED (11,7 min), tidy 4 = baseline; yeni süreç testleri Windows + ASan 20×, `*RateLimit*` 20×,
 ayrıştırıcı 50× flake 0. Plan + kanıt + commit listesi: [S6d.md](archive/S6d.md).
 
-## S6e — ertelenenler
+## S6e — ölçümler ve S6 kapanışı (devam ediyor)
 
+- [x] **Adım 0 — test geçici klasörleri:** entegrasyon/birim testleri RAII `TempDir`
+      (`tests/support/temp_dir.*`) kullanıyor; başarıda siliniyor, `HasFailure()` ise kalıyor.
+      Eski artıklar silindikten sonra tam `ctest` sonrası `build/windows-x64/tests/tmp` **0 dosya /
+      0 bayt**, depo kökü `tmp\` **yok**. Windows `ctest` 3/3 (114,35 s), üç Linux preset PASSED
+      (11,5 min), tidy **4 = baseline**; eski boyutlar 6.199.781.560 / 516.423.680 bayt.
 - [ ] Limiter yükünün **gerçek** ölçümü: CLI `--rate-limit 4G`, aynı ikili, eşleşmiş A/B, ≥30 çift,
       %95 GA. (S6c'deki 1,2176 oranı P1'in hatalı 16 KiB tampon tavanından geliyordu; tavan
       2026-12-02'de kaldırıldı, ön kanıt bu yüzden geçersiz sayılır.)

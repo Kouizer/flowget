@@ -2,7 +2,6 @@
 
 #include <flowget/sha256.h>
 
-#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -28,19 +27,6 @@ extern char** environ;
 #endif
 
 namespace flowget::test {
-
-namespace {
-
-std::filesystem::path make_temp_dir() {
-    static std::atomic<int> counter{0};
-    const std::filesystem::path directory = std::filesystem::current_path() / "tmp" /
-                                            ("process-" + std::to_string(counter.fetch_add(1)));
-    std::filesystem::remove_all(directory);
-    std::filesystem::create_directories(directory);
-    return directory;
-}
-
-} // namespace
 
 std::string make_payload(std::size_t size, std::uint64_t seed) {
     std::string payload(size, '\0');
@@ -69,15 +55,6 @@ std::filesystem::path cli_path() {
     path.make_preferred();
 #endif
     return path;
-}
-
-TempDir::TempDir() : path_(make_temp_dir()) {}
-
-TempDir::~TempDir() {
-    if (!::testing::Test::HasFailure()) {
-        std::error_code ignored;
-        std::filesystem::remove_all(path_, ignored);
-    }
 }
 
 std::string read_text_file(const std::filesystem::path& path) {

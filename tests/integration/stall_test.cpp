@@ -6,6 +6,7 @@
 
 #include "segmented_download.h"
 #include "support/http_test_server.h"
+#include "support/temp_dir.h"
 
 #include <atomic>
 #include <chrono>
@@ -48,15 +49,6 @@ std::string make_payload(std::size_t size) {
     return payload;
 }
 
-std::filesystem::path make_temp_dir() {
-    static std::atomic<int> counter{0};
-    const std::filesystem::path directory =
-        std::filesystem::current_path() / "tmp" / ("stall-" + std::to_string(counter.fetch_add(1)));
-    std::filesystem::remove_all(directory);
-    std::filesystem::create_directories(directory);
-    return directory;
-}
-
 std::string to_utf8(const std::filesystem::path& path) {
     const std::u8string value = path.u8string();
     return std::string{value.begin(), value.end()};
@@ -93,7 +85,8 @@ TEST(StallTest, StalledAfterHeadersTimesOut) {
         return response;
     }};
 
-    const std::filesystem::path directory = make_temp_dir();
+    const flowget::test::TempDir temp_dir;
+    const std::filesystem::path& directory = temp_dir.path();
     DownloadOptions options;
     options.url = server.url("/stalled.bin");
     options.output_path = to_utf8(directory / "stalled.bin");
@@ -132,7 +125,8 @@ TEST(StallTest, OneStalledSegmentIsRetriedWhileOthersStream) {
         return response;
     }};
 
-    const std::filesystem::path directory = make_temp_dir();
+    const flowget::test::TempDir temp_dir;
+    const std::filesystem::path& directory = temp_dir.path();
     const std::string output = to_utf8(directory / "segmented.bin");
     DownloadOptions options;
     options.url = server.url("/segmented.bin");

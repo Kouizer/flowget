@@ -6,6 +6,7 @@
 #include <flowget/storage.h>
 
 #include "support/http_test_server.h"
+#include "support/temp_dir.h"
 #include "support/timing.h"
 
 #include <algorithm>
@@ -52,15 +53,6 @@ std::string make_payload(std::size_t size) {
         byte = static_cast<char>(state & 0xFFU);
     }
     return payload;
-}
-
-std::filesystem::path make_temp_dir() {
-    static std::atomic<int> counter{0};
-    const std::filesystem::path directory = std::filesystem::current_path() / "tmp" /
-                                            ("segmented-" + std::to_string(counter.fetch_add(1)));
-    std::filesystem::remove_all(directory);
-    std::filesystem::create_directories(directory);
-    return directory;
 }
 
 std::string to_utf8(const std::filesystem::path& path) {
@@ -136,15 +128,22 @@ std::string content_range_for(const ByteRange& range, std::size_t total) {
            std::to_string(total);
 }
 
-DownloadOptions make_options(const HttpTestServer& server, const std::string& file_name) {
+DownloadOptions make_options(const HttpTestServer& server,
+                             const std::filesystem::path& directory,
+                             const std::string& file_name) {
     DownloadOptions options;
     options.url = server.url("/" + file_name);
-    options.output_path = to_utf8(make_temp_dir() / file_name);
+    options.output_path = to_utf8(directory / file_name);
     options.connections = kConnections;
     return options;
 }
 
-TEST(SegmentedDownload, DownloadsRangesInParallel) {
+class SegmentedDownload : public ::testing::Test {
+protected:
+    flowget::test::TempDir temp_dir_;
+};
+
+TEST_F(SegmentedDownload, DownloadsRangesInParallel) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload](const Request&) {
         Response response;
@@ -159,7 +158,7 @@ TEST(SegmentedDownload, DownloadsRangesInParallel) {
     HttpClient client;
     Downloader downloader{client};
 
-    DownloadOptions options = make_options(server, "parallel.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "parallel.bin");
     std::vector<DownloadProgress> progress;
     const DownloadSummary summary = downloader.download(
         options, [&progress](const DownloadProgress& update) { progress.push_back(update); });
@@ -181,7 +180,7 @@ TEST(SegmentedDownload, DownloadsRangesInParallel) {
     EXPECT_EQ(progress.back().total_bytes, static_cast<std::int64_t>(payload.size()));
 }
 
-TEST(SegmentedDownload, SingleConnectionSkipsProbe) {
+TEST_F(SegmentedDownload, SingleConnectionSkipsProbe) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload](const Request&) {
         Response response;
@@ -194,7 +193,7 @@ TEST(SegmentedDownload, SingleConnectionSkipsProbe) {
     HttpClient client;
     Downloader downloader{client};
 
-    DownloadOptions options = make_options(server, "single.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "single.bin");
     options.connections = 1;
     const DownloadSummary summary = downloader.download(options);
 
@@ -205,7 +204,7 @@ TEST(SegmentedDownload, SingleConnectionSkipsProbe) {
     EXPECT_EQ(read_file(options.output_path), payload);
 }
 
-TEST(SegmentedDownload, FallsBackWhenProbeIgnoresRange) {
+TEST_F(SegmentedDownload, FallsBackWhenProbeIgnoresRange) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload](const Request&) {
         Response response;
@@ -218,7 +217,7 @@ TEST(SegmentedDownload, FallsBackWhenProbeIgnoresRange) {
     HttpClient client;
     Downloader downloader{client};
 
-    DownloadOptions options = make_options(server, "no-range.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "no-range.bin");
     const DownloadSummary summary = downloader.download(options);
 
     ASSERT_TRUE(summary.ok()) << summary.message;
@@ -229,7 +228,7 @@ TEST(SegmentedDownload, FallsBackWhenProbeIgnoresRange) {
     EXPECT_EQ(read_file(options.output_path), payload);
 }
 
-TEST(SegmentedDownload, FallsBackWhenSegmentAnswersWith200) {
+TEST_F(SegmentedDownload, FallsBackWhenSegmentAnswersWith200) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload](const Request& request) {
         Response response;
@@ -248,7 +247,7 @@ TEST(SegmentedDownload, FallsBackWhenSegmentAnswersWith200) {
     HttpClient client;
     Downloader downloader{client};
 
-    DownloadOptions options = make_options(server, "segment-200.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "segment-200.bin");
     const DownloadSummary summary = downloader.download(options);
 
     ASSERT_TRUE(summary.ok()) << summary.message;
@@ -262,7 +261,9 @@ TEST(SegmentedDownload, FallsBackWhenSegmentAnswersWith200) {
 // S6b2 (§2 D): a segment that answers a retryable status is retried in place; only a semantic
 // mismatch or a permanent status still falls back to the single stream. These tests replace the
 // pins from commit 78e56a7, which recorded the pre-S6b2 "any non-206 is a mismatch" behaviour.
-void expect_segment_status_is_retried(int status, std::string retry_after = {}) {
+void expect_segment_status_is_retried(const std::filesystem::path& directory,
+                                      int status,
+                                      std::string retry_after = {}) {
     const std::string payload = make_payload(kPayloadSize);
     std::atomic<int> failed{0};
     HttpTestServer server(
@@ -301,7 +302,8 @@ void expect_segment_status_is_retried(int status, std::string retry_after = {}) 
     HttpClient client;
     Downloader downloader{client};
 
-    DownloadOptions options = make_options(server, "segment-" + std::to_string(status) + ".bin");
+    DownloadOptions options =
+        make_options(server, directory, "segment-" + std::to_string(status) + ".bin");
     const auto started = std::chrono::steady_clock::now();
     const DownloadSummary summary = downloader.download(options);
     const auto elapsed = std::chrono::steady_clock::now() - started;
@@ -317,37 +319,37 @@ void expect_segment_status_is_retried(int status, std::string retry_after = {}) 
     }
 }
 
-TEST(SegmentedDownload, RetriesWhenSegmentAnswers503) {
+TEST_F(SegmentedDownload, RetriesWhenSegmentAnswers503) {
     // Retry-After is honoured by the segmented engine too, not only by the single stream.
-    expect_segment_status_is_retried(503, "1");
+    expect_segment_status_is_retried(temp_dir_.path(), 503, "1");
 }
 
-TEST(SegmentedDownload, RetriesWhenSegmentAnswers429) {
-    expect_segment_status_is_retried(429);
+TEST_F(SegmentedDownload, RetriesWhenSegmentAnswers429) {
+    expect_segment_status_is_retried(temp_dir_.path(), 429);
 }
 
-TEST(SegmentedDownload, RetriesWhenSegmentAnswers408) {
-    expect_segment_status_is_retried(408);
+TEST_F(SegmentedDownload, RetriesWhenSegmentAnswers408) {
+    expect_segment_status_is_retried(temp_dir_.path(), 408);
 }
 
-TEST(SegmentedDownload, RetriesWhenSegmentAnswers500) {
-    expect_segment_status_is_retried(500);
+TEST_F(SegmentedDownload, RetriesWhenSegmentAnswers500) {
+    expect_segment_status_is_retried(temp_dir_.path(), 500);
 }
 
-TEST(SegmentedDownload, RetriesWhenSegmentAnswers502) {
-    expect_segment_status_is_retried(502);
+TEST_F(SegmentedDownload, RetriesWhenSegmentAnswers502) {
+    expect_segment_status_is_retried(temp_dir_.path(), 502);
 }
 
-TEST(SegmentedDownload, RetriesWhenSegmentAnswers504) {
-    expect_segment_status_is_retried(504);
+TEST_F(SegmentedDownload, RetriesWhenSegmentAnswers504) {
+    expect_segment_status_is_retried(temp_dir_.path(), 504);
 }
 
-TEST(SegmentedDownload, RetriesWhenSegmentAnswers403) {
+TEST_F(SegmentedDownload, RetriesWhenSegmentAnswers403) {
     // The probe already succeeded, so a 403 on a segment is a throttle signal, not a permanent one.
-    expect_segment_status_is_retried(403);
+    expect_segment_status_is_retried(temp_dir_.path(), 403);
 }
 
-TEST(SegmentedDownload, FirstRequest403IsNotRetried) {
+TEST_F(SegmentedDownload, FirstRequest403IsNotRetried) {
     // The probe is the authoritative first request. A 403 there is permanent, so the ranged GET is
     // never retried; the best-effort HEAD is also sent once, which is why the pin counts the
     // ranged requests instead of every request.
@@ -365,7 +367,7 @@ TEST(SegmentedDownload, FirstRequest403IsNotRetried) {
     HttpClient client;
     Downloader downloader{client};
 
-    DownloadOptions options = make_options(server, "segment-forbidden.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "segment-forbidden.bin");
     const DownloadSummary summary = downloader.download(options);
 
     EXPECT_FALSE(summary.ok());
@@ -380,7 +382,7 @@ TEST(SegmentedDownload, FirstRequest403IsNotRetried) {
 
 // A permanent status is not retried: the caller deletes the partial file and fetches the whole
 // resource over one connection, exactly as before S6b2.
-void expect_segment_status_falls_back(int status) {
+void expect_segment_status_falls_back(const std::filesystem::path& directory, int status) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload, status](const Request& request) {
         const std::optional<ByteRange> range = requested_range(request);
@@ -406,7 +408,8 @@ void expect_segment_status_falls_back(int status) {
     HttpClient client;
     Downloader downloader{client};
 
-    DownloadOptions options = make_options(server, "segment-" + std::to_string(status) + ".bin");
+    DownloadOptions options =
+        make_options(server, directory, "segment-" + std::to_string(status) + ".bin");
     const DownloadSummary summary = downloader.download(options);
 
     ASSERT_TRUE(summary.ok()) << summary.message;
@@ -417,15 +420,15 @@ void expect_segment_status_falls_back(int status) {
     EXPECT_EQ(read_file(options.output_path), payload);
 }
 
-TEST(SegmentedDownload, FallsBackWhenSegmentAnswers404) {
-    expect_segment_status_falls_back(404);
+TEST_F(SegmentedDownload, FallsBackWhenSegmentAnswers404) {
+    expect_segment_status_falls_back(temp_dir_.path(), 404);
 }
 
-TEST(SegmentedDownload, FallsBackWhenSegmentAnswers416) {
-    expect_segment_status_falls_back(416);
+TEST_F(SegmentedDownload, FallsBackWhenSegmentAnswers416) {
+    expect_segment_status_falls_back(temp_dir_.path(), 416);
 }
 
-TEST(SegmentedDownload, FallsBackOnContentRangeMismatch) {
+TEST_F(SegmentedDownload, FallsBackOnContentRangeMismatch) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload](const Request& request) {
         Response response;
@@ -445,7 +448,7 @@ TEST(SegmentedDownload, FallsBackOnContentRangeMismatch) {
     HttpClient client;
     Downloader downloader{client};
 
-    DownloadOptions options = make_options(server, "bad-range.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "bad-range.bin");
     const DownloadSummary summary = downloader.download(options);
 
     ASSERT_TRUE(summary.ok()) << summary.message;
@@ -454,7 +457,7 @@ TEST(SegmentedDownload, FallsBackOnContentRangeMismatch) {
     EXPECT_EQ(read_file(options.output_path), payload);
 }
 
-TEST(SegmentedDownload, FallsBackOnContentLengthMismatch) {
+TEST_F(SegmentedDownload, FallsBackOnContentLengthMismatch) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload](const Request& request) {
         Response response;
@@ -471,7 +474,7 @@ TEST(SegmentedDownload, FallsBackOnContentLengthMismatch) {
     HttpClient client;
     Downloader downloader{client};
 
-    DownloadOptions options = make_options(server, "bad-length.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "bad-length.bin");
     const DownloadSummary summary = downloader.download(options);
 
     ASSERT_TRUE(summary.ok()) << summary.message;
@@ -480,7 +483,7 @@ TEST(SegmentedDownload, FallsBackOnContentLengthMismatch) {
     EXPECT_EQ(read_file(options.output_path), payload);
 }
 
-TEST(SegmentedDownload, FallsBackOnEtagMismatch) {
+TEST_F(SegmentedDownload, FallsBackOnEtagMismatch) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload](const Request& request) {
         Response response;
@@ -497,7 +500,7 @@ TEST(SegmentedDownload, FallsBackOnEtagMismatch) {
     HttpClient client;
     Downloader downloader{client};
 
-    DownloadOptions options = make_options(server, "etag.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "etag.bin");
     const DownloadSummary summary = downloader.download(options);
 
     ASSERT_TRUE(summary.ok()) << summary.message;
@@ -506,7 +509,7 @@ TEST(SegmentedDownload, FallsBackOnEtagMismatch) {
     EXPECT_EQ(read_file(options.output_path), payload);
 }
 
-TEST(SegmentedDownload, FallsBackOnShortSegmentBody) {
+TEST_F(SegmentedDownload, FallsBackOnShortSegmentBody) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload](const Request& request) {
         Response response;
@@ -529,7 +532,7 @@ TEST(SegmentedDownload, FallsBackOnShortSegmentBody) {
     HttpClient client;
     Downloader downloader{client};
 
-    DownloadOptions options = make_options(server, "short.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "short.bin");
     const DownloadSummary summary = downloader.download(options);
 
     ASSERT_TRUE(summary.ok()) << summary.message;
@@ -538,7 +541,7 @@ TEST(SegmentedDownload, FallsBackOnShortSegmentBody) {
     EXPECT_EQ(read_file(options.output_path), payload);
 }
 
-TEST(SegmentedDownload, TransportErrorKeepsThePartialFile) {
+TEST_F(SegmentedDownload, TransportErrorKeepsThePartialFile) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload](const Request&) {
         Response response;
@@ -552,7 +555,7 @@ TEST(SegmentedDownload, TransportErrorKeepsThePartialFile) {
     HttpClient client;
     Downloader downloader{client};
 
-    DownloadOptions options = make_options(server, "dropped.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "dropped.bin");
     const DownloadSummary summary = downloader.download(options);
 
     EXPECT_FALSE(summary.ok());
@@ -562,7 +565,7 @@ TEST(SegmentedDownload, TransportErrorKeepsThePartialFile) {
     EXPECT_TRUE(file_exists(options.output_path));
 }
 
-TEST(SegmentedDownload, CancelKeepsThePartialFile) {
+TEST_F(SegmentedDownload, CancelKeepsThePartialFile) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload](const Request&) {
         Response response;
@@ -576,7 +579,7 @@ TEST(SegmentedDownload, CancelKeepsThePartialFile) {
     HttpClient client;
     Downloader downloader{client};
 
-    DownloadOptions options = make_options(server, "cancel.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "cancel.bin");
     std::atomic<bool> cancel{false};
     const DownloadSummary summary = downloader.download(
         options,
@@ -594,7 +597,7 @@ TEST(SegmentedDownload, CancelKeepsThePartialFile) {
     EXPECT_TRUE(file_exists(options.output_path));
 }
 
-TEST(SegmentedDownload, EmptyResourceCreatesEmptyFileWithoutSegments) {
+TEST_F(SegmentedDownload, EmptyResourceCreatesEmptyFileWithoutSegments) {
     HttpTestServer server([](const Request&) {
         Response response;
         response.status = 200;
@@ -606,7 +609,7 @@ TEST(SegmentedDownload, EmptyResourceCreatesEmptyFileWithoutSegments) {
     HttpClient client;
     Downloader downloader{client};
 
-    DownloadOptions options = make_options(server, "empty.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "empty.bin");
     const DownloadSummary summary = downloader.download(options);
 
     ASSERT_TRUE(summary.ok()) << summary.message;
@@ -618,7 +621,7 @@ TEST(SegmentedDownload, EmptyResourceCreatesEmptyFileWithoutSegments) {
     EXPECT_EQ(file_size(options.output_path), 0);
 }
 
-TEST(SegmentedDownload, OverwritesExistingFile) {
+TEST_F(SegmentedDownload, OverwritesExistingFile) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload](const Request&) {
         Response response;
@@ -631,7 +634,7 @@ TEST(SegmentedDownload, OverwritesExistingFile) {
     HttpClient client;
     Downloader downloader{client};
 
-    DownloadOptions options = make_options(server, "overwrite.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "overwrite.bin");
     {
         std::ofstream stale{from_utf8(options.output_path), std::ios::binary};
         stale << std::string(10 * kMiB, 'x');
@@ -646,7 +649,7 @@ TEST(SegmentedDownload, OverwritesExistingFile) {
     EXPECT_EQ(read_file(options.output_path), payload);
 }
 
-TEST(SegmentedDownload, WritesToNonAsciiPath) {
+TEST_F(SegmentedDownload, WritesToNonAsciiPath) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload](const Request&) {
         Response response;
@@ -659,9 +662,9 @@ TEST(SegmentedDownload, WritesToNonAsciiPath) {
     HttpClient client;
     Downloader downloader{client};
 
-    DownloadOptions options = make_options(server, "non-ascii.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "non-ascii.bin");
     const std::filesystem::path directory =
-        make_temp_dir() / std::filesystem::path{u8"İndirilenler"};
+        temp_dir_.path() / std::filesystem::path{u8"İndirilenler"};
     const std::filesystem::path file = directory / std::filesystem::path{u8"İndirilen_çğış.bin"};
     options.output_path = to_utf8(file);
 
@@ -678,7 +681,7 @@ std::string sha256_hex(std::string_view bytes) {
 }
 
 // S6c P6: the shared limiter caps the whole download, however many connections carry it.
-TEST(SegmentedDownload, EightConnectionsShareOneRateLimit) {
+TEST_F(SegmentedDownload, EightConnectionsShareOneRateLimit) {
     constexpr std::int64_t kSize = 8 * kMiB;
     constexpr std::int64_t kRate = 4 * kMiB;
     const std::string payload = make_payload(static_cast<std::size_t>(kSize));
@@ -692,7 +695,7 @@ TEST(SegmentedDownload, EightConnectionsShareOneRateLimit) {
 
     HttpClient client;
     Downloader downloader{client};
-    DownloadOptions options = make_options(server, "rate-8.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "rate-8.bin");
     options.connections = 8;
     auto limiter = std::make_shared<flowget::RateLimiter>(kRate);
     options.rate_limiter = limiter;
@@ -716,7 +719,7 @@ TEST(SegmentedDownload, EightConnectionsShareOneRateLimit) {
 
 // The limiter is global to the download, so the connection count must not change the total speed:
 // one stream and four segments both have to land inside the same P6 band.
-TEST(SegmentedDownload, OneAndFourConnectionsFinishInSimilarTime) {
+TEST_F(SegmentedDownload, OneAndFourConnectionsFinishInSimilarTime) {
     constexpr std::int64_t kSize = 8 * kMiB;
     constexpr std::int64_t kRate = 4 * kMiB;
     const std::string payload = make_payload(static_cast<std::size_t>(kSize));
@@ -732,7 +735,7 @@ TEST(SegmentedDownload, OneAndFourConnectionsFinishInSimilarTime) {
     Downloader downloader{client};
     auto limiter = std::make_shared<flowget::RateLimiter>(kRate);
     const auto run = [&](int connections, const std::string& name) {
-        DownloadOptions options = make_options(server, name);
+        DownloadOptions options = make_options(server, temp_dir_.path(), name);
         options.connections = connections;
         options.rate_limiter = limiter;
         const auto started = std::chrono::steady_clock::now();
@@ -758,7 +761,7 @@ TEST(SegmentedDownload, OneAndFourConnectionsFinishInSimilarTime) {
 }
 
 // A paused transfer must notice Ctrl+C just like a streaming one (S6c P5).
-TEST(SegmentedDownload, CancelsDuringASegmentPauseWithinTwoSeconds) {
+TEST_F(SegmentedDownload, CancelsDuringASegmentPauseWithinTwoSeconds) {
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload](const Request&) {
         Response response;
@@ -770,7 +773,7 @@ TEST(SegmentedDownload, CancelsDuringASegmentPauseWithinTwoSeconds) {
 
     HttpClient client;
     Downloader downloader{client};
-    DownloadOptions options = make_options(server, "rate-cancel.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "rate-cancel.bin");
     options.connections = 8;
     options.rate_limiter = std::make_shared<flowget::RateLimiter>(32 * 1024);
 
@@ -792,7 +795,7 @@ TEST(SegmentedDownload, CancelsDuringASegmentPauseWithinTwoSeconds) {
 
 // A 429 retry wait must not buy a token refill: the transfer resumes at the same rate, so the total
 // time is (size - capacity) / rate plus roughly the Retry-After delay, never less.
-TEST(SegmentedDownload, RetryAfter429StillRespectsTheRate) {
+TEST_F(SegmentedDownload, RetryAfter429StillRespectsTheRate) {
     constexpr std::int64_t kSize = 8 * kMiB;
     constexpr std::int64_t kRate = 4 * kMiB;
     const std::string payload = make_payload(static_cast<std::size_t>(kSize));
@@ -828,7 +831,7 @@ TEST(SegmentedDownload, RetryAfter429StillRespectsTheRate) {
 
     HttpClient client;
     Downloader downloader{client};
-    DownloadOptions options = make_options(server, "rate-429.bin");
+    DownloadOptions options = make_options(server, temp_dir_.path(), "rate-429.bin");
     options.connections = 4;
     auto limiter = std::make_shared<flowget::RateLimiter>(kRate);
     options.rate_limiter = limiter;

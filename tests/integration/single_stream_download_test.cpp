@@ -8,6 +8,7 @@
 
 #include "file_replace.h"
 #include "support/http_test_server.h"
+#include "support/temp_dir.h"
 #include "support/timing.h"
 
 #include <atomic>
@@ -49,15 +50,6 @@ std::string make_payload(std::size_t size) {
         byte = static_cast<char>(state & 0xFFU);
     }
     return payload;
-}
-
-std::filesystem::path make_temp_dir() {
-    static std::atomic<int> counter{0};
-    const std::filesystem::path directory = std::filesystem::current_path() / "tmp" /
-                                            ("download-" + std::to_string(counter.fetch_add(1)));
-    std::filesystem::remove_all(directory);
-    std::filesystem::create_directories(directory);
-    return directory;
 }
 
 // DownloadOptions carries UTF-8 paths (S4), so the tests convert the filesystem paths they build
@@ -192,7 +184,12 @@ private:
     std::unique_ptr<IStorage> inner_;
 };
 
-TEST(SingleStreamDownload, WritesBodyVerbatim) {
+class SingleStreamDownload : public ::testing::Test {
+protected:
+    flowget::test::TempDir temp_dir_;
+};
+
+TEST_F(SingleStreamDownload, WritesBodyVerbatim) {
     const std::string payload = make_payload(1024 * 1024);
     HttpTestServer server([&payload](const flowget::test::Request&) {
         flowget::test::Response response;
@@ -209,7 +206,7 @@ TEST(SingleStreamDownload, WritesBodyVerbatim) {
 
     flowget::DownloadOptions options;
     options.url = server.url("/file.bin");
-    options.output_path = to_utf8(make_temp_dir() / "file.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "file.bin");
 
     const flowget::DownloadSummary summary = downloader.download(options);
 
@@ -222,7 +219,7 @@ TEST(SingleStreamDownload, WritesBodyVerbatim) {
     EXPECT_EQ(read_file(options.output_path), payload);
 }
 
-TEST(SingleStreamDownload, FailsOnHttpErrorStatusAndLeavesNoFile) {
+TEST_F(SingleStreamDownload, FailsOnHttpErrorStatusAndLeavesNoFile) {
     HttpTestServer server([](const flowget::test::Request&) {
         flowget::test::Response response;
         response.status = 404;
@@ -235,7 +232,7 @@ TEST(SingleStreamDownload, FailsOnHttpErrorStatusAndLeavesNoFile) {
 
     flowget::DownloadOptions options;
     options.url = server.url("/missing.bin");
-    options.output_path = to_utf8(make_temp_dir() / "missing.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "missing.bin");
 
     const flowget::DownloadSummary summary = downloader.download(options);
 
@@ -245,7 +242,7 @@ TEST(SingleStreamDownload, FailsOnHttpErrorStatusAndLeavesNoFile) {
     EXPECT_FALSE(file_exists(options.output_path));
 }
 
-TEST(SingleStreamDownload, HandlesChunkedTransferWithoutContentLength) {
+TEST_F(SingleStreamDownload, HandlesChunkedTransferWithoutContentLength) {
     const std::string payload = make_payload(128 * 1024);
     HttpTestServer server([&payload](const flowget::test::Request&) {
         flowget::test::Response response;
@@ -261,7 +258,7 @@ TEST(SingleStreamDownload, HandlesChunkedTransferWithoutContentLength) {
 
     flowget::DownloadOptions options;
     options.url = server.url("/chunked.bin");
-    options.output_path = to_utf8(make_temp_dir() / "chunked.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "chunked.bin");
 
     const flowget::DownloadSummary summary = downloader.download(options);
 
@@ -273,7 +270,7 @@ TEST(SingleStreamDownload, HandlesChunkedTransferWithoutContentLength) {
     EXPECT_FALSE(file_exists(flowget::resume_sidecar_path(options.output_path)));
 }
 
-TEST(SingleStreamDownload, FollowsRedirects) {
+TEST_F(SingleStreamDownload, FollowsRedirects) {
     const std::string payload = make_payload(4096);
     HttpTestServer server([&payload](const flowget::test::Request& request) {
         flowget::test::Response response;
@@ -292,7 +289,7 @@ TEST(SingleStreamDownload, FollowsRedirects) {
 
     flowget::DownloadOptions options;
     options.url = server.url("/redirect");
-    options.output_path = to_utf8(make_temp_dir() / "final.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "final.bin");
 
     const flowget::DownloadSummary summary = downloader.download(options);
 
@@ -302,7 +299,7 @@ TEST(SingleStreamDownload, FollowsRedirects) {
     EXPECT_EQ(read_file(options.output_path), payload);
 }
 
-TEST(SingleStreamDownload, CancelsThrottledTransferAndRemovesPartialFile) {
+TEST_F(SingleStreamDownload, CancelsThrottledTransferAndRemovesPartialFile) {
     const std::string payload = make_payload(1024 * 1024);
     HttpTestServer server([&payload](const flowget::test::Request&) {
         flowget::test::Response response;
@@ -317,7 +314,7 @@ TEST(SingleStreamDownload, CancelsThrottledTransferAndRemovesPartialFile) {
 
     flowget::DownloadOptions options;
     options.url = server.url("/slow.bin");
-    options.output_path = to_utf8(make_temp_dir() / "slow.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "slow.bin");
 
     std::atomic<bool> cancel{false};
     const flowget::DownloadSummary summary = downloader.download(
@@ -344,7 +341,7 @@ std::string sha256_hex(std::string_view bytes) {
 // S6c P1: the sink must consume a chunk before writing it, because libcurl re-delivers the same
 // chunk after a pause. Mutating write_body to "write, then pause" writes every paused chunk twice
 // and this test fails with a size or hash mismatch.
-TEST(SingleStreamDownload, PauseDoesNotDoubleCountBytes) {
+TEST_F(SingleStreamDownload, PauseDoesNotDoubleCountBytes) {
     const std::string payload = make_payload(128 * 1024);
     HttpTestServer server([&payload](const flowget::test::Request&) {
         flowget::test::Response response;
@@ -357,7 +354,7 @@ TEST(SingleStreamDownload, PauseDoesNotDoubleCountBytes) {
     SingleStreamDownloader downloader{client};
     flowget::DownloadOptions options;
     options.url = server.url("/paused.bin");
-    options.output_path = to_utf8(make_temp_dir() / "paused.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "paused.bin");
     // capacity = 128 KiB / 10 = 13107 bytes and the receive buffer is clamped to that, so a 128 KiB
     // body needs several pauses.
     options.rate_limiter = std::make_shared<flowget::RateLimiter>(128 * 1024);
@@ -371,7 +368,7 @@ TEST(SingleStreamDownload, PauseDoesNotDoubleCountBytes) {
     EXPECT_EQ(sha256_hex(written), sha256_hex(payload));
 }
 
-TEST(SingleStreamDownload, RateLimitedSingleStreamWritesTheBodyVerbatim) {
+TEST_F(SingleStreamDownload, RateLimitedSingleStreamWritesTheBodyVerbatim) {
     const std::string payload = make_payload(128 * 1024);
     HttpTestServer server([&payload](const flowget::test::Request&) {
         flowget::test::Response response;
@@ -384,7 +381,7 @@ TEST(SingleStreamDownload, RateLimitedSingleStreamWritesTheBodyVerbatim) {
     SingleStreamDownloader downloader{client};
     flowget::DownloadOptions options;
     options.url = server.url("/limited.bin");
-    options.output_path = to_utf8(make_temp_dir() / "limited.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "limited.bin");
     options.rate_limiter = std::make_shared<flowget::RateLimiter>(512 * 1024);
 
     const flowget::DownloadSummary summary = downloader.download(options);
@@ -396,7 +393,7 @@ TEST(SingleStreamDownload, RateLimitedSingleStreamWritesTheBodyVerbatim) {
 // S6c P6: the limiter may never let the download finish before (size - capacity) / rate; the upper
 // bound only guards against a limiter that is far too slow. Sanitizers slow everything down, so
 // they get a wider upper bound.
-TEST(SingleStreamDownload, RateLimitBoundsTheDuration) {
+TEST_F(SingleStreamDownload, RateLimitBoundsTheDuration) {
     constexpr std::int64_t kSize = 512 * 1024;
     constexpr std::uint64_t kRate = 256 * 1024;
     const std::string payload = make_payload(static_cast<std::size_t>(kSize));
@@ -411,7 +408,7 @@ TEST(SingleStreamDownload, RateLimitBoundsTheDuration) {
     SingleStreamDownloader downloader{client};
     flowget::DownloadOptions options;
     options.url = server.url("/timed.bin");
-    options.output_path = to_utf8(make_temp_dir() / "timed.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "timed.bin");
     auto limiter = std::make_shared<flowget::RateLimiter>(kRate);
     options.rate_limiter = limiter;
 
@@ -432,7 +429,7 @@ TEST(SingleStreamDownload, RateLimitBoundsTheDuration) {
 
 // A paused transfer is not a stalled one: the PAUSE refreshes the watchdog even when a single wait
 // is longer than the stall timeout (1 s pause > 500 ms timeout).
-TEST(SingleStreamDownload, PausedTimeDoesNotCountTowardsStall) {
+TEST_F(SingleStreamDownload, PausedTimeDoesNotCountTowardsStall) {
     const std::string payload = make_payload(4 * 1024);
     HttpTestServer server([&payload](const flowget::test::Request&) {
         flowget::test::Response response;
@@ -445,7 +442,7 @@ TEST(SingleStreamDownload, PausedTimeDoesNotCountTowardsStall) {
     SingleStreamDownloader downloader{client};
     flowget::DownloadOptions options;
     options.url = server.url("/pause-stall.bin");
-    options.output_path = to_utf8(make_temp_dir() / "pause-stall.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "pause-stall.bin");
     options.rate_limiter = std::make_shared<flowget::RateLimiter>(1024);
     options.retry.stall_timeout = std::chrono::milliseconds{500};
 
@@ -455,7 +452,7 @@ TEST(SingleStreamDownload, PausedTimeDoesNotCountTowardsStall) {
     EXPECT_EQ(read_file(options.output_path), payload);
 }
 
-TEST(SingleStreamDownload, CancelsDuringAPauseWithinTwoSeconds) {
+TEST_F(SingleStreamDownload, CancelsDuringAPauseWithinTwoSeconds) {
     const std::string payload = make_payload(1024 * 1024);
     HttpTestServer server([&payload](const flowget::test::Request&) {
         flowget::test::Response response;
@@ -468,7 +465,7 @@ TEST(SingleStreamDownload, CancelsDuringAPauseWithinTwoSeconds) {
     SingleStreamDownloader downloader{client};
     flowget::DownloadOptions options;
     options.url = server.url("/pause-cancel.bin");
-    options.output_path = to_utf8(make_temp_dir() / "pause-cancel.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "pause-cancel.bin");
     options.rate_limiter = std::make_shared<flowget::RateLimiter>(64 * 1024);
 
     std::atomic<bool> cancel{false};
@@ -487,7 +484,7 @@ TEST(SingleStreamDownload, CancelsDuringAPauseWithinTwoSeconds) {
     EXPECT_LT(elapsed, std::chrono::seconds{2});
 }
 
-TEST(SingleStreamDownload, AnUnlimitedLimiterBehavesLikeNoLimiter) {
+TEST_F(SingleStreamDownload, AnUnlimitedLimiterBehavesLikeNoLimiter) {
     const std::string payload = make_payload(64 * 1024);
     HttpTestServer server([&payload](const flowget::test::Request&) {
         flowget::test::Response response;
@@ -500,7 +497,7 @@ TEST(SingleStreamDownload, AnUnlimitedLimiterBehavesLikeNoLimiter) {
     SingleStreamDownloader downloader{client};
     flowget::DownloadOptions options;
     options.url = server.url("/unlimited.bin");
-    options.output_path = to_utf8(make_temp_dir() / "unlimited.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "unlimited.bin");
     options.rate_limiter = std::make_shared<flowget::RateLimiter>(0);
 
     const auto started = std::chrono::steady_clock::now();
@@ -512,7 +509,7 @@ TEST(SingleStreamDownload, AnUnlimitedLimiterBehavesLikeNoLimiter) {
     EXPECT_LT(elapsed, std::chrono::seconds{2});
 }
 
-TEST(SingleStreamDownload, WritesToNonAsciiPath) {
+TEST_F(SingleStreamDownload, WritesToNonAsciiPath) {
     const std::string payload = make_payload(64 * 1024);
     HttpTestServer server([&payload](const flowget::test::Request&) {
         flowget::test::Response response;
@@ -527,7 +524,7 @@ TEST(SingleStreamDownload, WritesToNonAsciiPath) {
     // Nested directory that does not exist yet: the downloader must create it through the UTF-8
     // path (the old ofstream/path.string() code mangled these names on Windows).
     const std::filesystem::path directory =
-        make_temp_dir() / std::filesystem::path{u8"İndirilenler"};
+        temp_dir_.path() / std::filesystem::path{u8"İndirilenler"};
     const std::filesystem::path file = directory / std::filesystem::path{u8"İndirilen_çğış.bin"};
 
     flowget::DownloadOptions options;
@@ -558,7 +555,7 @@ TEST(SingleStreamDownload, WritesToNonAsciiPath) {
     EXPECT_TRUE(std::filesystem::exists(file));
 }
 
-TEST(SingleStreamDownload, PublishesPeriodicCheckpointsAndRemovesTheSidecarOnSuccess) {
+TEST_F(SingleStreamDownload, PublishesPeriodicCheckpointsAndRemovesTheSidecarOnSuccess) {
     const std::string payload = make_payload(1024 * 1024);
     HttpTestServer server([&payload](const flowget::test::Request&) {
         flowget::test::Response response;
@@ -574,7 +571,7 @@ TEST(SingleStreamDownload, PublishesPeriodicCheckpointsAndRemovesTheSidecarOnSuc
 
     flowget::DownloadOptions options;
     options.url = server.url("/checkpoint.bin");
-    options.output_path = to_utf8(make_temp_dir() / "checkpoint.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "checkpoint.bin");
 
     std::atomic<bool> stop{false};
     std::atomic<bool> saw_incomplete{false};
@@ -614,7 +611,7 @@ TEST(SingleStreamDownload, PublishesPeriodicCheckpointsAndRemovesTheSidecarOnSuc
     EXPECT_TRUE(saw_incomplete.load());
 }
 
-TEST(SingleStreamDownload, CancelKeepsTheDurablePrefixAndSidecar) {
+TEST_F(SingleStreamDownload, CancelKeepsTheDurablePrefixAndSidecar) {
     const std::string payload = make_payload(1024 * 1024);
     HttpTestServer server([&payload](const flowget::test::Request&) {
         flowget::test::Response response;
@@ -630,7 +627,7 @@ TEST(SingleStreamDownload, CancelKeepsTheDurablePrefixAndSidecar) {
 
     flowget::DownloadOptions options;
     options.url = server.url("/cancel-checkpoint.bin");
-    options.output_path = to_utf8(make_temp_dir() / "cancel-checkpoint.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "cancel-checkpoint.bin");
 
     std::atomic<bool> cancel{false};
     SingleStreamSettings settings;
@@ -667,7 +664,7 @@ TEST(SingleStreamDownload, CancelKeepsTheDurablePrefixAndSidecar) {
               payload.substr(0, static_cast<std::size_t>(segment.done)));
 }
 
-TEST(SingleStreamDownload, FlushFailureEndsWithIoAndPublishesNoSidecar) {
+TEST_F(SingleStreamDownload, FlushFailureEndsWithIoAndPublishesNoSidecar) {
     const std::string payload = make_payload(512 * 1024);
     HttpTestServer server([&payload](const flowget::test::Request&) {
         flowget::test::Response response;
@@ -683,7 +680,7 @@ TEST(SingleStreamDownload, FlushFailureEndsWithIoAndPublishesNoSidecar) {
 
     flowget::DownloadOptions options;
     options.url = server.url("/flush-fails.bin");
-    options.output_path = to_utf8(make_temp_dir() / "flush-fails.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "flush-fails.bin");
 
     SingleStreamSettings settings;
     settings.storage_factory = [] {
@@ -702,7 +699,7 @@ TEST(SingleStreamDownload, FlushFailureEndsWithIoAndPublishesNoSidecar) {
     EXPECT_FALSE(file_exists(options.output_path));
 }
 
-TEST(SingleStreamDownload, ResumesFromTheCheckpointedPrefix) {
+TEST_F(SingleStreamDownload, ResumesFromTheCheckpointedPrefix) {
     const std::string payload = make_payload(512 * 1024);
     // The sidecar's `done` is the durable prefix; the file additionally holds an unflushed tail,
     // which a resume must overwrite rather than trust (S5b decision).
@@ -725,7 +722,7 @@ TEST(SingleStreamDownload, ResumesFromTheCheckpointedPrefix) {
 
     flowget::DownloadOptions options;
     options.url = server.url("/resume.bin");
-    options.output_path = to_utf8(make_temp_dir() / "resume.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "resume.bin");
 
     preallocate_file(options.output_path, static_cast<std::int64_t>(payload.size()));
     write_prefix(options.output_path, std::string_view{payload}.substr(0, written_tail));
@@ -758,7 +755,7 @@ TEST(SingleStreamDownload, ResumesFromTheCheckpointedPrefix) {
     EXPECT_EQ(notices.front(), durable);
 }
 
-TEST(SingleStreamDownload, RestartsFromZeroWhenTheServerIgnoresTheRange) {
+TEST_F(SingleStreamDownload, RestartsFromZeroWhenTheServerIgnoresTheRange) {
     const std::string payload = make_payload(512 * 1024);
     const std::int64_t durable = 200 * 1024;
 
@@ -778,7 +775,7 @@ TEST(SingleStreamDownload, RestartsFromZeroWhenTheServerIgnoresTheRange) {
 
     flowget::DownloadOptions options;
     options.url = server.url("/ignores-range.bin");
-    options.output_path = to_utf8(make_temp_dir() / "ignores-range.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "ignores-range.bin");
 
     preallocate_file(options.output_path, static_cast<std::int64_t>(payload.size()));
     write_prefix(options.output_path, std::string_view{payload}.substr(0, 300 * 1024));
@@ -808,7 +805,7 @@ TEST(SingleStreamDownload, RestartsFromZeroWhenTheServerIgnoresTheRange) {
     EXPECT_EQ(notices.front(), 0);
 }
 
-TEST(SingleStreamDownload, AlreadyCompleteSidecarSkipsTheRequest) {
+TEST_F(SingleStreamDownload, AlreadyCompleteSidecarSkipsTheRequest) {
     const std::string payload = make_payload(128 * 1024);
     HttpTestServer server([&payload](const flowget::test::Request&) {
         flowget::test::Response response;
@@ -823,7 +820,7 @@ TEST(SingleStreamDownload, AlreadyCompleteSidecarSkipsTheRequest) {
 
     flowget::DownloadOptions options;
     options.url = server.url("/already-complete.bin");
-    options.output_path = to_utf8(make_temp_dir() / "already-complete.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "already-complete.bin");
 
     preallocate_file(options.output_path, static_cast<std::int64_t>(payload.size()));
     write_prefix(options.output_path, payload);
@@ -844,7 +841,7 @@ TEST(SingleStreamDownload, AlreadyCompleteSidecarSkipsTheRequest) {
     EXPECT_FALSE(file_exists(flowget::resume_sidecar_path(options.output_path)));
 }
 
-TEST(SingleStreamDownload, IgnoresTheSidecarWhenTheFileSizeDoesNotMatch) {
+TEST_F(SingleStreamDownload, IgnoresTheSidecarWhenTheFileSizeDoesNotMatch) {
     const std::string payload = make_payload(512 * 1024);
     CapturedRequests captured;
     HttpTestServer server([&payload, &captured](const flowget::test::Request& request) {
@@ -862,7 +859,7 @@ TEST(SingleStreamDownload, IgnoresTheSidecarWhenTheFileSizeDoesNotMatch) {
 
     flowget::DownloadOptions options;
     options.url = server.url("/size-mismatch.bin");
-    options.output_path = to_utf8(make_temp_dir() / "size-mismatch.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "size-mismatch.bin");
 
     // A sidecar whose preallocated file is missing: its `done` cannot be trusted.
     preallocate_file(options.output_path, 256 * 1024);
@@ -884,7 +881,7 @@ TEST(SingleStreamDownload, IgnoresTheSidecarWhenTheFileSizeDoesNotMatch) {
     EXPECT_EQ(requests.front().headers.count("range"), 0U);
 }
 
-TEST(SingleStreamDownload, RestartsWhenA206ContradictsTheSidecar) {
+TEST_F(SingleStreamDownload, RestartsWhenA206ContradictsTheSidecar) {
     const std::string payload = make_payload(512 * 1024);
     const std::int64_t durable = 200 * 1024;
 
@@ -906,7 +903,7 @@ TEST(SingleStreamDownload, RestartsWhenA206ContradictsTheSidecar) {
 
     flowget::DownloadOptions options;
     options.url = server.url("/validator-changed.bin");
-    options.output_path = to_utf8(make_temp_dir() / "validator-changed.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "validator-changed.bin");
 
     preallocate_file(options.output_path, static_cast<std::int64_t>(payload.size()));
     write_prefix(options.output_path, std::string_view{payload}.substr(0, 300 * 1024));
@@ -940,7 +937,7 @@ TEST(SingleStreamDownload, RestartsWhenA206ContradictsTheSidecar) {
     EXPECT_EQ(notices.front(), 0);
 }
 
-TEST(SingleStreamDownload, DetectsDroppedConnection) {
+TEST_F(SingleStreamDownload, DetectsDroppedConnection) {
     const std::string payload = make_payload(1024 * 1024);
     HttpTestServer server([&payload](const flowget::test::Request&) {
         flowget::test::Response response;
@@ -955,7 +952,7 @@ TEST(SingleStreamDownload, DetectsDroppedConnection) {
 
     flowget::DownloadOptions options;
     options.url = server.url("/dropped.bin");
-    options.output_path = to_utf8(make_temp_dir() / "dropped.bin");
+    options.output_path = to_utf8(temp_dir_.path() / "dropped.bin");
 
     const flowget::DownloadSummary summary = downloader.download(options);
 
