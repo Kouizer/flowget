@@ -154,6 +154,10 @@ ayrıştırıcı 50× flake 0. Plan + kanıt + commit listesi: [S6d.md](archive/
       0,9750-1,0278, GA üst ucu >1,02 → **belirsiz**, hedef AŞILMADI. Windows CPU sayaç çözünürlüğü
       15,625 ms. S6b2/S6c'nin "belirsiz" satırları bu ölçümle ilişkilendirildi.
       Ayrıntı: [measurements.md](measurements.md).
+- [x] **Adım 3 — hız doğruluğu (2026-12-03):** sunucu tavanı 654,39 MiB/s (8 bağlantı, limitersiz);
+      başlatma 28,25 ms; 256K/1M/8M/64M × 1/8 bağlantı × 5 koşu. Ham hız hedefin %105'ini aşmadı;
+      ≥4 s koşularda düzeltilmiş hız [-%10, +%5] içinde. §12 (200 MiB, 8 bağlantı, 50M, ±%10):
+      0,987 → OK. Ayrıntı: [measurements.md](measurements.md).
 
 ## Sıradaki adımlar
 

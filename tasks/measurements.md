@@ -164,3 +164,30 @@ sonuç yine **belirsiz** (GA [0,95; 1,05] dışında). **S6c ile ilişki:** S6c 
 yeniden ölçüldü; üç turda da GA daralmadı → hâlâ **belirsiz**. **S6c limiter yükü ön kanıtı (1,2176)**
 bu ölçümle geçersiz kaldı: aynı ikili, 4G limiter, CPU nokta ~1,0; hedef aşılmadı ama GA ile
 "hedef karşılandı" da denemez. Ham satırlar `build/perf/out/{H8,H1,L8,L1}.csv` (commit edilmez).
+
+### S6e hız doğruluğu (2026-12-03, Windows, loopback)
+
+Yöntem: `build/perf/rate_accuracy.py` (commit edilmez), aynı loopback range sunucusu ve CLI.
+Başlatma maliyeti: **8 MiB limitersiz, 10 koşu**, medyan **28,25 ms** (8 MiB aktarımı da içerir;
+4 MiB/CPU 0 ms verdiği için sayaç kuantumu nedeniyle 8 MiB seçildi). Sunucu darboğaz değil:
+256 MiB limitersiz, 8 bağlantı, 5 koşu medyanı **391,20 ms → 654,39 MiB/s**; tüm hedefler bunun
+yarısının (327,20 MiB/s) altında. Her hedefte 5 koşu medyanı; `--connections 1` ve `8`.
+
+| Hedef | Dosya | Bağl. | Duvar ms | Ham MiB/s | Düzeltilmiş MiB/s | Hedef MiB/s | Karar |
+|---|---|---|---|---|---|---|---|
+| 256K | 1 MiB | 1 | 3928,17 | 0,255 | 0,256 | 0,250 | OK |
+| 256K | 1 MiB | 8 | 3930,35 | 0,254 | 0,256 | 0,250 | OK |
+| 1M | 8 MiB | 1 | 7916,23 | 1,011 | 1,014 | 1,000 | OK |
+| 1M | 8 MiB | 8 | 7929,75 | 1,009 | 1,012 | 1,000 | OK |
+| 8M | 32 MiB | 1 | 3926,93 | 8,149 | 8,208 | 8,000 | OK |
+| 8M | 32 MiB | 8 | 3933,71 | 8,135 | 8,194 | 8,000 | OK |
+| 64M | 256 MiB | 1 | 4097,05 | 62,484 | 62,918 | 64,000 | OK |
+| 64M | 256 MiB | 8 | 4079,15 | 62,758 | 63,196 | 64,000 | OK |
+
+**Ölçüt:** Ham hız hiçbir koşuda hedefin %105'ini aşmadı (en yüksek 8,208/8 = 1,026; 64M'de
+0,983). ≥4 s süren tüm koşularda düzeltilmiş hız hedefin [-%10, +%5] bandında: en düşük
+62,918/64 = 0,983, en yüksek 0,256/0,250 = 1,024. **Karşılandı.**
+
+**S6-plan §12 farkı:** §12 "200 MiB, 8 bağlantı, `--rate-limit 50M`, ±%10" diyor; §12'ye de uyuldu:
+duvar 4082,63 ms, ham **48,988 MiB/s**, düzeltilmiş **49,329 MiB/s**, düzeltilmiş/hedef **0,987**,
+±%10 içinde → **OK**. Sonuç: limiter hedefi tutuyor; ne 1 ne 8 bağlantıda taşma yok.
