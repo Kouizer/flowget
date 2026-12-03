@@ -74,6 +74,7 @@ flowget_set_warnings(flowget_integration_tests)
 if(FLOWGET_BUILD_CLI)
     add_executable(flowget_process_tests
                    integration/process_resume_test.cpp
+                   support/child_process.cpp
                    support/http_test_server.cpp)
     target_include_directories(flowget_process_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
                                                              ${PROJECT_SOURCE_DIR}/core/src)
