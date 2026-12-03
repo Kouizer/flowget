@@ -220,3 +220,20 @@ test, normal `ctest`'e girmez) `tests/CMakeLists.txt`'e geçici eklenir, Windows
 --gtest_filter=RetryCostMeasure.DISABLED_SingleDropVsNoDrop` çalıştırılır. `COST,<çift>,<taban_ms>,
 <kopmalı_ms>` satırları `build/perf/retry_cost_raw.txt`'e yazılır; medyan ve GA
 `build/perf/parse_retry_cost.py` ile hesaplanır. Ölçüm sonrası dosya ve CMake satırı kaldırılır.
+
+### S6e TSan 100 tekrar (2026-12-03, WSL2 Ubuntu, `linux-x64-tsan`)
+
+`--gtest_repeat=100`, filtre `*RateLimit*:*Pause*:*Stall*:*Limiter*`, `--gtest_break_on_failure`
+kapalı, `TSAN_OPTIONS=halt_on_error=1`. Preset rsync sonrası yeniden derlendi.
+
+| İkili | Seçilen test | Tekrar | Toplam test süresi | Sonuç |
+|---|---|---|---|---|
+| `flowget_unit_tests` | 23 | 100 | 134,1 s | 100/100 PASSED |
+| `flowget_integration_tests` | 11 | 100 | 1.193,8 s | 100/100 PASSED |
+| `flowget_process_tests` | 8 | 100 | 1.732,8 s | 100/100 PASSED |
+
+Toplam **3.000 test çalışması**, **0 başarısız**, **0 TSan raporu** (`grep` ile `ThreadSanitizer`
+eşleşmesi yok). Filtre şunları kapsadı: `RateLimiter` birim testleri (13), `StallGuard`/
+`ConnectionBudget`/`RateLimitArg` (10), tek akış ve segmentli limiter/duraklama/stall (11),
+süreç düzeyinde `ProcessRateLimit` (8). Süreler yalnız test gövdelerinin toplamı; configure/build
+hariç. Ham çıktı `build/perf/tsan_repeat_raw.txt` (commit edilmez).

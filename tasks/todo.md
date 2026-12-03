@@ -162,6 +162,10 @@ ayrıştırıcı 50× flake 0. Plan + kanıt + commit listesi: [S6d.md](archive/
       izin verdiği tanım: 2 MiB gövde, 256 KiB'ta kopma + `Range` ile devam, backoff ~1 ms, 40 çift.
       Fark medyanı **0,263 ms**, %95 GA **[-9,385; 8,507] ms**; oran 1,0119 [0,7373; 1,5366].
       GA 0'ı/1,0'ı içeriyor; "sabit maliyet < %1" kanıtı DEĞİL. Ayrıntı: [measurements.md](measurements.md).
+- [x] **Adım 5 — TSan 100 tekrar (2026-12-03):** `linux-x64-tsan`, filtre
+      `*RateLimit*:*Pause*:*Stall*:*Limiter*`, `--gtest_repeat=100`, `halt_on_error=1`. Birim 23×100
+      (134,1 s), entegrasyon 11×100 (1.193,8 s), süreç 8×100 (1.732,8 s): **3.000 çalışma, 0 hata,
+      0 TSan raporu**. Ayrıntı: [measurements.md](measurements.md).
 
 ## Sıradaki adımlar
 
