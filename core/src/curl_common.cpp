@@ -132,9 +132,8 @@ bool configure_easy(CURL* handle,
     // StallGuard covers "no byte at all arrived" instead (S6c P2).
     curl_easy_setopt(handle, CURLOPT_USERAGENT, request.user_agent.c_str());
     curl_easy_setopt(handle, CURLOPT_ERRORBUFFER, error_buffer);
-    const std::size_t buffer_size = request.receive_buffer_size > 0
-                                        ? request.receive_buffer_size
-                                        : static_cast<std::size_t>(kReceiveBufferSize);
+    const std::size_t buffer_size =
+        request.receive_buffer_size > 0 ? request.receive_buffer_size : kReceiveBufferSize;
     const auto max_buffer = static_cast<std::size_t>(std::numeric_limits<long>::max());
     curl_easy_setopt(handle,
                      CURLOPT_BUFFERSIZE,

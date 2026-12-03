@@ -1,5 +1,7 @@
 #include <flowget/rate_limiter.h>
 
+#include "rate_limit_buffer.h"
+
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -60,6 +62,24 @@ TEST(RateLimiter, CapacityIsClampedBetweenOneKiBAndOneMiB) {
     EXPECT_EQ(slow->capacity(), 1024); // rate / 10 is below the floor
     const auto fast = harness.make(std::uint64_t{100} * 1024 * 1024);
     EXPECT_EQ(fast->capacity(), 1024 * 1024); // rate / 10 is above the ceiling
+}
+
+TEST(RateLimiter, ReceiveBufferOnlyShrinksBelowTheDefault) {
+    Harness harness;
+    const auto fast = harness.make(std::uint64_t{100} * 1024 * 1024); // capacity is 1 MiB
+    ASSERT_EQ(fast->capacity(), 1024 * 1024);
+    EXPECT_EQ(flowget::detail::limited_receive_buffer(*fast), flowget::detail::kReceiveBufferSize);
+
+    const auto medium = harness.make(240 * 1024); // capacity is 24 KiB
+    ASSERT_EQ(medium->capacity(), 24 * 1024);
+    EXPECT_EQ(flowget::detail::limited_receive_buffer(*medium), std::size_t{24} * 1024);
+
+    const auto slow = harness.make(1024); // capacity is the 1 KiB floor
+    ASSERT_EQ(slow->capacity(), 1024);
+    EXPECT_EQ(flowget::detail::limited_receive_buffer(*slow), std::size_t{1024});
+
+    const auto unlimited = harness.make(0);
+    EXPECT_EQ(flowget::detail::limited_receive_buffer(*unlimited), std::size_t{0});
 }
 
 TEST(RateLimiter, OneSecondOfWaitingRefillsExactlyTheRate) {

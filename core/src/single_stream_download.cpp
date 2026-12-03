@@ -5,6 +5,7 @@
 
 #include "download_util.h"
 #include "file_replace.h"
+#include "rate_limit_buffer.h"
 #include "resume_checkpoint.h"
 #include "resume_sidecar.h"
 #include "retry_input.h"
@@ -363,8 +364,7 @@ HttpRequest build_request(const DownloadOptions& options,
     // from overshooting a slow bucket by many seconds of debt (P1).
     if (options.rate_limiter && !options.rate_limiter->unlimited()) {
         request.http11_only = true;
-        request.receive_buffer_size = static_cast<std::size_t>(std::clamp<std::int64_t>(
-            options.rate_limiter->capacity(), 1024, std::int64_t{16} * 1024));
+        request.receive_buffer_size = detail::limited_receive_buffer(*options.rate_limiter);
     }
     if (resume != nullptr) {
         // Open-ended suffix: the server sends `total - done` bytes starting at `done`.

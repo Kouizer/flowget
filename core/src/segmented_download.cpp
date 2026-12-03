@@ -433,8 +433,7 @@ std::unique_ptr<Transfer> start_transfer(CURLM* multi,
     // stream) and a receive buffer no larger than the bucket (S6c P1).
     if (options.rate_limiter && !options.rate_limiter->unlimited()) {
         request.http11_only = true;
-        request.receive_buffer_size = static_cast<std::size_t>(std::clamp<std::int64_t>(
-            options.rate_limiter->capacity(), 1024, std::int64_t{16} * 1024));
+        request.receive_buffer_size = limited_receive_buffer(*options.rate_limiter);
         transfer->limiter = options.rate_limiter.get();
     }
     request.range_start = transfer->segment.offset;
