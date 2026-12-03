@@ -1,8 +1,8 @@
 # FlowGet — Yol Haritası (todo)
 
 > Onay durumu: **ONAYLANDI** — M0 ve M1'in S5b'ye kadarki dilimleri tamamlandı; **S6 planı koşullu
-> onaylandı (2026-11-28), S6a, S6b1, S6b2 ve S6c tamamlandı (2026-12-02); sıradaki dilim S6d** (ayrıntı:
-> [S6-plan.md](S6-plan.md)).
+> onaylandı (2026-11-28), S6a, S6b1, S6b2, S6c ve S6d tamamlandı (2026-12-03); sıradaki dilim S6e**
+> (ayrıntı: [S6-plan.md](S6-plan.md)).
 > Kural: Bir madde ancak **kanıtıyla** (test çıktısı, ölçüm, CI linki) kapatılır.
 > **Arşiv:** biten dilimlerin tam planı ve kanıtı [`tasks/archive/`](archive/) altında; ölçüm tabloları
 > [`tasks/measurements.md`](measurements.md). Bu dosya yalnız indekstir; ayrıntı için arşive bak.
@@ -37,7 +37,8 @@
 | S6b1 | Sınıflandırma + `retry_after` + probe/tek akış retry | **TAMAMLANDI** | [S6b1.md](archive/S6b1.md) |
 | S6b2 | Segmentli retry + `ConnectionBudget` + ilerleme duvarı | **TAMAMLANDI** | [S6b2.md](archive/S6b2.md) |
 | S6c | `RateLimiter` + BodySink duraklatma + stall bekçisi | **TAMAMLANDI** | [S6c.md](archive/S6c.md) |
-| S6d–S6e | CLI `--rate-limit`, ölçüm, TSan kapanışı | PLAN | [S6-plan.md](S6-plan.md) |
+| S6d | CLI `--rate-limit` + süreç testleri | **TAMAMLANDI** | [S6d.md](archive/S6d.md) |
+| S6e | limiter yükü ölçümü, sıcak yol A/B, TSan kapanışı | PLAN | [S6-plan.md](S6-plan.md) |
 | S7 | `DynamicSplitter` + benchmark tablosu | | bu dosya |
 | S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS | | bu dosya |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
@@ -80,6 +81,10 @@ kesintiden sonra devam ettirilebilir indirmek; UI yok.
 - **S6b1** — `RetrySettings` + tek yerden `RetryInput`, `wait_until`, tek akış ve probe retry;
   Windows `ctest` 3/3 (59,50 s), üç Linux preset PASSED, tidy **5 = baseline**; yeni testler
   Windows + ASan'da 50× 0 flake. → [S6b1.md](archive/S6b1.md)
+- **S6d** — CLI `--rate-limit` (`K/M/G`, 1024 tabanı, `0` = sınırsız) + 8 süreç testi; ortak
+  çocuk-süreç yardımcıları ve `TempDir`; zamanlı hız testlerine sabit pay. Windows `ctest` 3/3
+  (115,84 s), üç Linux preset PASSED (11,7 min), tidy **4 = baseline**; yeni süreç testleri
+  Windows + ASan 20×, `*RateLimit*` 20×, ayrıştırıcı 50× flake 0. → [S6d.md](archive/S6d.md)
 
 ## S5b — tek akış devamı + ölçümler (TAMAMLANDI)
 
@@ -87,7 +92,7 @@ kesintiden sonra devam ettirilebilir indirmek; UI yok.
 `done` → `Range: bytes=N-` + `If-Range`, 200 → sıfırdan; validatorsüz/boyutsuz yanıtta sidecar yok.
 Tam plan, riskler, DoD ve kanıt: [S5b.md](archive/S5b.md); ölçümler: [measurements.md](measurements.md).
 
-## S6 — `RetryPolicy` + `RateLimiter` (S6a–S6c tamamlandı, sıradaki S6d)
+## S6 — `RetryPolicy` + `RateLimiter` (S6a–S6d tamamlandı, sıradaki S6e)
 
 - Kapsam: `RetryPolicy` (ilerleme tabanlı deneme bütçesi, `Retry-After`, 403/429/503), `RateLimiter`
   (mutex'li global token bucket + `CURL_WRITEFUNC_PAUSE`), CLI `--rate-limit`; dilimler S6a, S6b1,
@@ -120,6 +125,16 @@ entegrasyon 20× (Windows + ASan), TSan'da birim 20× flake 0. Sıcak yol A/B **
 **geçersiz**, S6e'de yeniden ölçülecek). Tam plan, kanıt ve sapmalar:
 [S6c.md](archive/S6c.md).
 
+## S6d — CLI `--rate-limit` + süreç testleri (TAMAMLANDI 2026-12-03)
+
+`get --rate-limit` (`K/M/G`, 1024 tabanı, `0` = sınırsız) + 8 süreç testi (süre alt sınırı, 1/4
+bağlantı benzerliği, sıfır = sınırsız, geçersiz değerlerde ağ isteği yok, probe reddi, yardım metni,
+kill/resume hash, duraklamada Ctrl+C ≤2 s). Ayrıştırıcı `cli/src/rate_limit_arg.h`; çocuk-süreç
+yardımcıları `tests/support/child_process.*`, `TempDir` başarıda temizler. Zamanlı hız testlerinin üst
+sınırı `max(%10, +500 ms)` oldu (sanitizer %30). Windows `ctest` 3/3 (115,84 s), üç Linux preset
+PASSED (11,7 min), tidy 4 = baseline; yeni süreç testleri Windows + ASan 20×, `*RateLimit*` 20×,
+ayrıştırıcı 50× flake 0. Plan + kanıt + commit listesi: [S6d.md](archive/S6d.md).
+
 ## S6e — ertelenenler
 
 - [ ] Limiter yükünün **gerçek** ölçümü: CLI `--rate-limit 4G`, aynı ikili, eşleşmiş A/B, ≥30 çift,
@@ -128,8 +143,9 @@ entegrasyon 20× (Windows + ASan), TSan'da birim 20× flake 0. Sıcak yol A/B **
 
 ## Sıradaki adımlar
 
-1. **S6d** — CLI `--rate-limit` (`K/M/G`, `0` = sınırsız) + süreç testleri
-   ([S6-plan.md](S6-plan.md) S6d bölümü). Sonra S6e; her dilim kendi kanıtıyla kapanır.
+1. **S6e** — limiter yükünün gerçek ölçümü (`--rate-limit 4G`, aynı ikili, eşleşmiş A/B, ≥30 çift,
+   %95 GA) + sıcak yolun sessiz makinede yeniden ölçümü
+   ([S6-plan.md](S6-plan.md) §12). Her dilim kendi kanıtıyla kapanır.
 2. **S7** — `DynamicSplitter` (EWMA) + benchmark tablosu; aşağıdaki tabanla yeniden ölçüm.
 
 ## S6b1 — sınıflandırma + `retry_after` + probe/tek akış retry (TAMAMLANDI 2026-11-30)

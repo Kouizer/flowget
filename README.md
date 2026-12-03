@@ -6,9 +6,10 @@ FlowGet uses multiple parallel HTTP range requests, dynamically rebalances segme
 downloads across restarts. A browser extension sends links and media streams straight to the app,
 and the desktop build can hand supported sites to [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 
-> **Status: M1 in progress.** Dependencies are pinned in `vcpkg.json`. Segmented downloads and
-> single-stream resume are implemented; retry policy and rate limits are next. See
-> [`tasks/todo.md`](tasks/todo.md) for the live milestone plan.
+> **Status: M1 in progress.** Dependencies are pinned in `vcpkg.json`. Segmented downloads,
+> single-stream resume, retry/backoff and client-side rate limiting are implemented; the dynamic
+> splitter and hash verification are next. See [`tasks/todo.md`](tasks/todo.md) for the live
+> milestone plan.
 >
 > **Resume is on by default.** A download stores its durable progress in `<file>.flowget` next to
 > the output and continues from there after a crash, Ctrl+C or a restart; `--no-resume` discards that
@@ -80,7 +81,13 @@ cmake --preset windows-x64
 cmake --build --preset windows-x64
 ctest --preset windows-x64
 ./build/windows-x64/cli/flowget-cli.exe --version
+
+# One download, eight connections, capped at 2 MiB/s across all of them.
+./build/windows-x64/cli/flowget-cli.exe get https://example.com/file.bin -o file.bin --connections 8 --rate-limit 2M
 ```
+
+`--rate-limit` takes bytes per second with an optional `K`, `M` or `G` suffix (1024-based, so `512K`
+is 512 KiB/s); `0` means unlimited, which is the default.
 
 Formatting and hygiene checks use the pinned versions in `.pre-commit-config.yaml`:
 

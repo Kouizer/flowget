@@ -485,6 +485,13 @@ P6. Zamanlı hız testlerinde sınır asimetriktir: ALT sınır (limit aşılmaz
 - `DownloadOptions::rate_limiter` `std::shared_ptr<RateLimiter>`; `nullptr` = sınırsız. CLI tek
   limiter oluşturur; M2 aynı nesneyi indirmeler arasında paylaşabilir.
 
+**Uygulama (S6d, 2026-12-03):** ayrıştırıcı `cli/src/rate_limit_arg.h` (başlık-yalnız,
+`flowget::cli::parse_rate_limit`); baştaki sıfırlar kabul, işaret/ondalık/boşluk/ikinci sonek/taşma
+reddedilir, hata çıktıyı değiştirmez. Süreç testleri `tests/integration/process_rate_limit_test.cpp`;
+ortak çocuk-süreç yardımcıları `tests/support/child_process.*`, zaman sınırı
+`tests/support/timing.h::expected_upper_bound`. Sekiz süreç testi, 20× Windows + ASan tekrarı ve
+`*RateLimit*` 20× kanıtı: `tasks/archive/S6d.md`.
+
 ## 11. Test stratejisi
 
 **Birim (uykusuz, deterministik):**
