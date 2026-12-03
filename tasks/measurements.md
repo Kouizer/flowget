@@ -124,3 +124,43 @@ gerekli; yüksek hızda (4 GiB/s) maliyet gerçek olabilir ve S6e/S7'de sessiz m
 (`min(kReceiveBufferSize, max(1 KiB, capacity))`), yüksek hızda tampon yeniden 256 KiB. Bu yüzden
 1,2176 **limiter yükü kanıtı sayılmaz**. Gerçek ölçüm S6e'de CLI `--rate-limit 4G`, aynı ikili,
 eşleşmiş A/B, ≥30 çift ve GA ile yapılacak.
+
+### S6e sıcak yol ve limiter yükü (2026-12-03, Windows, loopback)
+
+Yöntem: `scripts/perf/ab.py` (S6e Adım 1). 256 MiB, loopback range sunucusu, sıra çift başına
+rastgele, her koşuda `exit=0`, tam boyut ve **kaynak SHA-256** doğrulandı. Ana metrik istemci CPU
+süresi (`GetProcessTimes`, kullanıcı + çekirdek); ikincil duvar saati. Oran B/A; %95 GA 10.000
+bootstrap. Her senaryo 30 çift × 3 tur (maksimum). Ölçüm öncesi `LoadPercentage` **4**; aynı anda
+derleme/WSL yok, ancak OpenCode/Explorer süreçleri arka planda kaldı, makine tam izole değildi.
+
+**H8 / H1:** A = `build/perf/base/flowget-cli.exe` (`300264d`), B = HEAD CLI (`6e08468`+), ikisi de
+limitersiz. **L8 / L1:** A = HEAD CLI limitersiz, B = aynı ikili `--rate-limit 4G`.
+
+| Senaryo | Tur | A CPU ms | B CPU ms | CPU B/A | CPU %95 GA | Duvar B/A | Duvar %95 GA | CPU kararı |
+|---|---|---|---|---|---|---|---|---|
+| H8 | 1 | 265,62 | 281,25 | 1,0238 | [0,9412; 1,0714] | 1,0139 | [0,9022; 1,0666] | belirsiz |
+| H8 | 2 | 281,25 | 296,88 | 1,0000 | [0,9535; 1,0794] | 0,9700 | [0,8860; 1,0567] | belirsiz |
+| H8 | 3 | 281,25 | 281,25 | 1,0000 | [0,9428; 1,1053] | 1,0650 | [0,9056; 1,2026] | belirsiz |
+| H1 | 1 | 250,00 | 265,62 | 1,0625 | [1,0000; 1,1292] | 1,0194 | [0,9853; 1,0482] | belirsiz |
+| H1 | 2 | 265,62 | 265,62 | 1,0000 | [0,9443; 1,0294] | 1,0314 | [0,9826; 1,0488] | belirsiz |
+| H1 | 3 | 265,62 | 265,62 | 0,9737 | [0,9167; 1,0958] | 1,0297 | [0,9792; 1,0733] | belirsiz |
+| L8 | 1 | 296,88 | 296,88 | 1,0000 | [0,9412; 1,0576] | 0,9744 | [0,9130; 1,0180] | belirsiz |
+| L8 | 2 | 281,25 | 281,25 | 0,9750 | [0,9412; 1,0806] | 1,0142 | [0,8610; 1,1260] | belirsiz |
+| L8 | 3 | 296,88 | 296,88 | 1,0000 | [0,9487; 1,0541] | 1,0512 | [0,9669; 1,2098] | belirsiz |
+| L1 | 1 | 265,62 | 265,62 | 1,0000 | [0,9412; 1,0541] | 1,0210 | [0,9788; 1,0474] | belirsiz |
+| L1 | 2 | 265,62 | 265,62 | 1,0278 | [0,9444; 1,0667] | 1,0164 | [0,9566; 1,0523] | belirsiz |
+| L1 | 3 | 265,62 | 265,62 | 1,0000 | [1,0000; 1,0588] | 1,0230 | [0,9854; 1,0337] | belirsiz |
+
+**Değerlendirme:** Ana metrik CPU'da **hiçbir senaryo** ön kayıtlı ölçütü sağlamadı:
+- H8/H1 (sıcak yol): GA hiçbir turda [0,95; 1,05] içine daralmadı → **belirsiz**; "regresyon yok"
+  DENEMEZ. CPU sayaç çözünürlüğü Windows'ta 15,625 ms; 256-297 ms CPU'da bu tek başına ~%5-6
+  kuantalama demek, GA'nın daralmasını engelliyor.
+- L8/L1 (limiter yükü): nokta tahminleri 0,9750-1,0278; GA üst ucu 1,02'yi aşıyor ama alt uç
+  1,02'nin altında → **belirsiz**, "hedef AŞILDI" değil. Duvar saatinde L1 turları ~1,016-1,023
+  (GA üst ucu 1,034-1,052); CPU'da ölçülebilir bir yük görülmedi.
+
+**S6b2 ile ilişki:** S6b2'nin "belirsiz" yazma-callback A/B'si burada H8/H1 ile yeniden ölçüldü;
+sonuç yine **belirsiz** (GA [0,95; 1,05] dışında). **S6c ile ilişki:** S6c sıcak yol A/B'si H8/H1'de
+yeniden ölçüldü; üç turda da GA daralmadı → hâlâ **belirsiz**. **S6c limiter yükü ön kanıtı (1,2176)**
+bu ölçümle geçersiz kaldı: aynı ikili, 4G limiter, CPU nokta ~1,0; hedef aşılmadı ama GA ile
+"hedef karşılandı" da denemez. Ham satırlar `build/perf/out/{H8,H1,L8,L1}.csv` (commit edilmez).

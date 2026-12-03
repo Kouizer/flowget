@@ -148,9 +148,12 @@ ayrıştırıcı 50× flake 0. Plan + kanıt + commit listesi: [S6d.md](archive/
       SHA-256 içerik doğrulaması. A=B kendine karşı 16 MiB/5 çift: duvar oranı 0,8636 (GA
       [0,8133; 1,0834]); CPU sayaç çözünürlüğü 15,625 ms olduğu için oran kaba. `py -m pre_commit`
       temiz.
-- [ ] Limiter yükünün **gerçek** ölçümü: CLI `--rate-limit 4G`, aynı ikili, eşleşmiş A/B, ≥30 çift,
-      %95 GA. (S6c'deki 1,2176 oranı P1'in hatalı 16 KiB tampon tavanından geliyordu; tavan
-      2026-12-02'de kaldırıldı, ön kanıt bu yüzden geçersiz sayılır.)
+- [x] **Adım 2 — sıcak yol + limiter yükü (2026-12-03):** H8/H1 (taban `300264d` vs HEAD) ve L8/L1
+      (aynı HEAD, `--rate-limit 4G`), 256 MiB loopback, 30 çift × 3 tur. CPU'da hiçbir senaryo ön
+      kayıtlı ölçütü sağlamadı: H8/H1 **belirsiz** (GA [0,95; 1,05] dışında); L8/L1 nokta
+      0,9750-1,0278, GA üst ucu >1,02 → **belirsiz**, hedef AŞILMADI. Windows CPU sayaç çözünürlüğü
+      15,625 ms. S6b2/S6c'nin "belirsiz" satırları bu ölçümle ilişkilendirildi.
+      Ayrıntı: [measurements.md](measurements.md).
 
 ## Sıradaki adımlar
 
