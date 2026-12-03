@@ -572,8 +572,10 @@ Release, `exit=0` ve aynı SHA-256; eşleşmiş oran medyanı + %95 bootstrap GA
 - **Retry sabit maliyeti:** §12'deki S6a HEAD ikilisi arşivde olmadığı için tek kopma + `Range`
   devam tanımı kullanıldı (backoff hariç). 40 çift: fark medyanı 0,263 ms, GA [-9,385; 8,507] ms;
   oran 1,0119 [0,7373; 1,5366]. GA 1,0'ı içeriyor, "%1 altı" kanıtı değil.
-- **Hız doğruluğu:** 256K/1M/8M/64M × 1/8 bağlantı: ham hız ≤ hedef × 1,05; ≥4 s koşularda
-  düzeltilmiş hız −%10/+%5 içinde. §12 kontrolü (200 MiB, 8 bağlantı, 50M) 0,987 → **karşılandı**.
+- **Hız doğruluğu:** ilk sessiz sette 256K/1M/8M/64M × 1/8 bağlantı: ham hız ≤ hedef × 1,05;
+  ≥4 s koşularda düzeltilmiş hız −%10/+%5 içinde. §12 kontrolü (200 MiB, 8 bağlantı, 50M) 0,987 →
+  **karşılandı**. Tekrar setinde makine gürültülüydü (limitersiz duvar 355–2.720 ms); 64M/8 0,898
+  ile sınırın 0,2 puan altında kaldı → geçerli doğrulama değil, S7'de sessiz makinede tekrar.
 - **Mutex çekişmesi (bilgi):** ayrı mikro ölçüm yapılmadı; limiter CPU farkı GA ile ayrışmadı.
 - **TSan:** 100 tekrar, 3.000 test çalışması, 0 rapor.
 

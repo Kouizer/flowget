@@ -192,6 +192,22 @@ yarısının (327,20 MiB/s) altında. Her hedefte 5 koşu medyanı; `--connectio
 duvar 4082,63 ms, ham **48,988 MiB/s**, düzeltilmiş **49,329 MiB/s**, düzeltilmiş/hedef **0,987**,
 ±%10 içinde → **OK**. Sonuç: limiter hedefi tutuyor; ne 1 ne 8 bağlantıda taşma yok.
 
+**Tekrar denemesi (aynı gün, kapanış kapılarından sonra):** Aynı betik yeniden koşulduğunda 64M/8
+bağlantı düzeltilmiş hız **57,491 MiB/s** (hedefin **0,898**'i) çıktı; alt sınır 0,90'ın 0,2 puan
+altında. Diğer 7 kombinasyon ve §12 (0,999) yine OK idi; ham hız yine hiçbir yerde hedefin
+%105'ini aşmadı. Bu tek hücreyi ayırmak için 64M hedefli 10 koşu yapıldı: `c=1` **62,928 MiB/s**
+(0,983), `c=8` **43,213 MiB/s** (0,675; duvarlar 4,58–6,43 s). Aynı anda limitersiz 256 MiB / 8
+bağlantı medyanı **1.040 ms** ama koşular **355–2.720 ms** (≈95–730 MiB/s), sunucu tavanı
+**432,81 MiB/s**'ye düştü (ilk sette 654,39). Yani tekrar setinde makine sessiz değildi.
+
+**Yorum (ön kayıtlı ölçüt değişmedi):** Sabit hızlı limiter, dışarıdan gelen bir duraklamadan
+sonra açığı yakalayamaz (tokenlar 1 MiB kapasiteyle sınırlı); bu yüzden ortam gecikmesi ortalama
+hızı hedefin altına iter. İlk setin limitersiz duvarı 391 ms ve sunucu tavanı 654 MiB/s iken
+sonuçlar geçerliydi; tekrar seti **geçerli bir doğrulama koşusu değil**. Bu nedenle hız doğruluğu
+için karar: ilk sessiz sette **karşılandı**, tekrar setinde **sınır dışı ama ortam gürültülü**;
+S7'de sessiz makinede yeniden ölçülmeden "geri dönüşsüz doğrulandı" denmez. Limiter'ın hedefi
+**aşmadığı** (üst sınır) her iki sette de doğrulandı.
+
 ### S6e retry sabit maliyeti (2026-12-03, Windows, loopback)
 
 **Tanım:** `tasks/S6-plan.md` §12'deki "Retry altyapısının sabit maliyeti" satırı A = S6a HEAD,

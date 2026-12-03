@@ -93,8 +93,9 @@ kesintiden sonra devam ettirilebilir indirmek; UI yok.
   Windows + ASan 20×, `*RateLimit*` 20×, ayrıştırıcı 50× flake 0. → [S6d.md](archive/S6d.md)
 - **S6e** — Test `TempDir` temizliği (0 bayt artık), `scripts/perf` eşleşmiş A/B düzeneği, sıcak
   yol/limiter (H8/H1/L8/L1) ve hız doğruluğu ölçümleri, retry sabit maliyeti, TSan 100× (3.000
-  çalışma, 0 hata). Sıcak yol/limiter **belirsiz**, hız doğruluğu **karşılandı**; hiçbir ön kayıtlı
-  ölçüt GA ile "regresyon yok" demeye yetmedi. → [S6e.md](archive/S6e.md)
+  çalışma, 0 hata). Sıcak yol/limiter **belirsiz**, hız doğruluğu ilk sessiz sette **karşılandı**
+  (tekrar seti ortam gürültüsü nedeniyle geçersiz); hiçbir ön kayıtlı ölçüt GA ile "regresyon yok"
+  demeye yetmedi. → [S6e.md](archive/S6e.md)
 
 ## S5b — tek akış devamı + ölçümler (TAMAMLANDI)
 
@@ -168,10 +169,12 @@ ayrıştırıcı 50× flake 0. Plan + kanıt + commit listesi: [S6d.md](archive/
       0,9750-1,0278, GA üst ucu >1,02 → **belirsiz**, hedef AŞILMADI. Windows CPU sayaç çözünürlüğü
       15,625 ms. S6b2/S6c'nin "belirsiz" satırları bu ölçümle ilişkilendirildi.
       Ayrıntı: [measurements.md](measurements.md).
-- [x] **Adım 3 — hız doğruluğu (2026-12-03):** sunucu tavanı 654,39 MiB/s (8 bağlantı, limitersiz);
-      başlatma 28,25 ms; 256K/1M/8M/64M × 1/8 bağlantı × 5 koşu. Ham hız hedefin %105'ini aşmadı;
-      ≥4 s koşularda düzeltilmiş hız [-%10, +%5] içinde. §12 (200 MiB, 8 bağlantı, 50M, ±%10):
-      0,987 → OK. Ayrıntı: [measurements.md](measurements.md).
+- [x] **Adım 3 — hız doğruluğu (2026-12-03):** ilk sessiz sette sunucu tavanı 654,39 MiB/s;
+      başlatma 28,25 ms; 256K/1M/8M/64M × 1/8 bağlantı × 5 koşu, düzeltilmiş hız [-%10, +%5]
+      içinde ve §12 (200 MiB, 8 bağlantı, 50M) **0,987 → OK**. Tekrar setinde makine gürültülüydü
+      (limitersiz duvar 355–2.720 ms, sunucu 432,81 MiB/s) ve 64M/8 **0,898** ile alt sınırın 0,2
+      puan altında kaldı; geçerli doğrulama sayılmadı, S7'de sessiz makinede tekrar edilecek. Ham
+      hız iki sette de hedefin %105'ini aşmadı. Ayrıntı: [measurements.md](measurements.md).
 - [x] **Adım 4 — retry sabit maliyeti (2026-12-03):** §12 tanımı arşiv ikili istediği için Adım 4'ün
       izin verdiği tanım: 2 MiB gövde, 256 KiB'ta kopma + `Range` ile devam, backoff ~1 ms, 40 çift.
       Fark medyanı **0,263 ms**, %95 GA **[-9,385; 8,507] ms**; oran 1,0119 [0,7373; 1,5366].
@@ -254,7 +257,8 @@ sıra ısınma/önbellek etkisini ayırmaz). Ayrıntı ve metrik tablosu:
 - [ ] Windows'ta Ctrl+C testi konsolsuz CI ortamında atlanıyor; sessizce "geçti" sayılmasın diye
       ortam algılama + açık skip nedeni ekle.
 - [ ] S6e ölçümlerini WAN / gerçek disk / sessiz makinede S7'de tekrarla (sıcak yol, limiter yükü,
-      retry sabit maliyeti).
+      retry sabit maliyeti, hız doğruluğu). Hız doğruluğu tekrar setinde 64M/8 ortam gürültüsüyle
+      0,898'e düştü; sessiz makinede 64M/8 özellikle doğrulanmalı.
 
 ## M2–M7 özet
 

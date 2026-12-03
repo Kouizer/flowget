@@ -60,7 +60,14 @@ Sunucu tavanı: 256 MiB limitersiz, 8 bağlantı → **654,39 MiB/s**; tüm hede
 altında. Başlatma maliyeti 8 MiB / 10 koşu → **28,25 ms**. 256K/1M/8M/64M × 1/8 bağlantı × 5 koşu:
 ham hız hedefin %105'ini aşmadı; ≥ 4 s koşularda düzeltilmiş hız −%10/+%5 içinde (en düşük 0,983,
 en yüksek 1,024). **§12 kontrolü** (200 MiB, 8 bağlantı, `--rate-limit 50M`, ±%10): düzeltilmiş
-**49,329 MiB/s**, hedef/hedef oranı **0,987** → OK. Karar: **karşılandı**.
+**49,329 MiB/s**, hedef/hedef oranı **0,987** → OK. Karar (ilk sessiz set): **karşılandı**.
+
+**Tekrar denemesi:** Aynı betik kapanış kapılarından sonra tekrar koşuldu; 64M/8 **0,898** ile alt
+sınırın 0,2 puan altında kaldı, diğerleri ve §12 (0,999) OK idi; ham hız yine hiçbir yerde >%105
+değildi. 64M hedefli 10 koşu: c=1 0,983, c=8 **0,675**. Aynı anda limitersiz duvar 355–2.720 ms
+(medyan 1.040 ms) ve sunucu tavanı 654→**432,81 MiB/s**; makine sessiz değildi. Sabit hızlı limiter
+dış duraklamayı telafi edemez, bu yüzden tekrar seti **geçerli doğrulama değil**; karar "ilk sette
+karşılandı, tekrarda sınır dışı ama gürültülü" olarak kaydedildi ve S7'ye taşındı.
 
 ### Adım 4 — retry sabit maliyeti
 
@@ -85,6 +92,9 @@ commit edilmedi; nasıl tekrarlanacağı `measurements.md`'de.
 2. **Retry sabit maliyeti §12 tanımıyla değil, Adım 4'ün izin verdiği tanımla ölçüldü** (S6a HEAD
    ikilisi arşivde yok). Sonuç tek başına "%1 altı" kanıtı sayılmadı.
 3. **Adım 0'da üretim kodu değişmedi**, yalnız test altyapısı (görev tanımının izniyle).
+4. **Hız doğruluğu tekrarı geçerli sayılmadı.** İkinci sette limitersiz duvar 355–2.720 ms ve sunucu
+   tavanı 432,81 MiB/s'ye düştü; 64M/8 0,898 çıktı. Ölçüt değiştirilmedi; sonuç "gürültülü tekrar"
+   olarak yazıldı ve S7'de sessiz makinede doğrulanmak üzere ertelendi.
 
 ## Açık riskler
 
@@ -94,6 +104,8 @@ commit edilmedi; nasıl tekrarlanacağı `measurements.md`'de.
   Gerçek darboğaz WAN'da limiter açıkken ortaya çıkabilir.
 - Retry sabit maliyeti loopback'te ölçülemedi; gerçek disk + fsync maliyeti S7/S8'de ayrıca
   ölçülmeli.
+- Hız doğruluğu 64M/8 tekrar setinde ortam gürültüsüyle 0,898'e düştü. Limiter hedefi aşmıyor,
+  ancak sessiz makinede 64M/8 doğrulanmadan "tam doğrulandı" denmez.
 - Adım 5 yalnız seçili testleri kapsadı; tüm suite TSan'da 100× değil (tam suite her preset'te
   bir kez koşuyor).
 
