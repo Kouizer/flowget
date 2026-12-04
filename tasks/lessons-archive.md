@@ -697,3 +697,20 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: kısa koşuda CPU 0 ms ise harness hata verir (`cpu_ms <= 0` kontrolü);
   raporlarda CPU kuantumu ve örnek sayısı birlikte yazılır. Kural: süreç CPU'suyla yapılan A/B'de
   önce sayaç çözünürlüğünü ölç; GA daralmıyorsa sonuç "belirsiz"dir, "regresyon yok" değildir.
+
+### 2026-12-04 — WSL'e PowerShell'den çok adımlı komut: tırnaklar bozuldu, test eski ikilide yeşil göründü
+
+- Belirti: `wsl bash -lc "set -e; export ...; rsync -a ...; cd ...; cmake --build ..."` komutu
+  `bash: export: '-a': not a valid identifier` ve benzeri satırlarla `build exit: 1` verdi; buna
+  rağmen aynı PowerShell bloğundaki ayrı test çağrısı 50× PASSED gösterdi. Derleme hiç çalışmadığı
+  için test **önceki oturumun ASan ikilisi** üzerinde koştu; sonuç güncel kaynağın kanıtı değildi.
+- Kök neden: Windows PowerShell 5.1 yerel komut argümanlarını kendi kurallarıyla bölüyor, `wsl.exe`
+  de komut satırını yeniden ayrıştırıyor; iç içe tırnak, `${...}` ve noktalı virgül tek argv olarak
+  korunmuyor. Derleme ile test ayrı `wsl` çağrıları olduğu için derleme hatası test sonucunu
+  kirletmedi — sessiz sahte yeşil.
+- Düzeltme: çok adımlı Linux işi LF satır sonlu `build/*.sh` dosyasına yazıldı ve
+  `wsl bash /mnt/c/dev/flowget/build/<script>.sh` ile tek çağrıda koşuldu; rsync + build + test aynı
+  `set -e` zincirinde. Çıktıda `Building CXX` / `Linking` satırları görüldü, ikili yeniden üretildi.
+- Tekrarını önleyen kontrol: WSL çıktısında derleme satırı (`Building CXX`/`Linking`) görülmeden test
+  sonucu kanıt sayılmaz; tek adımlı olmayan her WSL işi script dosyasıyla koşar. Kural: ayrı
+  komutların exit kodlarını birleştirme; derleme ve test aynı `set -e` zincirinde olmalı.

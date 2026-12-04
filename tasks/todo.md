@@ -39,7 +39,7 @@
 | S6c | `RateLimiter` + BodySink duraklatma + stall bekçisi | **TAMAMLANDI** | [S6c.md](archive/S6c.md) |
 | S6d | CLI `--rate-limit` + süreç testleri | **TAMAMLANDI** | [S6d.md](archive/S6d.md) |
 | S6e | limiter yükü ölçümü, sıcak yol A/B, TSan kapanışı | **TAMAMLANDI** | [S6e.md](archive/S6e.md) |
-| S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | S7a açık | [S7-plan.md](S7-plan.md) |
+| S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | S7a TAMAMLANDI; S7b-e açık | [S7a.md](archive/S7a.md) · [S7-plan.md](S7-plan.md) |
 | S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS | | bu dosya |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
 | M2–M7 | Kuyruk, UI, eklenti, medya, Android, sürüm | | [roadmap-M2-M7.md](archive/roadmap-M2-M7.md) |
@@ -184,10 +184,20 @@ ayrıştırıcı 50× flake 0. Plan + kanıt + commit listesi: [S6d.md](archive/
       (134,1 s), entegrasyon 11×100 (1.193,8 s), süreç 8×100 (1.732,8 s): **3.000 çalışma, 0 hata,
       0 TSan raporu**. Ayrıntı: [measurements.md](measurements.md).
 
+## S7a — `DynamicSplitter` karar mantığı (TAMAMLANDI 2026-12-04)
+
+Saf/thread'siz karar sınıfı `DynamicSplitter` + taşma güvenli `split_point`; motor, `Downloader` ve
+CLI DEĞİŞMEDİ. 18 yeni birim testi (iki 10.000 turluk özellik testi dahil). Windows `ctest` 3/3
+(120,02 s), üç Linux preset PASSED (114,10 / 173,22 / 196,73 s), tidy **4 = baseline**; yeni testler
+Windows + ASan 50× (900+900 çalışma) flake 0; iki mutasyon ilgili testlerce yakalandı; pre-commit iki
+kez temiz; test `tmp` 0 bayt. Kararlar, sapmalar ve riskler: [S7a.md](archive/S7a.md).
+
 ## Sıradaki adımlar
 
-1. **S7** — `DynamicSplitter` (EWMA) + 1/2/4/8/16 bağlantı benchmark tablosu; aşağıdaki tabanla
-   yeniden ölçüm ve S6e'nin "belirsiz" kalan sıcak yol/limiter ölçümlerini sessiz makinede tekrarı.
+1. **S7b** — motor mekaniği: donor `limit` + kısaltma, görev ekleme, sıralı checkpoint + `durable_done`
+   eşlemesi, `ConnectionBudget` düzeltmesi (`clamp(connections, 1, kMaxConnections)`), 64 sınırı ve
+   betikli bölmeyle entegrasyon testleri. Ardından S7c (motor bağlantısı), S7d (benchmark),
+   S7e (sessiz makine yeniden ölçümleri).
 2. **S8** — `HashVerifier` + hata modeli + CLI bayrakları + RSS; aşağıdaki ertelenenler.
 
 ## S6b1 — sınıflandırma + `retry_after` + probe/tek akış retry (TAMAMLANDI 2026-11-30)

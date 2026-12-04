@@ -131,3 +131,7 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
 - **2026-12-03 — Windows süreç CPU sayacı 15,625 ms kuantumlu:** Kısa A/B oranları çözülemez;
   ≥256 MiB/≥30 çift kullan, kararı yalnız bootstrap GA ile ver. Kontrol: `cpu_ms <= 0` harness
   hatası; rapora CPU kuantumu + örnek sayısı yazılır.
+- **2026-12-04 — PowerShell'den `wsl bash -lc "..."` çok adımlı komutu böldü; test eski ikilide
+  yeşil göründü:** Çok adımlı WSL işini LF'li `build/*.sh` dosyasına yaz, `wsl bash <script>` ile
+  `set -e` zincirinde koş. Kontrol: çıktıda `Building CXX`/`Linking` görülmeden test sonucu kanıt
+  sayılmaz; derleme ve test ayrı exit kodlarına bölünmez.
