@@ -397,10 +397,13 @@ class CancelOnProgressPolicy final : public SplitPolicy {
 public:
     explicit CancelOnProgressPolicy(std::atomic<bool>& cancel) : cancel_(cancel) {}
 
-    void on_started(std::size_t /*id*/, std::int64_t /*position*/) override {}
+    void on_started(std::size_t id, std::int64_t position) override {
+        start_positions_[id] = position;
+    }
 
-    void on_progress(std::size_t /*id*/, std::int64_t position) override {
-        if (position > 0) {
+    void on_progress(std::size_t id, std::int64_t position) override {
+        const auto start = start_positions_.find(id);
+        if (start != start_positions_.end() && position > start->second) {
             cancel_.store(true, std::memory_order_relaxed);
         }
     }
@@ -416,6 +419,7 @@ public:
 
 private:
     std::atomic<bool>& cancel_;
+    std::map<std::size_t, std::int64_t> start_positions_;
 };
 
 class SplitEngineTest : public ::testing::Test {
@@ -596,7 +600,9 @@ TEST_F(SplitEngineTest, SplitDuringChunkDiscardsTheTail) {
 // Test 4: the engine's task cap stops the splitter at kMaxConnections tasks. The policy keeps
 // asking for more; only 63 decisions can be applied to the initial task.
 TEST_F(SplitEngineTest, RepeatedSplitsAndTheTaskCap) {
-    constexpr std::int64_t kTotal = 8 * kMiB;
+    // 16 MiB keeps the un-split tail large enough that a scheduling hiccup cannot finish the
+    // download before the 63rd split; the cap assertion below must be deterministic.
+    constexpr std::int64_t kTotal = 16 * kMiB;
     constexpr std::int64_t kChunk = 64 * 1024;
     const std::string payload = make_payload(static_cast<std::size_t>(kTotal));
     HttpTestServer server([&payload](const Request&) {

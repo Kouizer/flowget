@@ -54,6 +54,11 @@ struct Transfer {
     IStorage* storage = nullptr;
     std::int64_t expected_total = -1;
     std::string expected_etag;
+    // Absolute exclusive bound for body writes (S7b D3). It starts at the end of the requested
+    // range and a split lowers it to `split_at`: the rest of the in-flight response is discarded.
+    // `segment.length` stays untouched because the header checks describe the HTTP request.
+    std::int64_t limit = 0;
+    bool split_truncated = false;
 
     EasyHandle easy;
     bool added = false;
@@ -89,6 +94,14 @@ struct Transfer {
     // must not move until that happens (S6c P1).
     bool paused = false;
     std::chrono::steady_clock::time_point pause_until;
+};
+
+// A policy decision after the engine's own integrity checks (S7b D2). `transfer` is the donor's
+// active transfer, whose limit is lowered by apply_split.
+struct SplitTarget {
+    std::size_t donor = 0;
+    std::int64_t split_at = 0;
+    Transfer* transfer = nullptr;
 };
 
 // Per-task retry state. `done` is the in-memory resume point: it only advances from a finished
@@ -276,6 +289,42 @@ std::size_t on_header(char* buffer, std::size_t size, std::size_t count, void* u
     return total;
 }
 
+// Writes one already-validated prefix of a body chunk. Returns false after recording the reason in
+// mismatch/io_error; a caller turns that into a short callback count.
+bool write_chunk(Transfer& transfer, const char* buffer, std::size_t total) {
+    const std::int64_t remaining = transfer.segment.length - transfer.written;
+    if (remaining < 0 || static_cast<std::int64_t>(total) > remaining) {
+        transfer.mismatch = "segment returned more bytes than requested";
+        return false;
+    }
+
+    std::size_t written = 0;
+    const StorageResult result = transfer.storage->write_at(
+        transfer.segment.offset + transfer.written,
+        // libcurl hands the body over as char*; IStorage takes bytes.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): C callback boundary
+        reinterpret_cast<const std::byte*>(buffer),
+        total,
+        written);
+    if (!result.ok()) {
+        transfer.io_error =
+            "cannot write " + std::to_string(total) + " bytes at offset " +
+            std::to_string(transfer.segment.offset + transfer.written) + ": " +
+            (result.message.empty() ? storage_error_name(result.error) : result.message);
+        return false;
+    }
+    if (written != total) {
+        transfer.io_error = "short write of " + std::to_string(written) + " of " +
+                            std::to_string(total) + " bytes at offset " +
+                            std::to_string(transfer.segment.offset + transfer.written);
+        return false;
+    }
+    // `done` may only count bytes the storage layer accepted: a failed write can leave part of the
+    // buffer on disk, and claiming it in a checkpoint would skip that hole on the next run.
+    transfer.written += static_cast<std::int64_t>(written);
+    return true;
+}
+
 std::size_t on_body(char* buffer, std::size_t size, std::size_t count, void* userdata) {
     auto& transfer = *static_cast<Transfer*>(userdata);
     const std::size_t total = size * count;
@@ -301,37 +350,23 @@ std::size_t on_body(char* buffer, std::size_t size, std::size_t count, void* use
         return CURL_WRITEFUNC_PAUSE;
     }
 
-    const std::int64_t remaining = transfer.segment.length - transfer.written;
-    if (remaining < 0 || static_cast<std::int64_t>(total) > remaining) {
-        transfer.mismatch = "segment returned more bytes than requested";
-        return 0;
+    // S7b D3: a split lowered the write limit. Keep the in-range prefix, drop the rest of the
+    // chunk and return a short count; libcurl reports CURLE_WRITE_ERROR, which judge_transfer turns
+    // into `completed` (the discarded bytes belong to the new task).
+    const std::int64_t limit_left = transfer.limit - (transfer.segment.offset + transfer.written);
+    if (limit_left < static_cast<std::int64_t>(total)) {
+        transfer.split_truncated = true;
+        if (limit_left <= 0) {
+            return 0;
+        }
+        const auto keep = static_cast<std::size_t>(limit_left);
+        if (!write_chunk(transfer, buffer, keep)) {
+            return 0;
+        }
+        return keep;
     }
 
-    std::size_t written = 0;
-    const StorageResult result = transfer.storage->write_at(
-        transfer.segment.offset + transfer.written,
-        // libcurl hands the body over as char*; IStorage takes bytes.
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): C callback boundary
-        reinterpret_cast<const std::byte*>(buffer),
-        total,
-        written);
-    if (!result.ok()) {
-        transfer.io_error =
-            "cannot write " + std::to_string(total) + " bytes at offset " +
-            std::to_string(transfer.segment.offset + transfer.written) + ": " +
-            (result.message.empty() ? storage_error_name(result.error) : result.message);
-        return 0;
-    }
-    if (written != total) {
-        transfer.io_error = "short write of " + std::to_string(written) + " of " +
-                            std::to_string(total) + " bytes at offset " +
-                            std::to_string(transfer.segment.offset + transfer.written);
-        return 0;
-    }
-    // `done` may only count bytes the storage layer accepted: a failed write can leave part of the
-    // buffer on disk, and claiming it in a checkpoint would skip that hole on the next run.
-    transfer.written += static_cast<std::int64_t>(written);
-    return total;
+    return write_chunk(transfer, buffer, total) ? total : 0;
 }
 
 int on_xferinfo(void* userdata,
@@ -374,6 +409,21 @@ std::string storage_failure(const std::string& action, const StorageResult& resu
            (result.message.empty() ? storage_error_name(result.error) : result.message);
 }
 
+// Indices of `states` ordered by absolute offset. A split appends its new task (S7b D3), so the
+// vector order is no longer the sidecar order; the sidecar requires contiguous, 0-based segments
+// (parse_resume_state). This is the single place that computes the permutation: build_checkpoint
+// and the durable_done back-mapping both use it (S7b D4).
+std::vector<std::size_t> sorted_task_order(const std::vector<TaskState>& states) {
+    std::vector<std::size_t> order(states.size());
+    for (std::size_t index = 0; index < order.size(); ++index) {
+        order[index] = index;
+    }
+    std::stable_sort(order.begin(), order.end(), [&states](std::size_t left, std::size_t right) {
+        return states[left].range.offset < states[right].range.offset;
+    });
+    return order;
+}
+
 ResumeState build_checkpoint_state(const DownloadOptions& options,
                                    const ProbeResult& probe,
                                    std::int64_t total,
@@ -386,13 +436,17 @@ ResumeState build_checkpoint_state(const DownloadOptions& options,
     state.total_bytes = total;
     state.etag = probe.etag;
     state.last_modified = probe.last_modified;
-    state.segments.reserve(states.size());
-    for (const TaskState& task : states) {
-        state.segments.push_back(
-            ResumeSegment{task.range.offset, task.range.offset + task.range.length, task.done});
+    const std::vector<std::size_t> order = sorted_task_order(states);
+    std::vector<std::size_t> sorted_position(states.size());
+    state.segments.resize(states.size());
+    for (std::size_t position = 0; position < order.size(); ++position) {
+        const TaskState& task = states[order[position]];
+        state.segments[position] =
+            ResumeSegment{task.range.offset, task.range.offset + task.range.length, task.done};
+        sorted_position[order[position]] = position;
     }
     for (const auto& transfer : active) {
-        ResumeSegment& segment = state.segments[transfer->task_index];
+        ResumeSegment& segment = state.segments[sorted_position[transfer->task_index]];
         segment.done = transfer->done_base + transfer->written;
     }
     return state;
@@ -412,6 +466,7 @@ std::unique_ptr<Transfer> start_transfer(CURLM* multi,
                                          bool resume_expected) {
     auto transfer = std::make_unique<Transfer>(options.retry.stall_timeout);
     transfer->segment = Segment{task.range.offset + done, task.range.length - done};
+    transfer->limit = transfer->segment.offset + transfer->segment.length;
     transfer->done_base = done;
     transfer->task_index = task_index;
     transfer->storage = &storage;
@@ -497,6 +552,15 @@ Verdict judge_transfer(EngineState& engine, TaskState& task, const Transfer& tra
     }
     if (!transfer.mismatch.empty()) {
         return Verdict{VerdictKind::fallback, HttpError::none, 0, transfer.mismatch};
+    }
+
+    // S7b D3: the only expected short write is the split truncation. It reached the new limit and
+    // has no disk/mismatch reason, so the donor's range is complete; it spends no retry budget and
+    // never touches the connection throttle.
+    if (transfer.split_truncated && transfer.written == transfer.limit - transfer.segment.offset) {
+        Verdict completed;
+        completed.kind = VerdictKind::completed;
+        return completed;
     }
 
     if (transfer.error_status == 0 && transfer.result == CURLE_OK) {
@@ -609,6 +673,10 @@ struct Session {
     bool setup_failed = false;
     std::string setup_error;
     long applied_limit = 0;
+    // A split changed the segment layout; the next checkpoint must publish even when the byte count
+    // did not move (S7b D3/D4).
+    bool layout_dirty = false;
+    SplitPolicy* split_policy = nullptr;
 
     std::chrono::steady_clock::time_point last_report;
     std::int64_t last_seen_progress = 0;
@@ -634,6 +702,145 @@ struct Session {
         return std::any_of(active.begin(), active.end(), [index](const auto& transfer) {
             return transfer->task_index == index;
         });
+    }
+
+    [[nodiscard]] Transfer* active_transfer(std::size_t index) const {
+        for (const auto& transfer : active) {
+            if (transfer->task_index == index) {
+                return transfer.get();
+            }
+        }
+        return nullptr;
+    }
+
+    // A task that start_ready would run but the budget has not started yet (S7b D2). A retry is
+    // not "waiting": it has its own deadline and its own budget.
+    [[nodiscard]] bool has_waiting_task() const {
+        for (std::size_t index = 0; index < states.size(); ++index) {
+            const TaskState& task = states[index];
+            if (task.done < task.range.length && !task.retry_pending && !is_active(index)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The S7b D2 gate: the policy is only asked when every one of these holds. The engine still
+    // re-validates the returned decision in validated_split().
+    [[nodiscard]] bool can_consider_split() const {
+        if (split_policy == nullptr) {
+            return false;
+        }
+        if (options->rate_limiter != nullptr && !options->rate_limiter->unlimited()) {
+            return false;
+        }
+        if (states.size() >= static_cast<std::size_t>(kMaxConnections)) {
+            return false;
+        }
+        if (cancelled() || abort_verdict.kind != VerdictKind::none || !multi_error.empty() ||
+            setup_failed || fatal_flush_failure) {
+            return false;
+        }
+        if (any_task_pending(states) || has_waiting_task()) {
+            return false;
+        }
+        return budget->can_start(static_cast<int>(active.size()));
+    }
+
+    [[nodiscard]] std::vector<SplitCandidate> active_candidates() const {
+        std::vector<SplitCandidate> candidates;
+        candidates.reserve(active.size());
+        for (const auto& transfer : active) {
+            const TaskState& task = states[transfer->task_index];
+            candidates.push_back(
+                SplitCandidate{transfer->task_index,
+                               task.range.offset + transfer->done_base + transfer->written,
+                               task.range.offset + task.range.length});
+        }
+        return candidates;
+    }
+
+    // S7b D2 second half: a decision is applied only when the donor is a live transfer whose
+    // headers are complete and whose split point lies strictly inside its current remaining range.
+    // Everything else is silently ignored; the policy owns the min-piece/ETA rules.
+    [[nodiscard]] std::optional<SplitTarget> validated_split(const SplitDecision& decision) const {
+        if (decision.donor >= states.size()) {
+            return std::nullopt;
+        }
+        Transfer* transfer = active_transfer(decision.donor);
+        if (transfer == nullptr || !transfer->headers_complete || transfer->error_status != 0) {
+            return std::nullopt;
+        }
+        if (!transfer->mismatch.empty() || !transfer->io_error.empty() || transfer->paused ||
+            transfer->split_truncated) {
+            return std::nullopt;
+        }
+        const TaskState& task = states[decision.donor];
+        const std::int64_t position = task.range.offset + transfer->done_base + transfer->written;
+        const std::int64_t end = task.range.offset + task.range.length;
+        if (decision.split_at <= position || decision.split_at >= end) {
+            return std::nullopt;
+        }
+        return SplitTarget{decision.donor, decision.split_at, transfer};
+    }
+
+    // S7b D3: lower the donor's write limit and shrink its range; append the new tail task. The
+    // donor's in-flight request is not cancelled: it stops at the limit and judge_transfer counts
+    // that short write as completed.
+    void apply_split(const SplitTarget& target) {
+        target.transfer->limit = target.split_at;
+        TaskState& donor = states[target.donor];
+        const std::int64_t donor_end = donor.range.offset + donor.range.length;
+        const std::int64_t new_length = target.split_at - donor.range.offset;
+        donor.range.length = new_length;
+        if (donor.high_water > new_length) {
+            donor.high_water = new_length;
+        }
+        if (donor.done > new_length) {
+            donor.done = new_length;
+        }
+        const std::int64_t tail_length = donor_end - target.split_at;
+        states.push_back(
+            TaskState{Segment{target.split_at, tail_length}, 0, make_retry_policy(options->retry)});
+        layout_dirty = true;
+        // A split grows the task set: the storm ceiling must not shrink just because the initial
+        // plan had fewer tasks (S7b D5).
+        engine.max_retries = std::max(
+            engine.max_retries,
+            std::max(kMinRetryStormCap, kRetryStormFactor * static_cast<int>(states.size())));
+        split_policy->on_split_applied();
+    }
+
+    // Called once per loop turn. Reports positions to the policy, then asks it for one decision.
+    // Returns false only when the forced checkpoint after a split could not flush the data.
+    bool consider_split() {
+        if (split_policy == nullptr) {
+            return true;
+        }
+        for (const auto& transfer : active) {
+            const TaskState& task = states[transfer->task_index];
+            split_policy->on_progress(transfer->task_index,
+                                      task.range.offset + transfer->done_base + transfer->written);
+        }
+        if (!can_consider_split()) {
+            return true;
+        }
+        const std::vector<SplitCandidate> candidates = active_candidates();
+        const std::optional<SplitDecision> decision =
+            split_policy->consider(candidates, budget->can_start(static_cast<int>(active.size())));
+        if (!decision.has_value()) {
+            return true;
+        }
+        const std::optional<SplitTarget> target = validated_split(*decision);
+        if (!target.has_value()) {
+            return true;
+        }
+        apply_split(*target);
+        if (checkpoint() == CheckpointResult::data_flush_failed) {
+            fatal_flush_failure = true;
+            return false;
+        }
+        return true;
     }
 
     // Starts every task that is ready and fits the budget. Returns false when a transfer could not
@@ -674,6 +881,9 @@ struct Session {
             }
             task.retry_pending = false;
             active.push_back(std::move(transfer));
+            if (split_policy != nullptr) {
+                split_policy->on_started(index, task.range.offset + task.done);
+            }
         }
         return true;
     }
@@ -683,8 +893,9 @@ struct Session {
             return CheckpointResult::published;
         }
         const std::int64_t done_now = current_progress();
-        if (done_now == checkpointed_bytes) {
-            // Nothing new is durable since the last sidecar: skip the fsync.
+        if (!layout_dirty && done_now == checkpointed_bytes) {
+            // Nothing new is durable since the last sidecar: skip the fsync. A split sets
+            // layout_dirty, so the new offset layout is published even when no byte moved.
             return CheckpointResult::published;
         }
         std::string error;
@@ -693,11 +904,14 @@ struct Session {
             publish_resume_checkpoint(*storage, sidecar_path, state, error);
         if (result == CheckpointResult::published) {
             checkpointed_bytes = done_now;
+            layout_dirty = false;
             checkpoint_error.clear();
             // A retry may only resume from a published checkpoint (alignment B). Keep the exact
-            // `done` the sidecar now carries, not the in-memory offset.
-            for (std::size_t index = 0; index < states.size(); ++index) {
-                states[index].durable_done = state.segments[index].done;
+            // `done` the sidecar now carries, not the in-memory offset. The sidecar is sorted by
+            // offset, so the back-mapping must use the same permutation (S7b D4).
+            const std::vector<std::size_t> order = sorted_task_order(states);
+            for (std::size_t position = 0; position < order.size(); ++position) {
+                states[order[position]].durable_done = state.segments[position].done;
             }
         } else {
             checkpoint_error = std::move(error);
@@ -768,7 +982,13 @@ struct Session {
             }
             TaskState& task = states[transfer->task_index];
             const Verdict verdict = judge_transfer(engine, task, *transfer);
-            if (verdict.kind == VerdictKind::completed || verdict.kind == VerdictKind::retry) {
+            if (verdict.kind == VerdictKind::completed) {
+                if (split_policy != nullptr) {
+                    split_policy->on_finished(transfer->task_index);
+                }
+                continue;
+            }
+            if (verdict.kind == VerdictKind::retry) {
                 continue;
             }
             abort_verdict = verdict;
@@ -892,7 +1112,10 @@ struct Session {
         if (running != 0 || !active.empty()) {
             return false;
         }
-        return !any_task_pending(states);
+        // A task the budget has not started yet is not stuck: the next loop turn starts it.
+        // Since S7b D5 the local budget follows `options.connections`, so a resumed split layout
+        // can legitimately have more tasks than workers.
+        return !any_task_pending(states) && !has_waiting_task();
     }
 
     // The next loop wake-up is the nearest of: the 50 ms cancellation slice while transfers run,
@@ -961,6 +1184,11 @@ LoopExit run_event_loop(Session& session) {
             return LoopExit::fatal_flush;
         }
         if (!session.periodic_checkpoint()) {
+            return LoopExit::fatal_flush;
+        }
+        // S7b: one decision per loop turn, after the regular checkpoint. A split forces its own
+        // checkpoint immediately so the new layout is durable before any more bytes move.
+        if (!session.consider_split()) {
             return LoopExit::fatal_flush;
         }
         if (session.all_done()) {
@@ -1139,8 +1367,9 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
     }
 
     // The budget is the real gate on concurrency; the multi connection limits below are only a
-    // safety belt. S7's DynamicSplitter receives this pointer through SegmentedSettings.
-    ConnectionBudget local_budget{std::max(static_cast<int>(tasks.size()), 1)};
+    // safety belt. It follows the caller's requested connections, not the plan size: a resumed
+    // split layout may have more tasks than connections (S7b D5).
+    ConnectionBudget local_budget{std::clamp(options.connections, 1, kMaxConnections)};
     ConnectionBudget& budget =
         settings.connection_budget != nullptr ? *settings.connection_budget : local_budget;
 
@@ -1154,6 +1383,7 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
     session.storage = storage.get();
     session.headers = outgoing_headers->get();
     session.budget = &budget;
+    session.split_policy = settings.split_policy;
     session.total = total;
     session.base_done = base_done;
     session.if_range = if_range;
@@ -1168,8 +1398,6 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
     session.engine.budget = &budget;
     session.engine.retry = options.retry;
     session.engine.cancel = cancel;
-    session.engine.max_retries =
-        std::max(kMinRetryStormCap, kRetryStormFactor * static_cast<int>(tasks.size()));
     session.engine.progress_high_water = base_done;
     session.engine.progress_mark = base_done;
     session.engine.last_global_progress = std::chrono::steady_clock::now();
@@ -1177,6 +1405,8 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
     for (const SegmentTask& task : tasks) {
         session.states.emplace_back(task.range, task.done, make_retry_policy(options.retry));
     }
+    session.engine.max_retries =
+        std::max(kMinRetryStormCap, kRetryStormFactor * static_cast<int>(session.states.size()));
     session.active.reserve(tasks.size());
     session.last_report = std::chrono::steady_clock::now();
     session.last_seen_progress = session.current_progress();
