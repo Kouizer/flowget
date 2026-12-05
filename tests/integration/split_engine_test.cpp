@@ -391,38 +391,64 @@ private:
     std::vector<std::chrono::steady_clock::time_point> times_;
 };
 
-// Cancels the run as soon as an active task reports progress past its start position. The server
-// paces the body so it cannot finish within one event-loop turn (the immediate pieces cover less
-// than the file), which makes the partial layout deterministic; the earlier 256 KiB/full-speed
-// fixture lost the race when curl delivered the whole body in one perform. This is a cancel hook,
-// not a splitter: consider() never returns a decision.
-class CancelOnProgressPolicy final : public SplitPolicy {
+// Sets `cancel` from inside the first successful body write. The engine checks the flag at the top
+// of the next loop turn (the 50 ms cancellation slice), so the run aborts after a partial write.
+// The server paces the body so it cannot finish within that slice; without pacing curl can deliver
+// the whole file in one perform and the completed path wins before the flag is observed.
+class CancelOnFirstWriteStorage final : public IStorage {
 public:
-    explicit CancelOnProgressPolicy(std::atomic<bool>& cancel) : cancel_(cancel) {}
+    CancelOnFirstWriteStorage(std::unique_ptr<IStorage> inner, std::atomic<bool>& cancel)
+        : inner_(std::move(inner)), cancel_(cancel) {}
 
-    void on_started(std::size_t id, std::int64_t position) override {
-        start_positions_[id] = position;
+    StorageResult open(const std::string& utf8_path, OpenMode mode) override {
+        return inner_->open(utf8_path, mode);
     }
 
-    void on_progress(std::size_t id, std::int64_t position) override {
-        const auto start = start_positions_.find(id);
-        if (start != start_positions_.end() && position > start->second) {
+    StorageResult reopen() override {
+        return inner_->reopen();
+    }
+
+    StorageResult close() override {
+        return inner_->close();
+    }
+
+    [[nodiscard]] bool is_open() const noexcept override {
+        return inner_->is_open();
+    }
+
+    StorageResult preallocate(flowget::FileOffset size) override {
+        return inner_->preallocate(size);
+    }
+
+    StorageResult write_at(flowget::FileOffset offset,
+                           const std::byte* data,
+                           std::size_t size,
+                           std::size_t& written) override {
+        const StorageResult result = inner_->write_at(offset, data, size, written);
+        if (result.ok() && written > 0) {
             cancel_.store(true, std::memory_order_relaxed);
         }
+        return result;
     }
 
-    void on_finished(std::size_t /*id*/) override {}
-
-    [[nodiscard]] std::optional<SplitDecision>
-    consider(const std::vector<SplitCandidate>& /*active*/, bool /*idle_slot*/) override {
-        return std::nullopt;
+    StorageResult read_at(flowget::FileOffset offset,
+                          std::byte* data,
+                          std::size_t size,
+                          std::size_t& read) override {
+        return inner_->read_at(offset, data, size, read);
     }
 
-    void on_split_applied() override {}
+    StorageResult flush() override {
+        return inner_->flush();
+    }
+
+    StorageResult size(flowget::FileOffset& out) override {
+        return inner_->size(out);
+    }
 
 private:
+    std::unique_ptr<IStorage> inner_;
     std::atomic<bool>& cancel_;
-    std::map<std::size_t, std::int64_t> start_positions_;
 };
 
 class SplitEngineTest : public ::testing::Test {
@@ -1134,9 +1160,11 @@ TEST_F(SplitEngineTest, RandomSplitsKeepTheSidecarParsable) {
         }
 
         std::atomic<bool> cancel{false};
-        CancelOnProgressPolicy policy(cancel);
         SegmentedSettings settings;
-        settings.split_policy = &policy;
+        settings.storage_factory = [&cancel] {
+            return std::make_unique<CancelOnFirstWriteStorage>(flowget::make_platform_storage(),
+                                                               cancel);
+        };
         const SegmentedOutcome cancelled =
             run_segmented(download, probe, tasks, nullptr, &cancel, settings);
         EXPECT_EQ(cancelled.summary.http.error, flowget::HttpError::aborted) << "round " << round;
