@@ -861,9 +861,12 @@ TEST_F(SplitEngineTest, NoSplitWhileRetryPendingOrTaskWaiting) {
 }
 
 // Test 8: the first checkpoint after a split is sorted by offset and covers the whole file. The
-// checkpoint interval is zero so the last pre-split checkpoint already recorded the same byte
-// count; only `layout_dirty` can force this publication. (Mutation (d) in step 3 must break this.)
+// split target is the FIRST of two tasks, so the appended tail (index 2) sits before the second
+// task in offset order: append order would not parse. The checkpoint interval is zero so the last
+// pre-split checkpoint already recorded the same byte count; only `layout_dirty` can force this
+// publication. (Mutations (b) and (d) in step 3 must break this.)
 TEST_F(SplitEngineTest, CheckpointAfterSplitIsSortedAndCovers) {
+    constexpr std::int64_t kFirstLength = 2 * kMiB;
     constexpr std::int64_t kTotal = 4 * kMiB;
     constexpr std::int64_t kSplit = 1 * kMiB;
     const std::string payload = make_payload(static_cast<std::size_t>(kTotal));
@@ -878,7 +881,8 @@ TEST_F(SplitEngineTest, CheckpointAfterSplitIsSortedAndCovers) {
 
     DownloadOptions download = options(server, "checkpoint-after-split.bin");
     const ProbeResult probe = make_probe(download.url, kTotal, "\"strong\"");
-    const std::vector<SegmentTask> tasks = {{Segment{0, kTotal}, 0}};
+    const std::vector<SegmentTask> tasks = {{Segment{0, kFirstLength}, 0},
+                                            {Segment{kFirstLength, kTotal - kFirstLength}, 0}};
 
     std::atomic<bool> cancel{false};
     ScriptedPolicy policy({ScriptStep{0, kSplit, 128 * 1024, false, false}}, &cancel, 1);
@@ -899,11 +903,13 @@ TEST_F(SplitEngineTest, CheckpointAfterSplitIsSortedAndCovers) {
         << error;
     const ResumeParseResult parsed = flowget::parse_resume_state(contents);
     ASSERT_TRUE(parsed.ok()) << parsed.error;
-    ASSERT_EQ(parsed.state.segments.size(), 2U);
+    ASSERT_EQ(parsed.state.segments.size(), 3U);
     EXPECT_EQ(parsed.state.segments[0].start, 0);
     EXPECT_EQ(parsed.state.segments[0].end, kSplit);
     EXPECT_EQ(parsed.state.segments[1].start, kSplit);
-    EXPECT_EQ(parsed.state.segments[1].end, kTotal);
+    EXPECT_EQ(parsed.state.segments[1].end, kFirstLength);
+    EXPECT_EQ(parsed.state.segments[2].start, kFirstLength);
+    EXPECT_EQ(parsed.state.segments[2].end, kTotal);
     for (const flowget::ResumeSegment& segment : parsed.state.segments) {
         EXPECT_GE(segment.done, 0);
         EXPECT_LE(segment.done, segment.length());
