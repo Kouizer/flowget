@@ -391,7 +391,10 @@ private:
     std::vector<std::chrono::steady_clock::time_point> times_;
 };
 
-// Cancels the run as soon as any active task reports a positive position. This is a cancel hook,
+// Cancels the run as soon as an active task reports progress past its start position. The server
+// paces the body so it cannot finish within one event-loop turn (the immediate pieces cover less
+// than the file), which makes the partial layout deterministic; the earlier 256 KiB/full-speed
+// fixture lost the race when curl delivered the whole body in one perform. This is a cancel hook,
 // not a splitter: consider() never returns a decision.
 class CancelOnProgressPolicy final : public SplitPolicy {
 public:
@@ -1080,10 +1083,11 @@ TEST_F(SplitEngineTest, ResumeFromSplitLayoutRespectsConnectionBudget) {
 }
 
 // Test 12 (property): 200 random split layouts, handed to the engine in append order, are cancelled
-// after the first body byte. Every resulting sidecar must parse, be 0-based/contiguous/covering,
-// keep done <= length, and a resume built from it must produce the exact file.
+// after the first observed progress. The body is paced so a single event-loop turn cannot complete
+// it; every resulting sidecar must parse, be 0-based/contiguous/covering, keep done <= length, and
+// a resume built from it must produce the exact file.
 TEST_F(SplitEngineTest, RandomSplitsKeepTheSidecarParsable) {
-    constexpr std::int64_t kTotal = 256 * 1024;
+    constexpr std::int64_t kTotal = 1 * kMiB;
     constexpr int kRounds = 200;
     const std::string payload = make_payload(static_cast<std::size_t>(kTotal));
     std::atomic<bool> slow{true};
@@ -1093,7 +1097,8 @@ TEST_F(SplitEngineTest, RandomSplitsKeepTheSidecarParsable) {
         response.honor_range = true;
         response.body = payload;
         if (slow.load()) {
-            response.throttle_bytes_per_second = static_cast<std::size_t>(32 * kMiB);
+            // The body needs ~1 s; the cancel thread fires long before the second piece.
+            response.throttle_bytes_per_second = static_cast<std::size_t>(128 * 1024);
         }
         return response;
     });
