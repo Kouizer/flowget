@@ -451,6 +451,52 @@ private:
     std::atomic<bool>& cancel_;
 };
 
+// Tracks the engine's own view of concurrency from the on_started/on_finished lifecycle. Test #11
+// cannot use the server's peak_concurrency: a worker whose response was fully sent can still be
+// closing its socket when the client (correctly) starts the next range, so the server transiently
+// counts one extra connection. The lifecycle pair is the contract the D5 budget actually fixes.
+class LifecyclePolicy final : public SplitPolicy {
+public:
+    void on_started(std::size_t id, std::int64_t /*position*/) override {
+        ++starts_;
+        if (running_.insert(id).second) {
+            max_live_ = std::max(max_live_, static_cast<int>(running_.size()));
+        }
+    }
+
+    void on_progress(std::size_t /*id*/, std::int64_t /*position*/) override {}
+
+    void on_finished(std::size_t id) override {
+        ++finishes_;
+        running_.erase(id);
+    }
+
+    [[nodiscard]] std::optional<SplitDecision>
+    consider(const std::vector<SplitCandidate>& /*active*/, bool /*idle_slot*/) override {
+        return std::nullopt;
+    }
+
+    void on_split_applied() override {}
+
+    [[nodiscard]] int max_live() const {
+        return max_live_;
+    }
+
+    [[nodiscard]] int starts() const {
+        return starts_;
+    }
+
+    [[nodiscard]] int finishes() const {
+        return finishes_;
+    }
+
+private:
+    std::set<std::size_t> running_;
+    int max_live_ = 0;
+    int starts_ = 0;
+    int finishes_ = 0;
+};
+
 class SplitEngineTest : public ::testing::Test {
 protected:
     DownloadOptions options(const HttpTestServer& server, const std::string& name) {
@@ -1100,11 +1146,18 @@ TEST_F(SplitEngineTest, ResumeFromSplitLayoutRespectsConnectionBudget) {
                                             {Segment{kTaskLength, kTaskLength}, 0},
                                             {Segment{2 * kTaskLength, kTaskLength}, 0}};
 
+    LifecyclePolicy policy;
+    SegmentedSettings settings;
+    settings.split_policy = &policy;
     const SegmentedOutcome outcome =
-        run_segmented(download, probe, tasks, nullptr, nullptr, SegmentedSettings{});
+        run_segmented(download, probe, tasks, nullptr, nullptr, settings);
     ASSERT_TRUE(outcome.summary.ok()) << outcome.summary.message;
     EXPECT_EQ(outcome.summary.connections, 2);
-    EXPECT_LE(server.peak_concurrency(), 2);
+    // The old tasks.size() budget started all three workers before any finished (max_live 3).
+    EXPECT_EQ(policy.starts(), 3);
+    EXPECT_EQ(policy.finishes(), 3);
+    EXPECT_LE(policy.max_live(), 2);
+    EXPECT_EQ(server.request_count(), 3U);
     EXPECT_EQ(read_file(download.output_path), payload);
 }
 
