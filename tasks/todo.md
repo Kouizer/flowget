@@ -39,7 +39,7 @@
 | S6c | `RateLimiter` + BodySink duraklatma + stall bekçisi | **TAMAMLANDI** | [S6c.md](archive/S6c.md) |
 | S6d | CLI `--rate-limit` + süreç testleri | **TAMAMLANDI** | [S6d.md](archive/S6d.md) |
 | S6e | limiter yükü ölçümü, sıcak yol A/B, TSan kapanışı | **TAMAMLANDI** | [S6e.md](archive/S6e.md) |
-| S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | S7a TAMAMLANDI; S7b-e açık | [S7a.md](archive/S7a.md) · [S7-plan.md](S7-plan.md) |
+| S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | S7a TAMAMLANDI; **S7b DEVAM EDİYOR**; S7c-e açık | [S7a.md](archive/S7a.md) · [S7-plan.md](S7-plan.md) |
 | S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS | | bu dosya |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
 | M2–M7 | Kuyruk, UI, eklenti, medya, Android, sürüm | | [roadmap-M2-M7.md](archive/roadmap-M2-M7.md) |

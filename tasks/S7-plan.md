@@ -59,3 +59,32 @@
 Aşırı bölme (thrash): ısınma + cooldown + min_eta + min_seg. Sunucu bağlantı sınırı: 429/503 bütçeyi küçültür,
 boş slot kalmaz, bölme durur. Resume/segment sayısı: madde 4 + özellik testi. If-Range/ETag: yeni görev aynı
 validator ile istek atar (mevcut yol). HTTP/2: ranged istekler 1.1'e sabit.
+
+## S7b ayrıntıları
+
+Kapsam yalnız motor mekaniğidir; `DynamicSplitter` motora BAĞLANMAZ (S7c), `Downloader`/CLI/`DownloadOptions`
+değişmez, üretimde `SegmentedSettings::split_policy` boştur.
+
+- **D1 dikiş (küçük sapma):** plan §2.9 `std::function` diyordu; S7c'de `DynamicSplitter`'ın
+  `on_started/on_progress/on_finished/consider/on_split_applied` olaylarının tümü gerektiği için dikiş
+  `flowget::detail::SplitPolicy` soyut arayüzü oldu (`segmented_download.h`). `SegmentedSettings::split_policy`
+  sahipsiz `SplitPolicy*`, varsayılan nullptr; yalnız motor thread'inde çağrılır. Politika kararı motor tarafından
+  yeniden doğrulanır (donor aktif, header tamam, `error_status == 0`, konum < `split_at` < aralık sonu);
+  geçersiz karar sessizce yok sayılır.
+- **D2 ön koşullar:** politika var; hız sınırlayıcı yok; `retry_pending` yok; başlatılmayı bekleyen görev yok;
+  `budget->can_start(active.size())` boş slot; `states.size() < kMaxConnections`; iptal/terminal yok.
+- **D3 uygulama:** donor `Transfer::limit` (yazılacak son mutlak ofset) alır; `segment` uzunluğu değişmez.
+  `on_body` limiti aşan kuyruğu atar, `split_truncated` işaretler ve kısa sayı döndürür. `judge_transfer`
+  `split_truncated && io_error.empty() && mismatch.empty()` ise `completed` sayar (retry bütçesi/storm/throttle
+  dokunulmaz). Donor `range.length` kısalır, `high_water` kırpılır; yeni görev `states` sonuna eklenir.
+  `layout_dirty` bir sonraki checkpoint'i zorlar; politika `on_split_applied`, yeni görev başlayınca `on_started`,
+  bitince `on_finished` alır.
+- **D4 sıralı checkpoint:** `build_checkpoint_state` segmentleri ofset sırasında üretir; `durable_done` geri
+  eşlemesi AYNI permütasyonla (`sorted_task_order`) yapılır. Bölme yoksa davranış eskiyle bayt bayt aynı.
+- **D5 bütçe/sınır:** yerel bütçe `clamp(options.connections, 1, kMaxConnections)`; bölme sonrası
+  `max_retries` görev sayısıyla birlikte büyür, küçülmez. 64 görev tavanı bölmeyi durdurur.
+
+Adımlar: (0) bu plan; (1) betikli, önce düşen motor testleri; (2) mekanik; (3) altı mutasyon kanıtı; (4) Windows +
+üç Linux preset + tidy ≤ 4, tekrarlar (50×/20×, TSan), pre-commit, arşiv ve rapor. Tahminî risk: sıralı checkpoint
+ile `durable_done` eşlemesinin kayması — ayrı test ve mutasyonla kapatılır; bölme sonrası `If-Range` yeni görevde
+`resume_expected == false` kalmalı.
