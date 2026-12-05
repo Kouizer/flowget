@@ -714,3 +714,35 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: WSL çıktısında derleme satırı (`Building CXX`/`Linking`) görülmeden test
   sonucu kanıt sayılmaz; tek adımlı olmayan her WSL işi script dosyasıyla koşar. Kural: ayrı
   komutların exit kodlarını birleştirme; derleme ve test aynı `set -e` zincirinde olmalı.
+
+### 2026-12-05 — İptal testi ilerleme callback'ine bağlanınca tek `perform` yarışı kaldı
+
+- Belirti: `RandomSplitsKeepTheSidecarParsable` Linux kapısında 32. turda, Windows'ta 7. turda düştü:
+  `cancelled.summary.http.error` `aborted` yerine `none` geldi ve sidecar hiç yazılmadı; yani indirme
+  iptal edilmeden tamamlanmıştı.
+- Kök neden: iptal, `on_progress`/zamanlayıcı gibi motorun **tur aralarında** gördüğü bir sinyale
+  bağlıydı. Test gövdesi küçük ve hızlıyken libcurl tüm gövdeyi tek `curl_multi_perform` içinde
+  teslim edebiliyor; motor bayrağı görmeden iş bitiyor. Zamanlayıcılı varyant da aynı yarışı
+  gizliyordu (ilk parça anında gelebiliyor).
+- Düzeltme: iptal, `IStorage::write_at` sarmalayıcısında **ilk başarılı yazmada** tetikleniyor ve
+  sunucu gövdesi, tek turun dosyayı bitiremeyeceği hızda (1 MiB / 128 KiB/s) veriliyor. Böylece
+  motor bayrağı bir sonraki turda kesin görüyor; 200 tur sabit ve deterministik.
+- Tekrarını önleyen kontrol: iptal/kesme testleri yarışan callback'e değil, bilinen bir yazma
+  noktasına bağlanır; sunucunun tek turda üretebileceği bayt üstten sınırlanır. Kontrol:
+  `SplitEngineTest.RandomSplitsKeepTheSidecarParsable` Windows 50× + ASan 50×.
+
+### 2026-12-05 — `peak_concurrency()` soket kapanış kuyruğunu da saydı
+
+- Belirti: `ResumeFromSplitLayoutRespectsConnectionBudget` 50× koşusunun 5. turunda
+  `server.peak_concurrency()` **3** döndü; oysa `options.connections = 2` ve motorun bütçesi 2.
+  Aynı test tek başına 30/30 geçti.
+- Kök neden: test sunucusu `active_connections` sayacını işçi thread'i soketi kapatana kadar
+  düşürmüyor. Gövdesi tamamen gönderilmiş bir yanıtta istemci (doğru olarak) sonraki aralığı
+  başlatabiliyor; sunucu tarafında eski işçi hâlâ `close` kuyruğunda olduğu için sayaç geçici olarak
+  bir fazla görünüyor. Bu, motorun değil ölçümün yarışı; yük altında pencere milisaniyelere çıkıyor.
+- Düzeltme: test, eşzamanlılığı sunucunun soket ömründen değil motorun `on_started`/`on_finished`
+  yaşam döngüsünden ölçüyor (`LifecyclePolicy`: `max_live`, `starts`, `finishes`). Bütçe bozulursa
+  üç görev de ilk turda başlar ve `max_live = 3` olur; mutasyon (e) bu ölçümle de yakalandı.
+- Tekrarını önleyen kontrol: eşzamanlılık iddiasını soket kapanışına bağlama; istemcinin başlatma/
+  bitirme olaylarını say. Kontrol: test 30/30 tek başına + Windows 50× + ASan 50×, mutasyon (e)
+  `max_live 3` ile kırmızı.

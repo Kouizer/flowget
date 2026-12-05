@@ -1,8 +1,9 @@
 # FlowGet — Yol Haritası (todo)
 
 > Onay durumu: **ONAYLANDI** — M1'in S6'ya kadarki dilimleri tamamlandı; **S6 planı koşullu onaylandı
-> (2026-11-28), S6a–S6e tamamlandı ve S6 kapandı (2026-12-03); sıradaki dilim S7**
-> (ayrıntı: [S6-plan.md](S6-plan.md), kapanış: [S6e.md](archive/S6e.md)).
+> (2026-11-28), S6a–S6e tamamlandı ve S6 kapandı (2026-12-03); S7 sürüyor (S7a/S7b tamamlandı,
+> S7c–S7e açık)** (ayrıntı: [S6-plan.md](S6-plan.md), [S7-plan.md](S7-plan.md),
+> kapanışlar: [S6e.md](archive/S6e.md), [S7a.md](archive/S7a.md), [S7b.md](archive/S7b.md)).
 > Kural: Bir madde ancak **kanıtıyla** (test çıktısı, ölçüm, CI linki) kapatılır.
 > **Arşiv:** biten dilimlerin tam planı ve kanıtı [`tasks/archive/`](archive/) altında; ölçüm tabloları
 > [`tasks/measurements.md`](measurements.md). Bu dosya yalnız indekstir; ayrıntı için arşive bak.
@@ -39,7 +40,7 @@
 | S6c | `RateLimiter` + BodySink duraklatma + stall bekçisi | **TAMAMLANDI** | [S6c.md](archive/S6c.md) |
 | S6d | CLI `--rate-limit` + süreç testleri | **TAMAMLANDI** | [S6d.md](archive/S6d.md) |
 | S6e | limiter yükü ölçümü, sıcak yol A/B, TSan kapanışı | **TAMAMLANDI** | [S6e.md](archive/S6e.md) |
-| S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | S7a TAMAMLANDI; **S7b DEVAM EDİYOR**; S7c-e açık | [S7a.md](archive/S7a.md) · [S7-plan.md](S7-plan.md) |
+| S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | S7a TAMAMLANDI; **S7b TAMAMLANDI**; S7c-e açık | [S7a.md](archive/S7a.md) · [S7b.md](archive/S7b.md) · [S7-plan.md](S7-plan.md) |
 | S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS | | bu dosya |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
 | M2–M7 | Kuyruk, UI, eklenti, medya, Android, sürüm | | [roadmap-M2-M7.md](archive/roadmap-M2-M7.md) |
@@ -192,11 +193,18 @@ CLI DEĞİŞMEDİ. 18 yeni birim testi (iki 10.000 turluk özellik testi dahil).
 Windows + ASan 50× (900+900 çalışma) flake 0; iki mutasyon ilgili testlerce yakalandı; pre-commit iki
 kez temiz; test `tmp` 0 bayt. Kararlar, sapmalar ve riskler: [S7a.md](archive/S7a.md).
 
+## S7b — betikli bölme motor mekaniği (TAMAMLANDI 2026-12-05)
+
+`SplitPolicy` dikişi, donor `limit` + kırpma, görev ekleme, sıralı checkpoint + `durable_done`
+eşlemesi, `ConnectionBudget` düzeltmesi ve 64 görev tavanı; `DynamicSplitter` bağlanmadı, üretim
+yolu değişmedi. 12 yeni entegrasyon testi; Windows `ctest` 3/3 (158,71 s), üç Linux preset PASSED
+(132,51 / 269,14 / 308,01 s), tidy **4 = baseline**; yeni testler Windows+ASan 50× (600+600), zamanlı
+20× (220+220), TSan 20× (240) flake 0; altı mutasyon yakalandı; pre-commit iki kez temiz. Kararlar,
+sapmalar ve flake dersleri: [S7b.md](archive/S7b.md).
+
 ## Sıradaki adımlar
 
-1. **S7b** — motor mekaniği: donor `limit` + kısaltma, görev ekleme, sıralı checkpoint + `durable_done`
-   eşlemesi, `ConnectionBudget` düzeltmesi (`clamp(connections, 1, kMaxConnections)`), 64 sınırı ve
-   betikli bölmeyle entegrasyon testleri. Ardından S7c (motor bağlantısı), S7d (benchmark),
+1. **S7c** — `DynamicSplitter`'ı `SplitPolicy` adaptörüyle motora bağla; ardından S7d (benchmark),
    S7e (sessiz makine yeniden ölçümleri).
 2. **S8** — `HashVerifier` + hata modeli + CLI bayrakları + RSS; aşağıdaki ertelenenler.
 

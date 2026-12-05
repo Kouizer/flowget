@@ -135,3 +135,9 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
   yeşil göründü:** Çok adımlı WSL işini LF'li `build/*.sh` dosyasına yaz, `wsl bash <script>` ile
   `set -e` zincirinde koş. Kontrol: çıktıda `Building CXX`/`Linking` görülmeden test sonucu kanıt
   sayılmaz; derleme ve test ayrı exit kodlarına bölünmez.
+- **2026-12-05 — İptal testi ilerleme callback'ine bağlanınca tek `perform` yarışı kaldı:** İptali
+  bilinen bir yazma noktasına bağla ve sunucunun tek turda bitiremeyeceği hızı seç; zamanlayıcı
+  yarışı maskelemez. Kontrol: `RandomSplitsKeepTheSidecarParsable` Windows 50× + ASan 50×.
+- **2026-12-05 — `peak_concurrency()` soket kapanış kuyruğunu da saydı:** Eşzamanlılığı sunucunun
+  soket ömründen değil istemcinin `on_started`/`on_finished` olaylarından ölç. Kontrol:
+  `ResumeFromSplitLayoutRespectsConnectionBudget` `max_live <= 2`; mutasyon (e) `max_live 3` ile kırmızı.
