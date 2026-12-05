@@ -800,8 +800,8 @@ struct Session {
             donor.done = new_length;
         }
         const std::int64_t tail_length = donor_end - target.split_at;
-        states.push_back(
-            TaskState{Segment{target.split_at, tail_length}, 0, make_retry_policy(options->retry)});
+        states.emplace_back(
+            Segment{target.split_at, tail_length}, 0, make_retry_policy(options->retry));
         layout_dirty = true;
         // A split grows the task set: the storm ceiling must not shrink just because the initial
         // plan had fewer tasks (S7b D5).

@@ -30,7 +30,12 @@ namespace flowget::detail {
 // invalid one, so a policy bug can never corrupt the output.
 class SplitPolicy {
 public:
+    SplitPolicy() = default;
     virtual ~SplitPolicy() = default;
+    SplitPolicy(const SplitPolicy&) = delete;
+    SplitPolicy& operator=(const SplitPolicy&) = delete;
+    SplitPolicy(SplitPolicy&&) = delete;
+    SplitPolicy& operator=(SplitPolicy&&) = delete;
 
     // A task started (or restarted after a retry) at the absolute next-write position.
     virtual void on_started(std::size_t id, std::int64_t position) = 0;
