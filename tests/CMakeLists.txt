@@ -58,6 +58,7 @@ add_executable(flowget_integration_tests
                integration/storage_io_test.cpp
                integration/resume_store_test.cpp
                integration/segmented_engine_test.cpp
+               integration/split_engine_test.cpp
                integration/resume_download_test.cpp
                integration/stall_test.cpp
                support/http_test_server.cpp
