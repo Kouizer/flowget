@@ -678,7 +678,7 @@ TEST_F(SplitEngineTest, InvalidDecisionsAreIgnored) {
         constexpr std::int64_t kFinishedTotal = 4 * kMiB;
         constexpr std::int64_t kFirstLength = 256 * 1024;
         const std::string payload = make_payload(static_cast<std::size_t>(kFinishedTotal));
-        HttpTestServer server([&payload, kFirstLength](const Request& request) {
+        HttpTestServer server([&payload](const Request& request) {
             Response response;
             response.status = 200;
             response.honor_range = true;
