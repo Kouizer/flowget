@@ -503,7 +503,9 @@ TEST_F(SplitEngineTest, ScriptedSplitProducesCorrectFileAndHash) {
 // with exactly two requests, so the truncation verdict did not spend a retry.
 TEST_F(SplitEngineTest, SplitTruncatesDonorAndNeverWritesPastLimit) {
     constexpr std::int64_t kTotal = 8 * kMiB;
-    constexpr std::int64_t kSplit = 1 * kMiB;
+    // Not a 64 KiB server-piece boundary: the donor's first overflow chunk starts before the split
+    // and would be visible in the recorded ranges if truncation regressed.
+    constexpr std::int64_t kSplit = 1 * kMiB + 12345;
     const std::string payload = make_payload(static_cast<std::size_t>(kTotal));
     HttpTestServer server([&payload](const Request& request) {
         Response response;
