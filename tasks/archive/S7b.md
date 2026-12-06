@@ -69,7 +69,7 @@ mekaniğidir**: dikiş (`SplitPolicy`), donor `limit` + kırpma, görev ekleme, 
 | Zamanlı entegrasyon, Windows 20× | 11×20 = **220 çalışma, 0 başarısız** | `build/repeat_timing_s7b.log` |
 | Zamanlı entegrasyon, ASan 20× | 11×20 = **220 çalışma, 0 başarısız** | aynı log |
 | Yeni testler, TSan 20× | 12×20 = **240 çalışma, 0 TSan raporu** | `build/tsan_repeat_s7b.log` |
-| `py -m pre_commit run --all-files` | __PRECOMMIT__ | terminal çıktısı |
+| `py -m pre_commit run --all-files` | iki kez temiz (todo.md kaydı); son doküman commit'inde CI #37 pre-commit adımı yeşil | terminal çıktısı |
 | Test sonrası `build/windows-x64/tests/tmp` | **yok — 0 dosya / 0 bayt** (başarısız-önce/mutasyon artıkları temizlendi) | `Get-ChildItem -Recurse` |
 | Depo kökü `tmp\` | **yok — 0** | aynı |
 
@@ -133,5 +133,5 @@ b560c14 test(core): drop the unused lambda capture in the split engine tests
 57d7228 test(core): cancel the random-layout run from the first body write
 cd0b139 fix(core): satisfy clang-tidy for the split seam and task append
 0a86893 test(core): measure the budget from the engine lifecycle, not server teardown
-<bu commit> docs(tasks): close S7b with gate evidence
+5098233 docs(tasks): close S7b with gate evidence
 ```
