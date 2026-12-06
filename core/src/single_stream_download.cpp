@@ -620,6 +620,14 @@ RetryRun run_with_retries(HttpClient& client,
         const RetryDecision decision =
             policy.on_failure(input, attempt.summary.http.response.retry_after);
         if (!decision.retry) {
+            if (decision.retry_class == RetryClass::cancelled) {
+                // Ctrl+C was already visible when this failure was classified. Without this, the
+                // loop keeps the raw status (e.g. 503) and the CLI exits 1 even though the user
+                // interrupted. The segmented engine already normalises this in failure_outcome();
+                // the single-stream path has its own exit to keep in step.
+                attempt.summary.http.error = HttpError::aborted;
+                attempt.summary.message = "download cancelled";
+            }
             break;
         }
 
