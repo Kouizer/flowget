@@ -527,10 +527,11 @@ TEST_F(DynamicSplitTest, StragglerIsSplitAndFileIsCorrect) {
     }
 }
 
-// Test 2: the off switch really disables splitting; the request count is exactly the initial plan.
+// Test 2: the off switch really disables splitting. The fixture is the same real straggler as
+// test #1 (slow enough that an enabled policy *would* split it), so the request count staying at
+// the plan can only come from `dynamic_split = false`. This is the mutation proof for the option.
 TEST_F(DynamicSplitTest, SplitOffMatchesPlannedRequests) {
-    // A faster straggler keeps the unsplit run short (2 s); the assertion is structural, not timed.
-    StragglerFixture fixture(static_cast<std::size_t>(kTotal), 4 * kMiB, kFastRate);
+    StragglerFixture fixture(static_cast<std::size_t>(kTotal));
     DownloadOptions download = options(fixture.server(), "split-off.bin");
     download.dynamic_split = false;
 
