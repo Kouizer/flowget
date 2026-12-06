@@ -543,6 +543,17 @@ bool reload_resume_state(const std::string& sidecar_path,
     return true;
 }
 
+// A failure classified as cancelled means Ctrl+C was already visible when the policy ran, so the
+// raw status (e.g. 503) must not leak into the summary: the CLI maps HttpError::aborted to exit 130.
+// Kept out of run_with_retries so the retry loop stays below the cognitive-complexity gate.
+void mark_cancelled_failure(RetryClass retry_class, DownloadSummary& summary) {
+    if (retry_class != RetryClass::cancelled) {
+        return;
+    }
+    summary.http.error = HttpError::aborted;
+    summary.message = "download cancelled";
+}
+
 // Runs attempts until one completes, a failure is not retryable, or the retry budget is spent.
 // `high_water` is the greatest offset this download has reached; only an increase of at least the
 // progress threshold counts as progress, and it is evaluated once per attempt, after the attempt
@@ -620,14 +631,7 @@ RetryRun run_with_retries(HttpClient& client,
         const RetryDecision decision =
             policy.on_failure(input, attempt.summary.http.response.retry_after);
         if (!decision.retry) {
-            if (decision.retry_class == RetryClass::cancelled) {
-                // Ctrl+C was already visible when this failure was classified. Without this, the
-                // loop keeps the raw status (e.g. 503) and the CLI exits 1 even though the user
-                // interrupted. The segmented engine already normalises this in failure_outcome();
-                // the single-stream path has its own exit to keep in step.
-                attempt.summary.http.error = HttpError::aborted;
-                attempt.summary.message = "download cancelled";
-            }
+            mark_cancelled_failure(decision.retry_class, attempt.summary);
             break;
         }
 
