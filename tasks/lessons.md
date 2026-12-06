@@ -141,3 +141,16 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
 - **2026-12-05 — `peak_concurrency()` soket kapanış kuyruğunu da saydı:** Eşzamanlılığı sunucunun
   soket ömründen değil istemcinin `on_started`/`on_finished` olaylarından ölç. Kontrol:
   `ResumeFromSplitLayoutRespectsConnectionBudget` `max_live <= 2`; mutasyon (e) `max_live 3` ile kırmızı.
+- **2026-12-06 — Test sunucusu parça başına uykuyla hızı tutturamadı:** Windows uyku kuantumu
+  (~15,6 ms) 16 MiB/s'lik 64 KiB parçayı ~4 kat yavaşlattı; parçalı uyku hatası birikti. Hayali bir
+  hız, strateji testini sessizce yanlış senaryoya çevirir (bölme ETA'sı küçülür). Kontrol: uyku
+  son teslim tarihine göre (birikmez) ve parça boyu hızla orantılı; `StragglerIsSplit...` 4 vs 4
+  yerine bölme görür.
+- **2026-12-06 — "Biraz yavaş" straggler A/B'sini boş bıraktı:** Hızlı sunucuda donor ETA'sı
+  `min_eta` (2 s) altında kalınca bölme hiç tetiklenmez; "kapalı" testi de kapanışı kanıtlamaz.
+  A/B ve açma/kapama testleri aynı gerçek straggler'ı kullanmalı. Kontrol: mutasyon (b) bayrağı yok
+  sayınca `SplitOffMatchesPlannedRequests` 5 vs 4 ile düşer.
+- **2026-12-06 — İptal, başarısızlık sınıflandırması anında görülünce CLI 1 döndü:** Politika
+  `cancelled` döndürse bile özet ham HTTP hatasını taşırsa çıkış kodu yanlış olur. Tek-akış yolu,
+  segmentli motorun `failure_outcome()` normalizasyonunu (`HttpError::aborted`) uygulamalı. Kontrol:
+  `InterruptDuringTheRetryAfterWait...` Windows 20× + Linux debug 20×.

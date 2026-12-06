@@ -746,3 +746,48 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: eşzamanlılık iddiasını soket kapanışına bağlama; istemcinin başlatma/
   bitirme olaylarını say. Kontrol: test 30/30 tek başına + Windows 50× + ASan 50×, mutasyon (e)
   `max_live 3` ile kırmızı.
+
+### 2026-12-06 — Test sunucusu parça başına uykuyla hızı tutturamadı
+
+- Belirti: S7c heterojen testleri Windows'ta bölme hiç görmüyordu (`StragglerIsSplit...` 4 vs 4);
+  aynı senaryo Linux'ta beklendiği gibi bölünüyordu.
+- Kök neden: `write_body` her parçayı gönderdikten sonra `sleep_for(piece / rate)` yapıyordu.
+  Windows uyku kuantumu ~15,6 ms; 16 MiB/s için 64 KiB'lik parça 4 ms "borç" biriktiriyor ve
+  gerçek hız ~4 MiB/s'ye düşüyordu. Donor ETA'sı `min_eta` (2 s) altında kalınca motor haklı olarak
+  bölme kararı vermedi. Yani testin kurduğu senaryo (hızlı sunucu + yavaş straggler) sessizce
+  bozulmuştu.
+- Düzeltme: parça boyu hızdan türetiliyor (`max(64 KiB, rate/64)`), bekleme parça başına değil
+  başlangıç anına göre kümülatif son teslim tarihine göre (`started_at + cumulative/rate`); uyku
+  hatası birikmiyor. Bu bir üretim değişikliği değil, test altyapısı düzeltmesi; mevcut 152
+  entegrasyon testiyle doğrulandı.
+- Tekrarını önleyen kontrol: hız iddiası olan testlerde sunucunun gerçekten o hızda aktığını
+  varsay; senaryo bölme görmüyorsa önce test sunucusunun ölçülen hızına bak. Kontrol:
+  `DynamicSplitTest.StragglerIsSplitAndFileIsCorrect` (bölme görülmeli) + tüm entegrasyon suite'i.
+
+### 2026-12-06 — "Biraz yavaş" straggler A/B testini boş bıraktı
+
+- Belirti: Bölme açık/kapalı karşılaştırması iki tarafta da aynı istek sayısını görüyordu; yani
+  "kapalı" testi kapanışı kanıtlamıyor, "açık" testi de bölmeyi tetiklemiyordu.
+- Kök neden: straggler yeterince yavaş değildi; donor ETA'sı `min_eta` (2 s) altında kalıyordu.
+  Bölme kapısı hiç açılmadığı için iki kol da aynı planı çalıştırıyordu. Test yeşildi ama boştu.
+- Düzeltme: A/B ve açma/kapama testleri aynı gerçek straggler'ı (0'dan başlayan aralıklar 2 MiB/s,
+  diğerleri 16 MiB/s) kullanıyor; ilk istek sayısı 4 yerine 5 olacak şekilde bölme bekleniyor.
+- Tekrarını önleyen kontrol: bir özelliğin "kapalı" testi, özellik yok sayıldığında **düşmelidir**.
+  Kontrol: mutasyon (b) `dynamic_split` bayrağını yok sayınca `SplitOffMatchesPlannedRequests`
+  5 vs 4 ile kırmızı; mutasyon (c) limiter kapısını kaldırınca `NoSplitWithRateLimiter` kırmızı.
+
+### 2026-12-06 — İptal, başarısızlık sınıflandırması anında görülünce CLI 1 döndü
+
+- Belirti: `ProcessResume.InterruptDuringTheRetryAfterWaitExitsWithinTwoSeconds` Linux debug
+  kapısında tek turda düştü: süreç 130 yerine 1 ile çıktı, stderr'de ham `HTTP status 503` vardı.
+  Aynı test 20× tek başına geçti; yani yarış.
+- Kök neden: Ctrl+C tam `RetryPolicy::on_failure` çağrısı sırasında görülürse politika
+  `RetryClass::cancelled` döndürüyor ve tek-akış döngüsü kırılıyordu; ancak
+  `attempt.summary.http.error` hâlâ `http_status` (503) kalıyordu. CLI yalnızca
+  `HttpError::aborted` için 130 döndürdüğünden süreç 1 ile çıkıyordu. Segmentli motor bu durumu
+  `failure_outcome()` içinde zaten normalize ediyordu; tek-akış yolunun kendi çıkışı geride kalmıştı.
+- Düzeltme: `decision.retry_class == RetryClass::cancelled` dalında özet `HttpError::aborted` +
+  `"download cancelled"` olarak normalize ediliyor (segmentli yolla aynı metin).
+- Tekrarını önleyen kontrol: iptal, başarısızlık sınıflandırmasıyla aynı anda görülebilir; her iki
+  motor da çıkış kodunu aynı kuralla üretmeli. Kontrol: ilgili süreç testi Windows 20× + Linux
+  debug 20×; segmentli yol aynı normalizasyonu `failure_outcome()` içinde koruyor.
