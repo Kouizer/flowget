@@ -34,6 +34,10 @@ struct DownloadOptions {
     // When true (the default), a valid sidecar makes a segmented download continue from the bytes
     // already on disk. false deletes the sidecar and starts from zero.
     bool resume = true;
+    // When true (the default), a slow segment may be split so an idle connection can help (S7).
+    // false = splitting off; it exists for A/B measurements and as a rollback switch. The CLI flag
+    // that exposes it is S7d; the C ABI does not carry it yet.
+    bool dynamic_split = true;
     // Called before the first body byte of an attempt is written, after the resume decision.
     // The argument is the number of bytes already durable: 0 for a fresh download (including a
     // resume request that the server answered with 200), the checkpointed `done` for a resumed one,
