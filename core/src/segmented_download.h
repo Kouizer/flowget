@@ -22,8 +22,9 @@ namespace flowget::detail {
 
 // Seam for the S7 dynamic splitting (S7 plan §2.9, S7b deviation D1). The engine owns every
 // transfer and calls this only from its own thread (ADR-0001); the policy is a non-owning pointer
-// that must outlive run_segmented. Production leaves `SegmentedSettings::split_policy` null until
-// S7c wires DynamicSplitter through an adapter; the tests script the decisions directly.
+// that must outlive run_segmented. Production (S7c) passes a DynamicSplitPolicy adapter around the
+// real DynamicSplitter when `DownloadOptions::dynamic_split` is true; the tests script the decisions
+// directly on this seam.
 //
 // A returned decision is advisory: the engine re-validates it (the donor is active, its headers are
 // complete, the split point is strictly inside the donor's remaining range) and silently ignores an
@@ -82,7 +83,8 @@ struct SegmentedSettings {
     // Optional budget shared with the caller (S7's DynamicSplitter will pass its own). When null
     // the engine owns a local budget sized to `options.connections` (S7b D5).
     ConnectionBudget* connection_budget = nullptr;
-    // Optional S7 split policy (S7b D1). Null in production until S7c; non-null only in tests.
+    // Optional S7 split policy (S7b D1). Downloader (S7c) passes a DynamicSplitPolicy when
+    // `DownloadOptions::dynamic_split` is true; the engine-level tests script decisions directly.
     SplitPolicy* split_policy = nullptr;
 };
 

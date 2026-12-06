@@ -6,6 +6,7 @@
 #include <flowget/storage.h>
 
 #include "download_util.h"
+#include "dynamic_split_policy.h"
 #include "file_replace.h"
 #include "resume_sidecar.h"
 #include "segmented_download.h"
@@ -271,8 +272,19 @@ AttemptOutcome attempt_download(const DownloadOptions& options,
         resuming ? resume_tasks(*state) : fresh_tasks(probe_result.content_length, connections);
 
     notify_resume(resuming ? resumed_from : 0);
-    const detail::SegmentedOutcome outcome =
-        detail::run_segmented(options, probe_result, tasks, on_progress, cancel);
+    // S7c D2: the adapter lives on this stack frame, so its lifetime spans exactly the run. The
+    // option defaults to true; false keeps the S7b engine without a policy (the A/B / rollback
+    // path).
+    detail::SegmentedOutcome outcome;
+    if (options.dynamic_split) {
+        detail::DynamicSplitPolicy split_policy(probe_result.content_length, tasks.size());
+        detail::SegmentedSettings settings;
+        settings.split_policy = &split_policy;
+        outcome =
+            detail::run_segmented(options, probe_result, tasks, on_progress, cancel, settings);
+    } else {
+        outcome = detail::run_segmented(options, probe_result, tasks, on_progress, cancel);
+    }
 
     if (outcome.resume_invalidated) {
         result.invalidated = true;
