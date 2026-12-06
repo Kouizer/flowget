@@ -322,8 +322,23 @@ bool write_body(SocketHandle socket, const Response& response) {
     const std::size_t limit = response.drop_after_bytes == 0
                                   ? response.body.size()
                                   : std::min(response.body.size(), response.drop_after_bytes);
-    const std::size_t piece_size = response.chunked ? response.chunk_size : 64 * 1024;
+    std::size_t piece_size = response.chunked ? response.chunk_size : 64 * 1024;
 
+    // Windows' sleep granularity is ~15.6 ms. A 16 MiB/s rate on 64 KiB pieces asks for 4 ms per
+    // sleep; rounding every one of those up to a quantum would serve the body at a quarter of the
+    // requested rate. Send bigger pieces so one pacing sleep carries a quantum's worth of bytes.
+    if (response.throttle_bytes_per_second > 0 && !response.chunked) {
+        const std::size_t quantum =
+            std::max<std::size_t>(64 * 1024, response.throttle_bytes_per_second / 64U);
+        piece_size = std::max(piece_size, quantum);
+    }
+
+    // Deadline pacing: the sleep after each piece only waits for the cumulative schedule, so an
+    // oversleep (timer granularity, scheduling) does not add up over the body; the next piece is
+    // simply sent immediately. The old per-piece sleep accumulated the overshoot and made a
+    // "16 MiB/s" response run several times slower on Windows.
+    const auto started_at = std::chrono::steady_clock::now();
+    std::size_t paced_bytes = 0;
     std::size_t offset = 0;
     while (offset < limit) {
         const std::size_t count = std::min(piece_size, limit - offset);
@@ -347,9 +362,15 @@ bool write_body(SocketHandle socket, const Response& response) {
         offset += count;
 
         if (response.throttle_bytes_per_second > 0) {
-            const auto bytes = static_cast<std::int64_t>(count);
+            paced_bytes += count;
+            const auto bytes = static_cast<std::int64_t>(paced_bytes);
             const auto rate = static_cast<std::int64_t>(response.throttle_bytes_per_second);
-            std::this_thread::sleep_for(std::chrono::nanoseconds(bytes * 1'000'000'000LL / rate));
+            const auto target =
+                started_at + std::chrono::nanoseconds(bytes * 1'000'000'000LL / rate);
+            const auto now = std::chrono::steady_clock::now();
+            if (now < target) {
+                std::this_thread::sleep_for(target - now);
+            }
         }
     }
 
