@@ -109,8 +109,11 @@ add_test(NAME flowget_unit_tests COMMAND flowget_unit_tests)
 set_tests_properties(flowget_unit_tests PROPERTIES TIMEOUT 120)
 
 add_test(NAME flowget_integration_tests COMMAND flowget_integration_tests)
+# 600 s, not 300: the in-process server is instrumented under ASan/UBSan and TSan, so the throttled
+# waits and hashing together almost double the wall clock. The suite was already ~270 s under ASan
+# before S7c; the dynamic-split tests add ~90 s. This is a watchdog, not a test threshold.
 set_tests_properties(flowget_integration_tests
-                     PROPERTIES TIMEOUT 300 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+                     PROPERTIES TIMEOUT 600 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 
 # Separate entry: a failure here is a real-process/console problem, not an engine regression, and
 # the 300 s budget covers the state-based waits (60 s) plus both runs.
