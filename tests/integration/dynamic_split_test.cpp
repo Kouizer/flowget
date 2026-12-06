@@ -604,10 +604,11 @@ TEST_F(DynamicSplitTest, HomogeneousServerDoesNotThrash) {
 }
 
 // Test 5: a rate limiter keeps splitting off: the total rate is fixed, so another worker can only
-// spend connections. The request count stays at the plan and the file is still correct.
+// spend connections. This is the straggler scenario on purpose: without the limiter gate the slow
+// donor has an ETA above min_eta and a free slot appears, so the splitter *would* split. The gate
+// is therefore the only reason the request count stays at the plan; removing it fails this test.
 TEST_F(DynamicSplitTest, NoSplitWithRateLimiter) {
     StragglerFixture fixture(static_cast<std::size_t>(kTotal));
-    fixture.set_uniform(true);
     DownloadOptions download = options(fixture.server(), "limited.bin");
     download.rate_limiter = std::make_shared<RateLimiter>(64U * 1024U * 1024U);
 
