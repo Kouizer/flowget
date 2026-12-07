@@ -70,6 +70,10 @@ tekrarları. Benchmark düzeneği/bayrağı (S7d) ve yeniden ölçümler (S7e) b
     `if` koydu ve cognitive complexity 25 → 27 oldu; kapı **5 bulgu / baseline 4 → EXCEEDED** verdi.
     Normalizasyon `mark_cancelled_failure(RetryClass, DownloadSummary&)` yardımcısına taşındı;
     çağrı yerinde dallanma kalmadı, baseline 4 korundu. Baseline yükseltilmedi.
+12. **Kapı sonrası `clang-format`:** Commit öncesi kuru kontrol iki dosyada yalnız **yorum satırı
+    sarma** farkı buldu (`single_stream_download.cpp`, `segmented_download.h`); format uygulandı.
+    Davranış değişmedi; Windows build + 11 dinamik test + iptal süreç testi yeniden geçti. Ana
+    kapılar biçimlendirme öncesi kodla koşuldu; fark yalnızca yorumdur.
 
 ## Kanıt
 
@@ -86,6 +90,7 @@ tekrarları. Benchmark düzeneği/bayrağı (S7d) ve yeniden ölçümler (S7e) b
 | Zamanlı entegrasyon, Windows 20× | 11×20 = **220 çalışma, 0 başarısız**; koşu ortalaması 15,9 s | `build/repeat_timing_s7c.log` |
 | Zamanlı entegrasyon, ASan 20× | 11×20 = **220 çalışma, 0 başarısız**, sanitizer raporu yok; koşu ortalaması 20,4 s | aynı log |
 | `py -m pre_commit run --all-files` | iki kez temiz (bu commit'in ağacında; hook değişikliği yok) | terminal çıktısı |
+| Kapı sonrası biçimlendirme kontrolü | Windows build + 11 dinamik test + iptal süreç testi **PASSED** | bu oturumun çıktısı |
 | Test sonrası `build/windows-x64/tests/tmp` | **0 — yok** (eski başarısız-önce/mutasyon artıkları: 35 dosya / 1.149.239.296 bayt ölçülüp temizlendi) | `Get-ChildItem -Recurse` |
 | Depo kökü `tmp\` | **yok — 0** | aynı |
 
