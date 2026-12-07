@@ -1,11 +1,10 @@
 # FlowGet — Yol Haritası (todo)
 
 > Onay durumu: **ONAYLANDI** — M1'in S6'ya kadarki dilimleri tamamlandı; **S6 planı koşullu onaylandı
-> (2026-11-28), S6a–S6e tamamlandı ve S6 kapandı (2026-12-03); S7 sürüyor (S7a/S7b tamamlandı;
-> **S7c kapanışı yarın devam ediyor — TSan 30×, zamanlı 20×, pre-commit**; S7d–S7e açık)**
-> (ayrıntı: [S6-plan.md](S6-plan.md), [S7-plan.md](S7-plan.md),
+> (2026-11-28), S6a–S6e tamamlandı ve S6 kapandı (2026-12-03); S7 sürüyor (S7a/S7b/S7c
+> tamamlandı, S7d–S7e açık)** (ayrıntı: [S6-plan.md](S6-plan.md), [S7-plan.md](S7-plan.md),
 > kapanışlar: [S6e.md](archive/S6e.md), [S7a.md](archive/S7a.md), [S7b.md](archive/S7b.md),
-> S7c taslağı: [S7c.md](archive/S7c.md)).
+> [S7c.md](archive/S7c.md)).
 > Kural: Bir madde ancak **kanıtıyla** (test çıktısı, ölçüm, CI linki) kapatılır.
 > **Arşiv:** biten dilimlerin tam planı ve kanıtı [`tasks/archive/`](archive/) altında; ölçüm tabloları
 > [`tasks/measurements.md`](measurements.md). Bu dosya yalnız indekstir; ayrıntı için arşive bak.
@@ -42,7 +41,7 @@
 | S6c | `RateLimiter` + BodySink duraklatma + stall bekçisi | **TAMAMLANDI** | [S6c.md](archive/S6c.md) |
 | S6d | CLI `--rate-limit` + süreç testleri | **TAMAMLANDI** | [S6d.md](archive/S6d.md) |
 | S6e | limiter yükü ölçümü, sıcak yol A/B, TSan kapanışı | **TAMAMLANDI** | [S6e.md](archive/S6e.md) |
-| S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | S7a/S7b TAMAMLANDI; S7c kapanış sürüyor (yarın); S7d-e açık | [S7a.md](archive/S7a.md) · [S7b.md](archive/S7b.md) · [S7c.md](archive/S7c.md) · [S7-plan.md](S7-plan.md) |
+| S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | S7a/S7b/S7c TAMAMLANDI; S7d-e açık | [S7a.md](archive/S7a.md) · [S7b.md](archive/S7b.md) · [S7c.md](archive/S7c.md) · [S7-plan.md](S7-plan.md) |
 | S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS | | bu dosya |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
 | M2–M7 | Kuyruk, UI, eklenti, medya, Android, sürüm | | [roadmap-M2-M7.md](archive/roadmap-M2-M7.md) |
@@ -99,6 +98,11 @@ kesintiden sonra devam ettirilebilir indirmek; UI yok.
   çalışma, 0 hata). Sıcak yol/limiter **belirsiz**, hız doğruluğu ilk sessiz sette **karşılandı**
   (tekrar seti ortam gürültüsü nedeniyle geçersiz); hiçbir ön kayıtlı ölçüt GA ile "regresyon yok"
   demeye yetmedi. → [S6e.md](archive/S6e.md)
+- **S7c** — `DynamicSplitter`, `SplitPolicy` adaptörüyle üretim yoluna bağlandı
+  (`DownloadOptions::dynamic_split`, varsayılan açık). 11 entegrasyon testi; Windows `ctest` 3/3
+  (235,90 s), üç Linux preset PASSED (212,92 / 322,05 / 330,10 s), tidy **4 = baseline**; yeni
+  testler Windows/ASan/TSan 30× ve zamanlı 20× (Windows+ASan) flake 0; dört mutasyon yakalandı,
+  (e) belgelendi; iki gerçek flake düzeltildi. → [S7c.md](archive/S7c.md)
 
 ## S5b — tek akış devamı + ölçümler (TAMAMLANDI)
 
@@ -204,23 +208,17 @@ yolu değişmedi. 12 yeni entegrasyon testi; Windows `ctest` 3/3 (158,71 s), ü�
 20× (220+220), TSan 20× (240) flake 0; altı mutasyon yakalandı; pre-commit iki kez temiz. Kararlar,
 sapmalar ve flake dersleri: [S7b.md](archive/S7b.md).
 
-## S7c — `DynamicSplitter`'ı motora bağlama (KAPANIŞ SÜRÜYOR — yarın devam)
-
-> **Yarın kaldığı yer:** TSan 30×, zamanlı entegrasyon 20× (Windows+ASan), pre-commit ×2, arşiv
-> yer tutucuları ve `build/ozet.md`/`build/rapor.txt`. Devir notu: `build/durum_s7c.md`.
-> **Tamam:** Windows `ctest` 3/3; Linux üç preset PASSED + tidy 4 = baseline; yeni testler
-> Windows 30× ve ASan 30× flake 0 (log `build/asan_repeat_s7c.log`, üzerine yazma).
-> Durdurulduğu an çalışan süreç yok; `build/windows-x64/tests/tmp` ve kök `tmp\` temiz (0).
+## S7c — `DynamicSplitter`'ı motora bağlama (TAMAMLANDI 2026-12-07)
 
 `DynamicSplitPolicy` adaptörü (`core/src/dynamic_split_policy.h`) motorun beş olayını gerçek
 `DynamicSplitter`'a iletir; `DownloadOptions::dynamic_split` (varsayılan açık) ile üretim yolu
 bağlandı, `false` eski S7b motorunu bırakır. 11 entegrasyon testi (10 plan + `If-Range`
 invalidasyonu); Windows `ctest` 3/3 (235,90 s), üç Linux preset PASSED (212,92 / 322,05 / 330,10 s),
-tidy **4 = baseline**; yeni testler Windows/ASan/TSan 30×, zamanlı 20× (Windows/ASan 30× flake 0; TSan ve zamanlı yarın); dört mutasyon
-yakalandı, (e) 64 tavanı 32 MiB fixture'da erişilemediği için belgelendi. Kapı iki gerçek sorun
-buldu: test sunucusunun parça başına uykusu (Windows kuantumu) ve Ctrl+C'nin başarısızlık
-sınıflandırması anında CLI'yı 1 ile çıkarması; ikisi de kök nedenden düzeltildi. Kararlar,
-sapmalar ve kanıt: [S7c.md](archive/S7c.md).
+tidy **4 = baseline**; yeni testler Windows/ASan/TSan 30× (330+330+330 çalışma) ve zamanlı 20×
+(220+220) flake 0; dört mutasyon yakalandı, (e) 64 tavanı 32 MiB fixture'da erişilemediği için
+belgelendi. Kapı iki gerçek sorun buldu: test sunucusunun parça başına uykusu (Windows kuantumu) ve
+Ctrl+C'nin başarısızlık sınıflandırması anında CLI'yı 1 ile çıkarması; ikisi de kök nedenden
+düzeltildi. Kararlar, sapmalar ve kanıt: [S7c.md](archive/S7c.md).
 
 ## Sıradaki adımlar
 

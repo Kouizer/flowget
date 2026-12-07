@@ -544,8 +544,8 @@ bool reload_resume_state(const std::string& sidecar_path,
 }
 
 // A failure classified as cancelled means Ctrl+C was already visible when the policy ran, so the
-// raw status (e.g. 503) must not leak into the summary: the CLI maps HttpError::aborted to exit 130.
-// Kept out of run_with_retries so the retry loop stays below the cognitive-complexity gate.
+// raw status (e.g. 503) must not leak into the summary: the CLI maps HttpError::aborted to exit
+// 130. Kept out of run_with_retries so the retry loop stays below the cognitive-complexity gate.
 void mark_cancelled_failure(RetryClass retry_class, DownloadSummary& summary) {
     if (retry_class != RetryClass::cancelled) {
         return;

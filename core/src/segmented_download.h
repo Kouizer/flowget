@@ -23,8 +23,8 @@ namespace flowget::detail {
 // Seam for the S7 dynamic splitting (S7 plan §2.9, S7b deviation D1). The engine owns every
 // transfer and calls this only from its own thread (ADR-0001); the policy is a non-owning pointer
 // that must outlive run_segmented. Production (S7c) passes a DynamicSplitPolicy adapter around the
-// real DynamicSplitter when `DownloadOptions::dynamic_split` is true; the tests script the decisions
-// directly on this seam.
+// real DynamicSplitter when `DownloadOptions::dynamic_split` is true; the tests script the
+// decisions directly on this seam.
 //
 // A returned decision is advisory: the engine re-validates it (the donor is active, its headers are
 // complete, the split point is strictly inside the donor's remaining range) and silently ignores an

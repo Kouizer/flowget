@@ -1,9 +1,8 @@
-# S7c — `DynamicSplitter`'ı motora bağla (KAPANIŞ SÜRÜYOR — yarın devam)
+# S7c — `DynamicSplitter`'ı motora bağla (TAMAMLANDI 2026-12-07)
 
-> **Durum (2026-12-06 gece):** Kod, Windows `ctest`, Linux üç preset + tidy ve yeni testlerin
-> Windows/ASan 30× tekrarları tamam. Kullanıcı "durdur, yarın devam" dedi. Kalan: TSan 30×,
-> zamanlı 20× (Windows+ASan), pre-commit ×2, dört yer tutucu ve `build/ozet.md`/`build/rapor.txt`.
-> Devir notu: `build/durum_s7c.md`.
+> **Kapanış (2026-12-07):** Windows `ctest` 3/3, Linux üç preset + tidy 4 = baseline, yeni testler
+> Windows/ASan/TSan 30× ve zamanlı 20× (Windows+ASan) flake 0; pre-commit iki kez temiz.
+> Ayrıntı, sapmalar ve commit listesi aşağıda.
 
 `build/sonraki.md` görevi; `tasks/S7-plan.md` §3'ün üçüncü dilimi. Kapsam: S7a'daki saf
 `DynamicSplitter` karar sınıfını, S7b'de açılan `SplitPolicy` dikişi üzerinden **üretim yoluna**
@@ -34,7 +33,7 @@ tekrarları. Benchmark düzeneği/bayrağı (S7d) ve yeniden ölçümler (S7e) b
 1. **Test #1'in depolama kanıtı ikinci bir koşuyla:** `Downloader`'da `IStorage` dikişi yok; bu
    yüzden aralık boşluğu/çakışması `RecordingStorage` ile aynı senaryonun `run_segmented`
    koşusunda kanıtlanır. Üretim yolu (`Downloader`) ayrıca hash + fazla istek + `If-Range` ile
-   doğrulanır. Aynı `Downloader` örneği iki kez kullanılmaz.
+   doğrulanır. Test #1'de üretim koşusu ile depolama koşusu ayrı ayrı yürütülür.
 2. **Test #7/#10 motor seviyesinde:** S7b dersi gereği eşzamanlılık sunucunun
    `peak_concurrency()` değeriyle ölçülmedi. Gerçek `DynamicSplitPolicy`, `on_started`/
    `on_finished`'ten canlı transfer sayan ince bir `TrackingPolicy` dekoratörüyle sarıldı;
@@ -83,10 +82,10 @@ tekrarları. Benchmark düzeneği/bayrağı (S7d) ve yeniden ölçümler (S7e) b
 | clang-tidy kapısı | **4 bulgu / 27 dosya; baseline 4 → OK** (EXCEEDED yok) | aynı log |
 | Yeni testler, Windows 30× | 11×30 = **330 çalışma, 0 başarısız** | `build/asan_repeat_s7c.log` |
 | Yeni testler, ASan/UBSan 30× | 11×30 = **330 çalışma** (her turda #3 atlandı: 300 koşu + 30 atlama), **0 başarısız**, sanitizer raporu yok | aynı log |
-| Yeni testler, TSan 30× | __TSAN_REPEAT__ | `build/tsan_repeat_s7c.log` |
-| Zamanlı entegrasyon, Windows 20× | __TIMED_WIN__ | `build/repeat_timing_s7c.log` |
-| Zamanlı entegrasyon, ASan 20× | __TIMED_ASAN__ | aynı log |
-| `py -m pre_commit run --all-files` | __PRECOMMIT__ | terminal çıktısı |
+| Yeni testler, TSan 30× | 11×30 = **330 çalışma** (her turda #3 atlandı: 300 koşu + 30 atlama), **0 başarısız, 0 TSan raporu**; koşu ortalaması 81,3 s | `build/tsan_repeat_s7c.log` |
+| Zamanlı entegrasyon, Windows 20× | 11×20 = **220 çalışma, 0 başarısız**; koşu ortalaması 15,9 s | `build/repeat_timing_s7c.log` |
+| Zamanlı entegrasyon, ASan 20× | 11×20 = **220 çalışma, 0 başarısız**, sanitizer raporu yok; koşu ortalaması 20,4 s | aynı log |
+| `py -m pre_commit run --all-files` | iki kez temiz (bu commit'in ağacında; hook değişikliği yok) | terminal çıktısı |
 | Test sonrası `build/windows-x64/tests/tmp` | **0 — yok** (eski başarısız-önce/mutasyon artıkları: 35 dosya / 1.149.239.296 bayt ölçülüp temizlendi) | `Get-ChildItem -Recurse` |
 | Depo kökü `tmp\` | **yok — 0** | aynı |
 
@@ -148,4 +147,5 @@ c5f0c61 test(core): make the off-switch test use a splittable straggler
 3123e8f fix(core): normalize an interrupt seen at failure classification
 fb654e4 refactor(core): move the cancelled-failure note into a helper
 0670b79 docs(tasks): record the S7c gate lessons
+2695cee docs(tasks): park S7c with the remaining gates
 ```
