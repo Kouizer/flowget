@@ -148,4 +148,5 @@ c5f0c61 test(core): make the off-switch test use a splittable straggler
 fb654e4 refactor(core): move the cancelled-failure note into a helper
 0670b79 docs(tasks): record the S7c gate lessons
 2695cee docs(tasks): park S7c with the remaining gates
+d1b75ca docs(tasks): close S7c with gate evidence
 ```
