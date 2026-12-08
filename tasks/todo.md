@@ -41,7 +41,7 @@
 | S6c | `RateLimiter` + BodySink duraklatma + stall bekçisi | **TAMAMLANDI** | [S6c.md](archive/S6c.md) |
 | S6d | CLI `--rate-limit` + süreç testleri | **TAMAMLANDI** | [S6d.md](archive/S6d.md) |
 | S6e | limiter yükü ölçümü, sıcak yol A/B, TSan kapanışı | **TAMAMLANDI** | [S6e.md](archive/S6e.md) |
-| S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | S7a/S7b/S7c TAMAMLANDI; S7d-e açık | [S7a.md](archive/S7a.md) · [S7b.md](archive/S7b.md) · [S7c.md](archive/S7c.md) · [S7-plan.md](S7-plan.md) |
+| S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | S7a/S7b/S7c/S7d TAMAMLANDI; S7e açık | [S7a.md](archive/S7a.md) · [S7b.md](archive/S7b.md) · [S7c.md](archive/S7c.md) · [S7d.md](archive/S7d.md) · [S7-plan.md](S7-plan.md) |
 | S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS | | bu dosya |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
 | M2–M7 | Kuyruk, UI, eklenti, medya, Android, sürüm | | [roadmap-M2-M7.md](archive/roadmap-M2-M7.md) |
@@ -103,6 +103,12 @@ kesintiden sonra devam ettirilebilir indirmek; UI yok.
   (235,90 s), üç Linux preset PASSED (212,92 / 322,05 / 330,10 s), tidy **4 = baseline**; yeni
   testler Windows/ASan/TSan 30× ve zamanlı 20× (Windows+ASan) flake 0; dört mutasyon yakalandı,
   (e) belgelendi; iki gerçek flake düzeltildi. → [S7c.md](archive/S7c.md)
+- **S7d** — Benchmark düzeneği (`--levels`, `--rates`, `QueryProcessCycleTime`, `requests`) ve
+  `get --no-dynamic-split` debug bayrağı. H-A 8/1 **8,00×** [7,94; 8,00] (ölçüt ≥ 4×, karşılandı);
+  H-B **0,5565** [0,5564; 0,5572], istekler 8 → 9 (karşılandı); H-C **1,0007** [0,9994; 1,0028]
+  → "fark dışlandı". Windows `ctest` 3/3 (219,21 s), üç Linux preset PASSED, tidy 4 = baseline;
+  yeni testler Windows/ASan 30× flake 0; pre-commit iki kez temiz. WAN ölçülmedi (evde).
+  → [S7d.md](archive/S7d.md)
 
 ## S5b — tek akış devamı + ölçümler (TAMAMLANDI)
 
@@ -281,9 +287,9 @@ sıra ısınma/önbellek etkisini ayırmaz). Ayrıntı ve metrik tablosu:
 ## S8 — ertelenenler
 
 - [ ] Windows'a özel dosyalar (`storage_win32.cpp` vb.) Linux CI clang-tidy kapsamı dışında.
-- [ ] CI action sürümleri: `actions/checkout`, `actions/cache`, `ilammy/msvc-dev-cmd` için Node 24
-      destekleyen güncel sürümleri her action'ın Releases sayfasından kontrol edip güncelle
-      (Node 20 deprecation uyarısı, run #13).
+- [ ] CI action sürümleri: `actions/checkout@v4`, `actions/cache@v4` ve `ilammy/msvc-dev-cmd@v1` Node 20
+      kullanıyor (GitHub, Node 24'e zorluyor; 3 uyarı, run 47790209616). Node 24 destekli sürümlere
+      yükselt; 3 job'u tek seferde doğrula.
 - [ ] `get --help` / alt komut yardımı yok (yalnız ana `--help` var).
 - [ ] `Last-Modified` 1 sn çözünürlük sınırı `--sha256` ile kapatılır.
 - [ ] Elle "done büyütülmüş" sidecar'ı yalnız `--sha256` yakalar (yapısal doğrulama geçer).

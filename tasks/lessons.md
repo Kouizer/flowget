@@ -154,3 +154,7 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
   `cancelled` döndürse bile özet ham HTTP hatasını taşırsa çıkış kodu yanlış olur. Tek-akış yolu,
   segmentli motorun `failure_outcome()` normalizasyonunu (`HttpError::aborted`) uygulamalı. Kontrol:
   `InterruptDuringTheRetryAfterWait...` Windows 20× + Linux debug 20×.
+- **2026-12-08 — Ölçüm komutunda PowerShell hattı yerel stderr'i "hata" saydı; ayrıştırılmış değer
+  ham metinle gölgelendi:** Ölçümü `cmd /c "... > log 2>&1"` ile koşup `%ERRORLEVEL%` yaz; argparse
+  sonucunu tek kez ayrıştır, ham metni (`args.levels`) iş fonksiyonuna taşıma. Kontrol: `--selftest`
+  ve pilot, ölçümden önce yeşil olmalı; exit kodu log dosyasından değil komuttan okunur.

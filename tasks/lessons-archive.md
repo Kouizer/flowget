@@ -791,3 +791,20 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: iptal, başarısızlık sınıflandırmasıyla aynı anda görülebilir; her iki
   motor da çıkış kodunu aynı kuralla üretmeli. Kontrol: ilgili süreç testi Windows 20× + Linux
   debug 20×; segmentli yol aynı normalizasyonu `failure_outcome()` içinde koruyor.
+
+### 2026-12-08 — Ölçüm hattında PowerShell stderr'i hata saydı; ayrıştırılmış değer ham metinle gölgelendi
+
+- Belirti: `py scripts\perf\ab.py ... 2>&1 | Select-Object` ile koşan pilot "Exit code: 1" gösterdi
+  ama logda karar satırı vardı; ayrıca `--levels 1,2` ilk denemede `--connections ,` üreterek CLI'yi
+  exit 2 ile düşürdü. Ölçüm "başarısız" sanılıp gereksiz yere yeniden koşulacaktı.
+- Kök neden: (a) PowerShell 5.1, yerel bir komutun stderr satırlarını `2>&1` ile hata kaydına çevirip
+  `$LASTEXITCODE`/araç çıkışını 1'e çekiyor; (b) argparse `--levels` değeri `args.levels` içinde ham
+  string olarak kalırken `run_levels` aynı alanı liste sanıyordu — ayrıştırılmış liste yerel değişkende
+  kalıp fonksiyona geçirilmediği için bayrak boş string'e dönüştü.
+- Düzeltme: Ölçüm komutları `cmd /c "py ... > log 2>&1"` ile koşulup `%ERRORLEVEL%` ayrı yazılıyor
+  (`build/perf/run_s7d.cmd`); `--levels` bir kez `_parse_levels` ile ayrıştırılıp `run_levels(levels=...)`
+  parametresi olarak veriliyor. Python harness'in stdout/stderr'i `reconfigure(encoding="utf-8")` ile
+  sabitlendi (Türkçe karar sözcükleri yönlendirilen logda bozulmuyor).
+- Tekrarını önleyen kontrol: Ölçümden önce `--selftest` (hız ±%10 + hash) ve pilot koşulur; pilot
+  gerçek bir dosya üretip `requests`/exit kodunu doğrular. Ölçüm betiği çıkış kodunu logdan değil
+  komuttan okur. Kural: ayrıştırılmış değeri ham argüman alanıyla aynı isimde bırakma.
