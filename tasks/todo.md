@@ -1,10 +1,10 @@
 # FlowGet — Yol Haritası (todo)
 
 > Onay durumu: **ONAYLANDI** — M1'in S6'ya kadarki dilimleri tamamlandı; **S6 planı koşullu onaylandı
-> (2026-11-28), S6a–S6e tamamlandı ve S6 kapandı (2026-12-03); S7 sürüyor (S7a–S7d
-> tamamlandı, S7e açık)** (ayrıntı: [S6-plan.md](S6-plan.md), [S7-plan.md](S7-plan.md),
+> (2026-11-28), S6a–S6e tamamlandı ve S6 kapandı (2026-12-03); S7 tamamlandı (S7a–S7e,
+> 2026-12-08)** (ayrıntı: [S6-plan.md](S6-plan.md), [S7-plan.md](S7-plan.md),
 > kapanışlar: [S6e.md](archive/S6e.md), [S7a.md](archive/S7a.md), [S7b.md](archive/S7b.md),
-> [S7c.md](archive/S7c.md), [S7d.md](archive/S7d.md)).
+> [S7c.md](archive/S7c.md), [S7d.md](archive/S7d.md), [S7e.md](archive/S7e.md)).
 > Kural: Bir madde ancak **kanıtıyla** (test çıktısı, ölçüm, CI linki) kapatılır.
 > **Arşiv:** biten dilimlerin tam planı ve kanıtı [`tasks/archive/`](archive/) altında; ölçüm tabloları
 > [`tasks/measurements.md`](measurements.md). Bu dosya yalnız indekstir; ayrıntı için arşive bak.
@@ -41,7 +41,7 @@
 | S6c | `RateLimiter` + BodySink duraklatma + stall bekçisi | **TAMAMLANDI** | [S6c.md](archive/S6c.md) |
 | S6d | CLI `--rate-limit` + süreç testleri | **TAMAMLANDI** | [S6d.md](archive/S6d.md) |
 | S6e | limiter yükü ölçümü, sıcak yol A/B, TSan kapanışı | **TAMAMLANDI** | [S6e.md](archive/S6e.md) |
-| S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | S7a/S7b/S7c/S7d TAMAMLANDI; S7e açık | [S7a.md](archive/S7a.md) · [S7b.md](archive/S7b.md) · [S7c.md](archive/S7c.md) · [S7d.md](archive/S7d.md) · [S7-plan.md](S7-plan.md) |
+| S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | **TAMAMLANDI** | [S7a.md](archive/S7a.md) · [S7b.md](archive/S7b.md) · [S7c.md](archive/S7c.md) · [S7d.md](archive/S7d.md) · [S7e.md](archive/S7e.md) · [S7-plan.md](S7-plan.md) |
 | S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS | | bu dosya |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
 | M2–M7 | Kuyruk, UI, eklenti, medya, Android, sürüm | | [roadmap-M2-M7.md](archive/roadmap-M2-M7.md) |
@@ -109,6 +109,11 @@ kesintiden sonra devam ettirilebilir indirmek; UI yok.
   → "fark dışlandı". Windows `ctest` 3/3 (219,21 s), üç Linux preset PASSED, tidy 4 = baseline;
   yeni testler Windows/ASan 30× flake 0; pre-commit iki kez temiz. WAN ölçülmedi (evde).
   → [S7d.md](archive/S7d.md)
+- **S7e** — Sessiz makinede Release yeniden ölçümleri: sıcak yol H1/H8 **fark dışlandı** (CPU),
+  limiter L1 karşılandı, **L8 belirsiz**, 64M/8 doğruluğu **0,985×** ve §12 **1,006×** karşılandı,
+  checkpoint **belirsiz**, S5b `--connections 1` fark yok, retry'da pozitif sabit maliyet yok,
+  bölmenin CPU maliyeti dışlandı; S7d H-A/B/C Release'te 8,00× / 0,5563 / 1,0005. M1 tablosu
+  kısmi (L8 ve checkpoint açık). → [S7e.md](archive/S7e.md)
 
 ## S5b — tek akış devamı + ölçümler (TAMAMLANDI)
 
@@ -226,11 +231,21 @@ belgelendi. Kapı iki gerçek sorun buldu: test sunucusunun parça başına uyku
 Ctrl+C'nin başarısızlık sınıflandırması anında CLI'yı 1 ile çıkarması; ikisi de kök nedenden
 düzeltildi. Kararlar, sapmalar ve kanıt: [S7c.md](archive/S7c.md).
 
+## S7e — sessiz makinede yeniden ölçümler (TAMAMLANDI 2026-12-08)
+
+Tümü Release, loopback, eşleştirilmiş A/B; ön kayıt `f71bd6b`. Sıcak yol H1/H8 (bölme açık/kapalı
+ayrı) CPU'da **fark dışlandı**; limiter L1 **karşılandı**, L8 **belirsiz** (nokta +%2–5); 64M/8
+doğruluğu **0,985×**, §12 **1,006×**; checkpoint **belirsiz**; S5b `--connections 1` **fark yok**;
+retry'da pozitif sabit maliyet **yok**; bölmenin CPU maliyeti **dışlandı**; S7d H-A/B/C Release'te
+8,00× / 0,5563 / 1,0005. Havuzlanmış keşif (S6e H1+L1): duvar 1,0222 [1,0003; 1,0326] (hipotez).
+M1 tablosu: (i)(ii)(iii) karşılandı, (iv) kısmi — L8 ve checkpoint açık. Tam tablo, sapmalar:
+[S7e.md](archive/S7e.md); ölçümler: [measurements.md](measurements.md).
+
 ## Sıradaki adımlar
 
-1. **S7e** — sessiz makinede yeniden ölçümler (WAN, gerçek disk, sıcak yol) ve S7d bulgularının
-   doğrulanması.
-2. **S8** — `HashVerifier` + hata modeli + CLI bayrakları + RSS; aşağıdaki ertelenenler.
+1. **S8** — `HashVerifier` + hata modeli + CLI bayrakları + RSS; aşağıdaki ertelenenler.
+2. **M1 kapanış kararı** — L8 limiter ve checkpoint ek yükü için yeni ölçüm turu ya da kullanıcı
+   kararıyla "kabul edilebilir belirsizlik" (S7e M1 tablosu, iv).
 
 ## S6b1 — sınıflandırma + `retry_after` + probe/tek akış retry (TAMAMLANDI 2026-11-30)
 
@@ -270,19 +285,22 @@ sıra ısınma/önbellek etkisini ayırmaz). Ayrıntı ve metrik tablosu:
 
 ## S7 — ertelenenler
 
-- [ ] Sıcak yol A/B'si **belirsiz**: S6c'de 1,0264 / 0,8217 / 0,9944, S6e'de H8/H1'de CPU GA'ları
-      [0,95; 1,05] dışında; üç turda da daralmadı. S7'de sessiz makinede ve WAN'da
-      `scripts/perf/ab.ps1` ile yeniden ölç; daralmazsa "belirsiz" kalır, "regresyon yok" denmez.
+- [x] Sıcak yol A/B'si **belirsiz**: S6c'de 1,0264 / 0,8217 / 0,9944, S6e'de H8/H1'de CPU GA'ları
+      [0,95; 1,05] dışında; üç turda da daralmadı. → **S7e'de Release'te kapandı**: H1/H8 dört
+      varyantta CPU GA'ları bant içinde → "fark dışlandı". WAN'da hâlâ ölçülmedi.
 - [ ] ~~S6c limiter yükü (4 GiB/s) ön kanıtı: oran 1,2176, GA yok; 16 KiB tampon küçültmesinin payını
       ayır~~ → **S6e'de ölçüldü**: aynı HEAD, `--rate-limit 4G`, L8/L1 nokta 0,9750–1,0278, GA üst
-      ucu > 1,02 → **belirsiz** (hedef AŞILMADI); 1,2176 geçersiz. S7'de gerçek WAN'da tekrar.
+      ucu > 1,02 → **belirsiz** (hedef AŞILMADI); 1,2176 geçersiz. S7e'de Release'te L1 karşılandı,
+      L8 yine **belirsiz** (nokta +%2–5). WAN'da hâlâ ölçülmedi.
 - [ ] S6c HTTP/1.1 pininin protokol düzeyinde testi yok (libcurl ayarı); mümkünse test sunucusunda
       sürüm doğrulaması ekle.
 - [ ] S5a-2a checkpoint maliyetini **sessiz makinede** yeniden ölç (loopback GA üst ucu +%6,6; tek
-      batch'e bakma, eşleşmiş oran + bootstrap GA kullan).
-- [ ] S5b `--connections 1` A/B'sini sessiz makinede, WAN ve gerçek disk üzerinde yeniden ölç;
+      batch'e bakma, eşleşmiş oran + bootstrap GA kullan). → S7e'de 200 MiB/8 bağlantı/3×40 çift:
+      GA'lar bant dışı → **belirsiz**; daha büyük dosya veya daha çok çift gerekir.
+- [x] S5b `--connections 1` A/B'sini sessiz makinede, WAN ve gerçek disk üzerinde yeniden ölç;
       200 MiB'de GA 1,0 dışında kalan +%5,8 (≈6 ms) sabit ek yükün checkpoint işinden (preallocate,
       sidecar yazma/fsync, final flush/silme) geldiği hipotezini doğrula — **doğrulanmadı**.
+      → S7e'de üç turun GA'sı 1,0'ı içerdi: **ölçülebilir fark yok** (+%5,8 tekrarlanmadı).
 
 ## S8 — ertelenenler
 
@@ -298,9 +316,18 @@ sıra ısınma/önbellek etkisini ayırmaz). Ayrıntı ve metrik tablosu:
       satırlar bulundu).
 - [ ] Windows'ta Ctrl+C testi konsolsuz CI ortamında atlanıyor; sessizce "geçti" sayılmasın diye
       ortam algılama + açık skip nedeni ekle.
-- [ ] S6e ölçümlerini WAN / gerçek disk / sessiz makinede S7'de tekrarla (sıcak yol, limiter yükü,
+- [x] S6e ölçümlerini WAN / gerçek disk / sessiz makinede S7'de tekrarla (sıcak yol, limiter yükü,
       retry sabit maliyeti, hız doğruluğu). Hız doğruluğu tekrar setinde 64M/8 ortam gürültüsüyle
-      0,898'e düştü; sessiz makinede 64M/8 özellikle doğrulanmalı.
+      0,898'e düştü; sessiz makinede 64M/8 özellikle doğrulanmalı. → S7e: 64M/8 **0,985×**
+      (karşılandı); sıcak yol/L1/hız doğruluğu temiz, L8 ve checkpoint **belirsiz** kaldı; WAN yok.
+- [ ] `wan.ps1` CSV'si kültüre duyarlı: `wall_ms` ondalık virgülle yazılıyor, sütunlar kayıyor
+      (2026-12-08 koşusu kullanılamaz). `InvariantCulture` ile biçimlendir; Release ikiliyle ≥10 çift
+      WAN koşusunu evde tekrarla.
+- [ ] L8 limiter yükü **belirsiz** (nokta +%2–5, GA üstü >1,02): daha büyük örneklem ve limiter
+      sıcak yolu (pause/mutex) incelemesi.
+- [ ] Checkpoint ek yükü **belirsiz** (S7e CHK): ≥512 MiB dosya veya daha çok çiftle yeniden ölç.
+- [ ] Retry sabit maliyeti 16 MiB'te page cache'e takılabilir; büyük gövdeli/`fsync`'li koşu (isteğe
+      bağlı doğrulama).
 
 ## M2–M7 özet
 

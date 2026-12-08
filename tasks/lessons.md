@@ -158,3 +158,15 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
   ham metinle gölgelendi:** Ölçümü `cmd /c "... > log 2>&1"` ile koşup `%ERRORLEVEL%` yaz; argparse
   sonucunu tek kez ayrıştır, ham metni (`args.levels`) iş fonksiyonuna taşıma. Kontrol: `--selftest`
   ve pilot, ölçümden önce yeşil olmalı; exit kodu log dosyasından değil komuttan okunur.
+- **2026-12-08 — wan.ps1 CSV'si yerel ayarla ondalık virgül yazdı; sütunlar kaydı:** Sayısal CSV
+  alanlarını kültürden bağımsız biçimlendir (`InvariantCulture`); `-f` `[double]` geçerli kültürü
+  kullanır. Kontrol: başlık ve ilk satırın alan sayısı eşit; `wall_ms` nokta içerir. Eski `WAN.csv`
+  kanıt değil; düzeltme + Release koşusu ayrı görev.
+- **2026-12-08 — Eski commit'in Debug ikilisi Release tablosuna karışıyordu:** Taban ikilisini ayrı
+  git worktree'de `windows-x64-release` ile derle, `build/perf/base/` altına SHA-256 ile koy;
+  `ab.ps1`/`wan.ps1` varsayılanı Debug olmasın. Kontrol: her bölümde derleme tipi + ikili hash'i
+  yazılır; Debug ve Release sayıları aynı tabloda karşılaştırılmaz.
+- **2026-12-08 — Yardımcı ölçüm betiği `ab.run_once` API'sinin gerisinde kalmıştı:** Ölçümden önce
+  bütün yardımcı betikleri en az bir kez koş; imza değişince `grep -r "run_once"` ile çağıranları
+  tara. Kontrol: `--selftest` tek başına yetmez; `rate_accuracy.py` gibi betikler de duman testine
+  girer.

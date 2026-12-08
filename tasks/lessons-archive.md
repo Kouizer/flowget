@@ -808,3 +808,43 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: Ölçümden önce `--selftest` (hız ±%10 + hash) ve pilot koşulur; pilot
   gerçek bir dosya üretip `requests`/exit kodunu doğrular. Ölçüm betiği çıkış kodunu logdan değil
   komuttan okur. Kural: ayrıştırılmış değeri ham argüman alanıyla aynı isimde bırakma.
+
+### 2026-12-08 — wan.ps1 CSV'si yerel ayarla ondalık virgül yazdı; sütunlar kaydı
+
+- Belirti: `build/perf/out/WAN.csv` satırları `4733,487,104857600,...` gibi görünüyordu; `wall_ms`
+  alanı ikiye bölünmüş, ondan sonraki bütün sütunlar birer sağa kaymıştı. Aynı koşu ayrıca Release
+  ikilisi henüz yokken Debug ikiliyle yapılmıştı.
+- Kök neden: `wan.ps1` CSV satırını PowerShell `-f` biçimlendirmesiyle üretiyordu; `-f` `[double]`
+  değerleri **geçerli kültüre** göre yazar. Türkçe yerel ayarda ondalık ayırıcı `,` olduğu için
+  `4733,487` tek alan sanıldı ve virgülle ayrılmış CSV bozuldu. `ab.py` bu hatayı yapmıyor çünkü
+  `f"{wall_ms:.3f}"` kültürden bağımsız.
+- Düzeltme (ayrı görev): biçimlendirmeyi `InvariantCulture` ile yap (veya CSV'yi `Export-Csv`/
+  `StringBuilder` ile üret) ve yeni koşuyu Release ikiliyle tekrarla. Eski `WAN.csv` kanıt sayılmaz.
+- Tekrarını önleyen kontrol: CSV yazımından sonra başlık + ilk satırdaki alan sayısı karşılaştırılır;
+  `wall_ms` ondalık noktası içermeli. Kural: sayısal CSV alanlarını kültürden bağımsız biçimlendir.
+
+### 2026-12-08 — Eski commit'in Debug ikilisiyle yapılan ölçüm Release tablosuna karışıyordu
+
+- Belirti: S7d tabanı Debug derlemesiydi; S7e aynı tabanları Release'te yeniden ölçmek isteyince
+  çalışma ağacında o commit'in Release ikilisi yoktu. Release dizini oluşturmadan yapılan WAN koşusu
+  yanlışlıkla Debug ikiliyi kullanmıştı.
+- Kök neden: ölçüm betikleri ikili yolunu varsayılan olarak `build/windows-x64` (Debug) altından
+  alıyordu ve eski commit'ler için ikili üretmenin yazılı bir yolu yoktu.
+- Düzeltme: her taban commit için ayrı git worktree (`build/baselines/<sha>`) açılıp
+  `windows-x64-release` preset'iyle derlendi; ikililer `build/perf/base/` altına SHA-256 ile
+  kopyalandı. `ab.ps1`/`wan.ps1` varsayılanları Release'e çevrildi, Debug geri dönüşü kaldırıldı.
+- Tekrarını önleyen kontrol: her ölçüm bölümünün başında derleme tipi ve ikili SHA-256'sı yazılır;
+  Debug ve Release sonuçları aynı tabloda karşılaştırılmaz. Kural: taban ikilisi ölçümden önce
+  üretilir, hash'lenir ve yol varsayılanı asla Debug olmaz.
+
+### 2026-12-08 — Yardımcı ölçüm betiği `ab.run_once` API'sinin gerisinde kalmıştı
+
+- Belirti: `build/perf/rate_accuracy.py` ilk koşuda `ValueError: too many values to unpack
+  (expected 2, got 3)` ile düştü; `ab.run_once` artık `(wall, cpu, requests)` döndürüyordu.
+- Kök neden: `ab.py` S7d'de üçüncü dönüş değerini ekledi ama depoda commit edilmeyen yardımcı
+  betik güncellenmedi; `--selftest` yalnız `ab.py` yolunu kapsıyor, yardımcıları çalıştırmıyor.
+- Düzeltme: çağrı üç değeri açacak şekilde güncellendi (Release CLI + `rate-work-s7e` dizini) ve
+  ölçümden önce bir kez koşuldu.
+- Tekrarını önleyen kontrol: kampanya başlamadan her yardımcı betik en az bir kez çalıştırılır;
+  imza değişikliğinde `grep -r "run_once"` ile çağıranlar taranır. Kural: ölçümden önce duman testi
+  yalnız ana harness'i değil, bütün yardımcıları kapsar.

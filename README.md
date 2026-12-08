@@ -7,8 +7,8 @@ downloads across restarts. A browser extension sends links and media streams str
 and the desktop build can hand supported sites to [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 
 > **Status: M1 in progress.** Dependencies are pinned in `vcpkg.json`. Segmented downloads,
-> single-stream resume, retry/backoff and client-side rate limiting are implemented; the dynamic
-> splitter and hash verification are next. See [`tasks/todo.md`](tasks/todo.md) for the live
+> single-stream resume, retry/backoff, client-side rate limiting and the dynamic splitter are
+> implemented; hash verification is next. See [`tasks/todo.md`](tasks/todo.md) for the live
 > milestone plan.
 >
 > **Resume is on by default.** A download stores its durable progress in `<file>.flowget` next to
@@ -114,25 +114,27 @@ ctest --preset linux-x64
 
 ## Performance
 
-Local loopback benchmark, synthetic per-connection throttling (every connection capped at 2 MiB/s,
-so only the number of parallel requests is measured). 64 MiB payload, 30 runs per level on Windows:
+**Release build** (`windows-x64-release`, MSVC 19.52), Windows, local loopback benchmark with
+synthetic per-connection throttling (every connection capped at 2 MiB/s, so only the number of
+parallel requests is measured). 64 MiB payload, 30 runs per level, measured on one machine:
 
 | Connections | Median wall time | Median speed | Speedup vs 1 connection |
 |---|---|---|---|
 | 1 | 31.98 s | 2.00 MiB/s | — |
-| 2 | 15.99 s | 4.00 MiB/s | 2.00× |
-| 4 | 7.99 s | 8.01 MiB/s | 4.00× |
-| 8 | 4.00 s | 16.00 MiB/s | **8.00×** |
-| 16 | 2.01 s | 31.82 MiB/s | 15.90× |
+| 8 | 4.00 s | 16.01 MiB/s | **8.00×** |
+
+The 2/4/16-connection levels and the first split A/B were measured in a Debug build
+([`tasks/archive/S7d.md`](tasks/archive/S7d.md)); they were not remeasured in Release.
 
 Dynamic splitting A/B (32 MiB, 8 connections, one straggler request 10× slower): 10.10 s with
 splitting off vs 5.62 s with the default, a matched-pair ratio of **0.556** over 30 pairs. In the
-homogeneous case (all connections equal) the ratio was 1.0007, so splitting showed no measurable
+homogeneous case (all connections equal) the ratio was 1.0005, so splitting showed no measurable
 cost.
 
-> All rows are **local loopback with synthetic per-connection throttling**, not a real network.
-> A WAN comparison must be run at home with `scripts/perf/wan.ps1` (see
-> [`docs/perf-wan.md`](docs/perf-wan.md)); no real-network speedup is claimed before that.
+> All rows are **local loopback with synthetic per-connection throttling**, not a real network, and
+> they come from a single machine; absolute times are machine-specific. A WAN comparison must be run
+> at home with `scripts/perf/wan.ps1` (see [`docs/perf-wan.md`](docs/perf-wan.md)); no real-network
+> speedup is claimed before that.
 
 ## Documentation
 
