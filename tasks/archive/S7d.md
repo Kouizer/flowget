@@ -73,3 +73,14 @@ Ayrıntılı tablolar ve gürültü kaydı: `tasks/measurements.md` → "S7d öl
 - `00bcf2c` — `feat(cli): add --no-dynamic-split debug flag`
 - `6959f43` — `docs(perf): S7d benchmark results`
 - `134fd8d` — `docs(tasks): close S7d with gate evidence`
+- `691e8ae` — `docs(tasks): record the S7d closing commit`
+- `918e383` — `docs(tasks): point the roadmap at S7e`
+- (bu arşiv düzeltmesini kaydeden commit, `git log`)
+
+Push yapılmadı; kapanışta `git status -sb` temiz, `ahead 7`.
+
+## S7e'ye devredilenler
+
+- WAN (ev ağı) A/B: `scripts/perf/wan.ps1` + `docs/perf-wan.md`, ≥10 geçerli çift.
+- H-C ikincil CPU farkının (+%2,4) büyük örneklemle doğrulanması.
+- Release yapıda H-A/H-B tekrarı (bu dilim Debug).
