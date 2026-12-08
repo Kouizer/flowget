@@ -1,8 +1,16 @@
-# Matched-pair A/B benchmark (client CPU + wall clock). Run on a quiet machine:
+# Matched-pair A/B and scaling benchmark (wall clock + client CPU cycles). Run on a quiet machine:
 #   .\scripts\perf\ab.ps1 -Scenario H8
 # Optional overrides:
 #   .\scripts\perf\ab.ps1 -Scenario L8 -AArgs "" -BArgs "--rate-limit 4G" -Criterion limiter-load
 #   .\scripts\perf\ab.ps1 -Pairs 30 -SizeMiB 256 -Rounds 3 -Connections 8
+#
+# S7d:
+#   .\scripts\perf\ab.ps1 -Scenario HA -Levels 1,2,4,8,16 -Runs 30 -SizeMiB 64 -Rates 2M `
+#       -Criterion scaling
+#   .\scripts\perf\ab.ps1 -Scenario HB -AArgs "--no-dynamic-split" -SizeMiB 32 `
+#       -Rates 400K,4M,4M,4M,4M,4M,4M,4M -Criterion split-gain -CheckSplit
+#   .\scripts\perf\ab.ps1 -Scenario HC -AArgs "--no-dynamic-split" -SizeMiB 32 -Rates 2M `
+#       -Criterion split-no-harm
 param(
     [string]$A = "",
     [string]$B = "",
@@ -13,8 +21,13 @@ param(
     [int]$SizeMiB = 256,
     [int]$Rounds = 3,
     [string]$Scenario = "default",
-    [ValidateSet("hot-path", "limiter-load")]
+    [ValidateSet("hot-path", "limiter-load", "scaling", "split-gain", "split-no-harm")]
     [string]$Criterion = "hot-path",
+    [string]$Levels = "",
+    [int]$Runs = 30,
+    [string]$Rates = "",
+    [switch]$CheckSplit,
+    [int]$PlannedRequests = 0,
     [double]$Timeout = 0
 )
 
@@ -36,6 +49,10 @@ $Arguments = @(
     "--scenario", $Scenario,
     "--criterion", $Criterion
 )
+if ($Levels) { $Arguments += @("--levels", $Levels, "--runs", $Runs) }
+if ($Rates) { $Arguments += @("--rates", $Rates) }
+if ($CheckSplit) { $Arguments += "--check-split" }
+if ($PlannedRequests -gt 0) { $Arguments += @("--planned-requests", $PlannedRequests) }
 if ($Timeout -gt 0) { $Arguments += @("--timeout", $Timeout) }
 
 py @Arguments 2>&1
