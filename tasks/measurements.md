@@ -377,3 +377,59 @@ görünmüyor; bu bir ölçüt değildir ve S7e'de büyük örneklemle doğrulan
 **WAN:** bu oturumda **ölçülmedi** (görev gereği evde yapılır). `scripts/perf/wan.ps1` +
 [`docs/perf-wan.md`](../docs/perf-wan.md) hazır; sonuç gelmeden "gerçek ağda hızlanma" iddiası
 yoktur.
+
+### S7e ön kayıt — yeniden ölçüm ölçütleri (2026-12-08, ölçümden ÖNCE)
+
+Bu bölüm `build/sonraki.md` S7e Adım 1 uyarınca **ölçümden önce** yazıldı ve commit'lendi. Ölçütler
+sonuç görüldükten sonra değiştirilmez. S6e/S5'te "belirsiz" ya da "doğrulanmadı" kalan maddeler
+sessiz makinede yeniden ölçülür; hiçbir ölçüt gevşetilmez veya sonradan oynatılmaz.
+
+**Ortak yöntem.** Windows, loopback (yerel range sunucusu), eşleştirilmiş A/B, serpiştirilmiş sıra
+(çift başına rastgele AB/BA), ≥30 çift × ≤3 tur, eşleştirilmiş oran (B/A) medyanı + %95 bootstrap GA
+(10.000). CPU birincil metrik = `QueryProcessCycleTime` (döngü; S7d); duvar ikincil. H-B/H-C'de
+duvar birincil (ön kayıtları öyle). Tüm ölçümler **`windows-x64-release`** ikilileriyle yapılır;
+taban (A) commit'leri ayrı git worktree'de Release derlenir, Debug/Release karıştırılmaz. Her koşuda
+`exit=0`, tam boyut ve **kaynak SHA-256** doğrulanır; uyuşmazlık koşuyu kırmızıya çevirir. Her turdan
+önce/sonra boş-iş CPU yüzdesi kaydedilir; belirgin yük şüphesinde tur tekrarlanır, atılan tur
+gerekçesiyle listelenir (veri silinmez). Ölçüm boyunca derleme, test, WSL, `check_linux` ve
+`pre-commit` çalıştırılmaz.
+
+**Aynen yeniden kullanılan ölçütler** (S5a-2a, S5b, S6e, S7d kayıtlarındaki tanımlar):
+
+| # | Ölçüm (A vs B) | Metrik | "Karşılandı" | "Belirsiz" / diğer |
+|---|---|---|---|---|
+| H1/H8-OFF | 300264d vs HEAD `--no-dynamic-split`, 256 MiB, 1 ve 8 bağlantı, 30 çift | CPU döngü; duvar ikincil | GA tamamen [0,95; 1,05] içinde → "fark dışlandı" | dışında → **belirsiz**; "regresyon yok" DENMEZ |
+| H1/H8-ON | 300264d vs HEAD varsayılan (bölme açık), aynı koşullar | CPU döngü; duvar ikincil | aynı bant | aynı |
+| L1/L8 | HEAD vs HEAD `--rate-limit 4G`, 256 MiB, 1 ve 8 bağlantı, 30 çift | CPU döngü | GA üst sınırı ≤ **1,02** → "hedef karşılandı" | GA alt sınırı > 1,02 → "hedef AŞILDI"; aksi hâlde **belirsiz** |
+| 64M/8 | 256 MiB, 8 bağlantı, `--rate-limit 64M`, 5 koşu | düzeltilmiş hız | ham hız ≤ hedef × 1,05 **ve** ≥4 s koşularda düzeltilmiş hız hedefin [0,90; 1,05]'i → "karşılandı" | dışında → "karşılanmadı" (gürültü gerekçesiyle veri atılmaz) |
+| §12 | 200 MiB, 8 bağlantı, `--rate-limit 50M`, 5 koşu | düzeltilmiş/ham hız | düzeltilmiş hız hedefin ±%10'u → "karşılandı" | dışında → "karşılanmadı" |
+| CHK (S5a-2a) | d23ea1f (checkpoint yok) vs HEAD, 200 MiB, 8 bağlantı, 40 çift | duvar | GA [0,95; 1,05] içinde → "ölçülebilir yavaşlama yok" | dışında → "fark var (+x%)" |
+| S5B1 (S5b) | f749d83 vs HEAD, 200 MiB, `--connections 1`, 40 çift | duvar | GA 1,0'ı içeriyor → "ölçülebilir fark yok" | GA tamamen >1 → "+x% sabit ek yük"; tamamen <1 → "daha hızlı" |
+| RETRY (S6'dan ertelenen) | kopmasız vs 4 MiB'te kopup `Range` ile devam eden sunucu, 16 MiB, 32 MiB/s, 1 bağlantı, 30 çift | toplam duvar; ikincil `(B−A) − 500 ms` | ikincil fark GA'sı 0'ı ve ±%1'i içeriyor → "sabit maliyet ayrışmadı" | dışında → "sabit maliyet var: +x ms [GA]" |
+| HC60 | HEAD bölme kapalı vs açık, 32 MiB homojen 2 MiB/s × 8, ≥60 çift | CPU döngü | GA üst sınırı ≤ **1,05** → "CPU maliyeti dışlandı" | üst > 1,05 → "CPU maliyeti var: +x% [GA]" (S8'e not) |
+| S7D-A | 64 MiB, bağlantı başına 2 MiB/s, seviyeler **1 ve 8**, 30 koşu/seviye, bölme açık | duvar → hız | 8/1 medyan hız ≥ **4×** (GA alt ucu) → "karşılandı" | alt <4 ve üst ≥4 → belirsiz; üst <4 → karşılanmadı |
+| S7D-B | 32 MiB, 8 bağlantı, bir istek 400 KiB/s + yedisi 4 MiB/s, 30 eşleşmiş çift | duvar | medyan B/A ≤ **0,70** ve GA üst ≤ **0,75** → "karşılandı" | medyan ≤0,70 ama üst >0,75 → belirsiz; medyan >0,70 → karşılanmadı |
+| S7D-C | 32 MiB, 8 bağlantı, tümü 2 MiB/s, 30 eşleşmiş çift | duvar | GA [0,95; 1,05] içinde → "fark dışlandı" | dışında → "fark var (yönüyle)" |
+
+Notlar:
+
+- **CHK bandı:** S5a-2a kaydı sayısal bir bant vermiyordu; "+%6,6 GA üst ucu → fark dışlanamıyor"
+  ifadesi S6e'nin [0,95; 1,05] bandıyla aynı okumadır. S7e bu bandı **önceden** sabitler.
+- **S7D-B geçerliliği:** bölme açık medyan `requests` planlanan 8'den büyük, kapalı taraf tam 8
+  olmalı; değilse sonuç "geçersiz (bölme tetiklenmedi)" olarak raporlanır, karar verilmez.
+- **RETRY tanımı:** S6-plan §12'nin orijinali A = S6a HEAD, B = S6b1 (arşiv ikilisi yok) istiyordu;
+  S6e'nin izin verdiği ikame (kopma vs kopmasız, aynı ikili) korunur. Üretim backoff'u 500 ms olduğu
+  için toplam duvar farkı tek başına "sabit maliyet" değildir; ikincil metrik 500 ms'yi düşer ve bu
+  **keşif** olarak etiketlenir.
+- **Eski ikili yokluğu:** 300264d / d23ea1f / f749d83 Release worktree'de derlenemezse ilgili satır
+  "yeniden üretilemedi" olarak kapatılır; Debug tabanla karışık ölçüm yapılmaz.
+
+**Havuzlanmış analiz (KEŞİF, doğrulayıcı DEĞİL).** S6e'nin mevcut H1/H8/L1/L8 CSV'lerindeki
+eşleştirilmiş çiftler (tur, çift) birleştirilir; eşleştirilmiş oran üzerinde havuzlanmış medyan + %95
+bootstrap GA (10.000) hesaplanır (`scripts/perf/pool.py`, sabit tohum). Bu analiz ön kayıtlı ölçütün
+**yerine geçmez**; yalnız "+%2-3 tek akış ipucu" gibi hipotez üretir. Doğrulama Adım 2'deki yeni,
+sessiz makine ölçümüdür.
+
+**Beklenen çıktılar.** Her ölçüm ayrı CSV: `build/perf/out/S7E_*.csv` (commit edilmez) ve özet
+logları. `S7E_HA` yalnız 1 ve 8 seviyelerini içerir. README performans tablosu yalnız bu ölçümlerle
+güncellenir; WAN ölçülmediyse gerçek-ağ iddiası yazılmaz.
