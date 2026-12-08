@@ -19,7 +19,12 @@ param(
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-if (-not $Cli) { $Cli = Join-Path $RepoRoot "build\windows-x64\cli\flowget-cli.exe" }
+if (-not $Cli) {
+    # Prefer the optimized build; the Debug build is only a fallback.
+    $release = Join-Path $RepoRoot "build\windows-x64-release\cli\flowget-cli.exe"
+    $debug = Join-Path $RepoRoot "build\windows-x64\cli\flowget-cli.exe"
+    $Cli = if (Test-Path $release) { $release } else { $debug }
+}
 if (-not $Out) { $Out = Join-Path $RepoRoot "build\perf\out\WAN.csv" }
 if (-not $WorkDir) { $WorkDir = Join-Path $RepoRoot "build\perf\wan" }
 
@@ -40,10 +45,16 @@ function Invoke-FlowGet {
     foreach ($path in @($Output, "$Output.flowget", "$Output.flowget.tmp")) {
         Remove-Item -Force -ErrorAction SilentlyContinue -Path $path
     }
+    # The CLI writes progress to stderr. Under ErrorActionPreference=Stop Windows PowerShell turns a
+    # native command's stderr into a terminating NativeCommandError (tasks/lessons.md, 2026-12-08),
+    # so this one call runs with Continue and the exit code is read from the command itself.
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
-    & $Cli @arguments *> $null
+    & $Cli @arguments 2>&1 | Out-Null
     $exit = $LASTEXITCODE
     $watch.Stop()
+    $ErrorActionPreference = $previousPreference
     $bytes = 0
     $sha = ""
     if (Test-Path $Output) {
