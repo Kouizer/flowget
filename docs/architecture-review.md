@@ -137,8 +137,10 @@ kesintisinde en fazla 250 ms'lik ilerleme kaybı, bozulma yok.
   EV daha pahalı) bütçe sorusu. İmzasız başlanacaksa README'de hash + "More info → Run anyway" notu.
 - **Marka/hukuk**: isim ve logo için temel arama (GitHub, npm, PyPI, marka tescil) yapılmalı; README'de
   DRM kapsamı ve telif sorumluluğu net yazılmalı. "Her videoyu indirir" ifadesi yasak.
-- **Kapsam dışı (net)**: DRM (Widevine/FairPlay/PlayReady) bypass, torrent/magnet, canlı yayın kaydı,
+- **Kapsam dışı (net)**: DRM (Widevine/FairPlay/PlayReady) bypass, canlı yayın kaydı,
   ücretli içerik erişim kontrolü aşma, tarayıcıda indirme hızlandırma (proxy).
+- **Değerlendirmede**: torrent/magnet desteği (`docs/adr/0007-torrent-magnet-scope.md`, durum
+  "Önerildi"; karar bekliyor, çalışan özellik değil).
 
 ---
 

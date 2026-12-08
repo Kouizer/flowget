@@ -20,10 +20,11 @@ and the desktop build can hand supported sites to [yt-dlp](https://github.com/yt
 | Planned | Explicitly out of scope |
 |---|---|
 | Segmented HTTP/HTTPS downloads with resume | DRM circumvention (Widevine, FairPlay, PlayReady) |
-| Queueing, speed limits, scheduling | Torrents / magnet links |
-| HLS and DASH via yt-dlp and native segment downloaders | Live stream recording |
-| FFmpeg-based conversion (desktop) | Bypassing paywalls or access controls |
-| Browser integration (Chrome, Edge, Firefox) | Cloud sync, accounts, telemetry |
+| Queueing, speed limits, scheduling | Live stream recording |
+| Torrents / magnet links (under evaluation, ADR-0007) | Bypassing paywalls or access controls |
+| HLS and DASH via yt-dlp and native segment downloaders | Cloud sync, accounts, telemetry |
+| FFmpeg-based conversion (desktop) | |
+| Browser integration (Chrome, Edge, Firefox) | |
 
 FlowGet does **not** claim to download "every video". Media support is bounded by what yt-dlp
 supports, and by the formats we can fetch without breaking encryption.

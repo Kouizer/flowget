@@ -343,11 +343,13 @@ Tam metin: [roadmap-M2-M7.md](archive/roadmap-M2-M7.md).
   Chromium/Firefox manifestleri, medya yakalama, popup/sağ tık, origin ve path traversal güvenliği.
   DoD: üç tarayıcıda kurulum → tık → indirme; HLS yakalama.
 - **M5 — yt-dlp + HLS/DASH + FFmpeg (≈3 hafta):**
-  **Ön koşul:** araçlar koda gömülmez, sidecar olarak paketlenir; `docs/adr/0007-*.md` henüz yok —
-  M5'in ilk işi bu ADR (araç başına karar + gerekçe + lisans). yt-dlp (Unlicense), FFmpeg **yalnız
-  LGPL** derlemesi (GPL/x264 yasak), QuickJS-NG (MIT) gerekip gerekmediği, N_m3u8DL-RE (MIT) ile
-  "kendi motor" kıyası, sürüm sabitleme + SHA-256, `THIRD_PARTY_NOTICES`, GPL/AGPL denylist.
-  Kapsam dışı: Ghost Downloader 3 / cat-catch (GPL-3.0), torrent/eD2k.
+  **Ön koşul:** araçlar koda gömülmez, sidecar olarak paketlenir; `docs/adr/0008-*.md` henüz yok —
+  M5'in ilk işi bu ADR (araç başına karar + gerekçe + lisans; 0007 numarası torrent kapsamına
+  ayrıldı). yt-dlp (Unlicense), FFmpeg **yalnız LGPL** derlemesi (GPL/x264 yasak), QuickJS-NG (MIT)
+  gerekip gerekmediği, N_m3u8DL-RE (MIT) ile "kendi motor" kıyası, sürüm sabitleme + SHA-256,
+  `THIRD_PARTY_NOTICES`, GPL/AGPL denylist.
+  Kapsam dışı: Ghost Downloader 3 / cat-catch (GPL-3.0), eD2k; torrent/magnet **değerlendirmede**
+  (ADR-0007).
   İşler: `YtDlpSupervisor`, format seçimi, HLS/DASH parser + mux, FFmpeg presetleri, yerel fixture'lar,
   DRM tespitinde net hata. DoD: gerçek HLS + yt-dlp sitesi uçtan uca, `ffprobe` kanıtı.
 - **M6 — Android portu (≈3 hafta):** NDK (16 KB hizalama), `AndroidStorage` + SAF dışa aktarma,
@@ -369,5 +371,8 @@ Yeni ölçümler oraya eklenir; bu dosyada yalnız bağlantı tutulur.
 
 ## Kapsam dışı (bilinçli)
 
-DRM bypass · torrent/magnet · canlı yayın kaydı · tarayıcı proxy'si · macOS/Linux masaüstü (v1.1) ·
+DRM bypass · canlı yayın kaydı · tarayıcı proxy'si · macOS/Linux masaüstü (v1.1) ·
 bulut senkronizasyonu · hesap sistemi · telemetri (varsayılan kapalı, v1'de yok)
+
+**Değerlendirmede:** torrent/magnet desteği (ADR-0007, durum "Önerildi"; karar bekliyor, çalışan
+özellik değil).
