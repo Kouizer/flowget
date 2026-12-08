@@ -433,3 +433,93 @@ sessiz makine ölçümüdür.
 **Beklenen çıktılar.** Her ölçüm ayrı CSV: `build/perf/out/S7E_*.csv` (commit edilmez) ve özet
 logları. `S7E_HA` yalnız 1 ve 8 seviyelerini içerir. README performans tablosu yalnız bu ölçümlerle
 güncellenir; WAN ölçülmediyse gerçek-ağ iddiası yazılmaz.
+
+### S7e ölçüm sonuçları (2026-12-08, Windows, **Release**, loopback)
+
+**Ortam ve düzen.** Tüm ölçümler `windows-x64-release` ikilileriyle yapıldı (S7d Debug'ın aksine;
+bu yüzden S7d tablosuyla bire bir karşılaştırma yapılmaz). Windows, loopback range sunucusu,
+eşleştirilmiş A/B, çift başına rastgele sıra. Taban ikilileri ayrı git worktree'lerde Release
+derlendi:
+
+| Taban | Commit | İkili | SHA-256 (kısa) |
+|---|---|---|---|
+| Sıcak yol | `300264d` | `build/perf/base/flowget-cli-300264d-release.exe` | `DAA5D7F5…` |
+| Checkpoint öncesi | `d23ea1f` | `build/perf/base/flowget-cli-d23ea1f-release.exe` | `77C8B339…` |
+| S5b öncesi | `f749d83` | `build/perf/base/flowget-cli-f749d83-release.exe` | `BCE6157B…` |
+
+Ölçüm boyunca derleme/WSL/`pre-commit` çalıştırılmadı. Tur öncesi/sonrası boş-iş CPU **%3,4–8,1**
+(tek aykırı örnek: H-C ilk tur başlangıcı %11,7 → aynı senaryo tekrarlandı, iki tur da raporda).
+Her koşuda `exit=0`, tam boyut ve kaynak SHA-256 doğrulandı; hash/boyut/exit nedeniyle **atılan koşu
+yok**. Release build `ctest` ölçümden önce yeşildi (3/3, 169,82 s).
+
+| Senaryo | A vs B | Metrik | Sonuç | Karar |
+|---|---|---|---|---|
+| H1-OFF | 300264d vs HEAD `--no-dynamic-split` | CPU döngü | 1,0028 [0,9946; 1,0163] | **fark dışlandı** |
+| H1-ON | 300264d vs HEAD (bölme açık) | CPU döngü | 0,9936 [0,9732; 1,0214] | **fark dışlandı** |
+| H8-OFF | aynı | CPU döngü | 0,9958 [0,9563; 1,0230] | **fark dışlandı** |
+| H8-ON | aynı | CPU döngü | tur 1: 1,0263 [0,9864; 1,0846]; tur 2: 1,0047 [0,9664; 1,0311] | **fark dışlandı** (2. tur) |
+| L1 | HEAD vs HEAD `--rate-limit 4G` | CPU döngü | tur 1: 1,0130 [0,9907; 1,0245]; tur 2: 1,0107 [0,9956; 1,0287]; tur 3: 1,0085 [0,9837; 1,0165] | **hedef karşılandı** (3. tur, üst ≤1,02) |
+| L8 | aynı | CPU döngü | 1,0217 [1,0077; 1,0846]; 1,0467 [0,9940; 1,0663]; 1,0492 [0,9823; 1,0603] | **belirsiz** (nokta +%2–5, GA üstü >1,02) |
+| 64M/8 | 256 MiB, 8 bağlantı, `--rate-limit 64M`, 5 koşu | düzeltilmiş hız | ham 62,392 MiB/s (0,975×), düzeltilmiş 63,053 MiB/s (0,985×) | **karşılandı** |
+| §12 | 200 MiB, 8 bağlantı, `--rate-limit 50M` | düzeltilmiş hız | 50,283 MiB/s (hedefin 1,006'sı) | **karşılandı** |
+| CHK | d23ea1f vs HEAD, 200 MiB, 8 bağlantı, 40 çift | duvar | 0,9890 [0,9614; 1,0885]; 0,9747 [0,8740; 1,0109]; 1,0850 [0,9990; 1,1984] | **belirsiz** (GA bant dışı) |
+| S5B1 | f749d83 vs HEAD, 200 MiB, 1 bağlantı, 40 çift | duvar | 0,8983 [0,8418; 1,0312]; 0,9773 [0,8944; 1,0219]; 1,0181 [0,9568; 1,0631] | **ölçülebilir fark yok** (her turda GA 1,0'ı içeriyor) |
+| RETRY | kopmasız vs 4 MiB'te kopma + `Range`, 16 MiB, 32 MiB/s, 30 çift | duvar | toplam 1,8518 [1,7196; 1,9395]; `(B−A)−500 ms`: **−71,90 ms [−138,59; −28,31]** | sabit maliyet **yok**; fark backoff'tan küçük |
+| HC60 | bölme kapalı vs açık, 32 MiB homojen, 60 çift | CPU döngü | 0,9992 [0,9891; 1,0167] | **CPU maliyeti dışlandı** |
+| S7D-A | 64 MiB, 2 MiB/s/bağlantı, 1 ve 8, 30 koşu | duvar → hız | 1: 31.982,1 ms / 2,00 MiB/s; 8: 3.996,3 ms / 16,01 MiB/s; **8,00× [8,00; 8,00]** | **karşılandı** |
+| S7D-B | 32 MiB straggler, 8 bağlantı, 30 çift | duvar | A 10.098,76 ms, B 5.618,41 ms, **0,5563 [0,5563; 0,5564]**; istek 8 → 9 | **karşılandı** |
+| S7D-C | 32 MiB homojen, 8 bağlantı, 30 çift | duvar | **1,0005 [0,9990; 1,0012]**; tekrar turu 1,0005 [0,9998; 1,0013] | **fark dışlandı** |
+| POOL (keşif) | S6e H1+L1 eşleştirilmiş çiftleri (180) | duvar | 1,0222 [1,0003; 1,0326] (H1 1,0258, L1 1,0210) | **hipotez**: tek akışta +%2 mertebesi |
+
+**Ayrıntılar.**
+
+- **H1/H8:** 256 MiB. Duvar oranları gürültülü (ör. H1-OFF 1,0024 [0,8669; 1,0780]); CPU birincil
+  olduğu için karar CPU'yla verildi. Bölme kapalı ve açık taraflar ayrı ölçüldü; 8 bağlantıda medyan
+  `requests` iki tarafta da 8, yani homojen trafikte bölme tetiklenmedi. H8-ON ilk turda GA üstü
+  1,0846 ile bandı aştı; ikinci turda daraldı (1,0311) ve karar verildi. S6e'nin "belirsiz" sonucu
+  Release'te **fark dışlandı** olarak kapandı.
+- **L1/L8:** Limiter yükü 1 bağlantıda nokta +%0,85…+%1,3; 8 bağlantıda +%2,2…+%4,9. 8 bağlantı
+  GA'ları 1,02 tavanının üstüne taşıyor ama alt uçları 1,02'nin altında → ölçüt gereği **belirsiz**;
+  "hedef AŞILDI" denmez. Duvar oranı da 8 bağlantıda 0,985–1,144 arasında salındı; limiter'ın
+  gerçek bir maliyeti varsa büyüklüğü bu ölçümle ayrıştırılamadı. S6e'deki "belirsiz" hükmü
+  korunuyor; S8'de limiter hızlı yolu (pause/dallanma) gözden geçirilmeli.
+- **Hız doğruluğu:** Sunucu tavanı limitersiz 256 MiB/8'de **399,57 MiB/s** (hedeflerin yarısı
+  199,79'un üstünde). Başlatma maliyeti 8 MiB'te medyan **43,02 ms**. Ham hız hiçbir hücrede hedefin
+  %105'ini aşmadı (en yüksek 8M: 8,173/8 = 1,022). 64M/8 **0,985** ile alt sınırın (0,90) üstünde;
+  S6e'nin tekrar setindeki 0,898 sapması **tekrarlanmadı**.
+- **CHK (S5a-2a):** Duvar oranı turdan tura −%1 ile +%8,5 arasında kaydı; üç turun GA'ları da
+  [0,95; 1,05] bandına oturmadı. CPU'da nokta +%0,6…+%5,9 (tur 1 ve 3'te GA alt ucu 1,0 üstünde).
+  Sonuç: **checkpoint ek yükü kanıtlanmadı ama dışlanamadı**; S5a-2a'nın "+%6,6'ya kadar farkı
+  dışlamıyor" hükmü Release'te de geçerli. 200 MiB'lik koşunun duvarı 0,5 s olduğu için oran
+  gürültüye duyarlı; daha büyük dosya veya daha çok çift gerekir.
+- **S5B1 (S5b `--connections 1`):** Üç turun da GA'sı 1,0'ı içeriyor → **ölçülebilir fark yok**.
+  S5b'de görülen 200 MiB +%5,8 (≈6 ms) **tekrarlanmadı**. Tur medyanları 0,33 s → 1,30 s arasında
+  kaydı (güç/termal veya Defender etkisi olabilir); eşleştirilmiş oran bu kaymaya dayanıklı olduğu
+  için karar yine de verilebilir. 512 MiB bilgi koşusu yapılmadı.
+- **RETRY:** A = kopmasız, B = gövdenin 4 MiB'inde bağlantı kapanır, CLI `Range` ile devam eder;
+  her iki taraf da aynı SHA-256'yı verdi, B tarafında medyan 2 veri isteği görüldü. Toplam fark
+  **429 ms** (B 930,67 − A 501,52); üretim backoff'u 500 ms olduğu için `(B−A)−500` medyanı
+  **−71,9 ms** çıktı (GA tamamen 0'ın altında). Yani ölçülebilir bir **pozitif sabit maliyet yok**;
+  fark backoff'tan bile küçük. Ön kayıtlı "GA 0'ı içerir" koşulu teknik olarak sağlanmadı; sonuç
+  "sabit maliyet yok, negatif sapma" olarak raporlanıyor. Dosya 16 MiB olduğu için sayfa önbelleği
+  devrede olabilir; bu, "gerçek disk" iddiasının sınırıdır.
+- **HC60:** S7d Debug'daki +%2,4 CPU farkı Release'te **görünmedi** (0,9992 [0,9891; 1,0167]) →
+  "CPU maliyeti dışlandı". Duvar 0,9999 [0,9992; 1,0007].
+- **S7d tekrarı (Release):** H-A 8/1 **8,00×** (Debug 8,00×), H-B **0,5563** (Debug 0,5565),
+  H-C **1,0005** (Debug 1,0007). Üç ölçüt de aynı yönde ve aynı büyüklükte; Debug/Release farkı
+  ölçütleri değiştirmedi.
+- **Havuzlanmış analiz (KEŞİF):** S6e'nin H1+L1 eşleştirilmiş çiftleri (180) havuzlandığında duvar
+  oranı **1,0222 [1,0003; 1,0326]**; CPU tarafı 15,625 ms kuantumu nedeniyle dejenere
+  (medyan 1,0000). Bu yalnız "+%2 mertebesinde tek akış farkı" hipotezidir; yeni sessiz makine
+  ölçümü (H1/H8) CPU'da farkı dışladı, duvarda ise GA geniş kaldı. Doğrulayıcı sayılmaz.
+
+**Ham veri (commit edilmez).** `build/perf/out/S7E_{H1_OFF,H1_ON,H8_OFF,H8_ON,L1,L8,CHK,S5B1,
+RETRY,HC60,HA,HB,HC,HC_R2}.csv` + `.log`/`.meta.txt`; ayrıca `S7E_POOL_*.log`,
+`S7E_RETRY_RECOVERY.log`, `S7E_RATE_ACCURACY.log`. Toplam 14 CSV, 105.554 B; log/meta ≈ 40 KB.
+Hiçbiri commit edilmedi (S7d kuralı).
+
+**WAN:** bu dilimde **ölçülmedi**. Mevcut `build/perf/out/WAN.csv` (2026-12-08, 10 çift) bu görev
+için kanıt olarak **kullanılamaz**: (1) o koşu Release ikilisi henüz yokken Debug ikiliyle yapılmıştı;
+(2) `wan.ps1` satırı yerel ayarla biçimlendirdiği için `wall_ms` ondalık virgülle yazılmış ve CSV
+sütunları kaymış (`4733,487,104857600,…`). Kök neden: PowerShell `-f` operatörünün `double`
+biçimlendirmesinde kültür kullanması. Düzeltme ve yeni WAN koşusu ayrı görev (S8 listesi).
