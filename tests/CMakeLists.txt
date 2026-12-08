@@ -37,6 +37,7 @@ add_executable(flowget_unit_tests
                unit/rate_limiter_test.cpp
                unit/stall_guard_test.cpp
                unit/rate_limit_arg_test.cpp
+               unit/get_switch_arg_test.cpp
                support/temp_dir.cpp)
 target_link_libraries(flowget_unit_tests PRIVATE FlowGet::core GTest::gtest_main)
 # core/src is on the include path for the internal test seams that are not public API:
@@ -83,6 +84,7 @@ if(FLOWGET_BUILD_CLI)
     add_executable(flowget_process_tests
                    integration/process_resume_test.cpp
                    integration/process_rate_limit_test.cpp
+                   integration/process_dynamic_split_test.cpp
                    support/child_process.cpp
                    support/http_test_server.cpp
                    support/temp_dir.cpp)

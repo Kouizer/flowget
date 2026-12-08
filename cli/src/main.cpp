@@ -7,6 +7,7 @@
 #include <flowget/segment_planner.h>
 
 #include "console_cancel.h"
+#include "get_switch_arg.h"
 #include "rate_limit_arg.h"
 
 #include <cctype>
@@ -49,6 +50,7 @@ void print_usage(std::FILE* out) {
         "  --connections <n>     Concurrent connections, 1-64 (default: 8)\n"
         "                        1 skips probing and downloads over a single stream\n"
         "  --no-resume           Ignore a .flowget sidecar and download from zero\n"
+        "  --no-dynamic-split    Disable dynamic segment splitting (debugging/A-B only)\n"
         "  --rate-limit <rate>   Cap the total download speed: bytes/s, or with a K, M or G "
         "suffix\n"
         "                        (1024-based, e.g. 512K, 2M). 0 means unlimited (default)\n"
@@ -202,8 +204,8 @@ int run_get(const std::vector<std::string>& args) {
                 print_error("--connections expects an integer between 1 and 64");
                 return 2;
             }
-        } else if (arg == "--no-resume") {
-            options.resume = false;
+        } else if (flowget::cli::apply_get_switch(arg, options.resume, options.dynamic_split)) {
+            continue;
         } else if (arg == "--rate-limit") {
             std::string value;
             if (!next_value(value)) {
