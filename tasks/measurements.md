@@ -253,3 +253,53 @@ eşleşmesi yok). Filtre şunları kapsadı: `RateLimiter` birim testleri (13), 
 `ConnectionBudget`/`RateLimitArg` (10), tek akış ve segmentli limiter/duraklama/stall (11),
 süreç düzeyinde `ProcessRateLimit` (8). Süreler yalnız test gövdelerinin toplamı; configure/build
 hariç. Ham çıktı `build/perf/tsan_repeat_raw.txt` (commit edilmez).
+
+### S7d ön kayıt — benchmark ölçütleri (2026-12-08, ölçümden ÖNCE)
+
+Bu bölüm `build/sonraki.md` S7d Adım 1'i uyarınca **ölçümden önce** yazıldı ve commit'lendi.
+Ölçütler sonuçlar görüldükten sonra değiştirilmez; pilot yalnız R/dosya boyutu ve sunucu hız
+doğruluğunu doğrular, ölçütü değiştirmez.
+
+**Düzenek.** `scripts/perf/ab.py` (S7d genişletmesi): yerel loopback HTTP range sunucusu,
+per-istek hız profili (`--rates`; istek sırasına göre, tek değer verilirse her isteğe), kümülatif
+son teslim tarihine göre uyku (parça başına uyku değil; Windows'un ~15,6 ms kuantumu birikmez).
+Her koşuda `exit=0`, tam boyut ve **kaynak SHA-256** doğrulanır; uyuşmazlık koşuyu geçersiz kılar ve
+raporu kırmızıya çevirir. Probe istekleri (HEAD veya `Range: bytes=0-0`) istek sayacına ve `--rates`
+profiline KATILMAZ; sayaç URL başına tutulur (her koşu ayrı `?run=...` adresi kullanır), böylece
+önceki koşunun artık isteği sayılmaz. `requests` = koşunun veri istekleri (probe hariç).
+
+**Metrikler.** Duvar süresi bu dilimde **birincil** (bant genişliği sınırsız loopback'te hedefin
+kendisi). CPU = Windows `QueryProcessCycleTime` (döngü; `GetProcessTimes` 15,625 ms kuantumu
+nedeniyle değiştirildi) ve **ikincil/raporlama** amaçlıdır. Süreç başlatma gürültüsü her koşuda
+vardır; hedef süreç `flowget-cli get` çocuk sürecidir.
+
+**H-A — bağlantı ölçeklenmesi.** 64 MiB gövde, her bağlantı 2 MiB/s (toplam kapasite sınırsız),
+1/2/4/8/16 bağlantı × **30 bağımsız koşu**, bölme açık (varsayılan). Her turda seviye sırası
+karıştırılır. Ön koşul (pilotla doğrulanır): 16 bağlantı koşusu ≥ ~2 s, 1 bağlantı koşusu ≤ ~40 s.
+**Ölçüt:** 8 bağlantı medyan hızı ≥ **4×** 1 bağlantı medyan hızı (M1 hedefi). Birincil metrik:
+bayt / duvar süresi. Hızlanma = medyan(hız_8) / medyan(hız_1); %95 GA, iki grubun medyanlarının
+oranı için 10.000 bootstrap.
+
+**H-B — bölme kazancı (straggler).** 32 MiB, 8 bağlantı; ilk 8 veri isteğinden **biri 400 KiB/s**,
+diğerleri **4 MiB/s** (10× yavaş). A = `--no-dynamic-split`, B = varsayılan (bölme açık), **30
+eşleşmiş çift × ≤3 tur**, çift başına sıra rastgele (ABBA). **Ölçüt:** duvar oranı medyanı (B/A)
+≤ **0,70** VE %95 GA üst sınırı ≤ **0,75** → "karşılandı"; medyan ≤ 0,70 ama GA üst > 0,75 →
+"belirsiz"; medyan > 0,70 → "karşılanmadı". **Geçerlilik:** bölme-açık koşuların medyan `requests`
+değeri planlanan parça sayısından (**8**) büyük olmalı; değilse sonuç "geçersiz (bölme
+tetiklenmedi)" olarak raporlanır, karşılandı/karşılanmadı denmez. Bölme-kapalı medyan `requests`
+= 8 olmalı. Her turdan önce 3 koşuluk mini deneme bu sayıları doğrular; tutmazsa ölçüme başlanmaz.
+
+**H-C — bölmenin zararı yok.** 32 MiB, 8 bağlantı, **tüm bağlantılar 2 MiB/s** (homojen); A kapalı,
+B açık, 30 eşleşmiş çift × ≤3 tur. **Ölçüt:** duvar oranı %95 GA'sı **[0,95; 1,05]** içinde →
+"fark dışlandı"; dışında → "fark var" (yönüyle).
+
+**Tahmini süre.** H-A: 1 bağlantı ≈32 s, 2 ≈16 s, 4 ≈8 s, 8 ≈4 s, 16 ≈2 s; 30 tekrar + 1 ısınma
+seviye başına ≈ **33 dk**. H-B: çift başına ≈16 s (≈10 s kapalı + ≈6 s açık) → 30 çift ≈ **8 dk**.
+H-C: çift başına ≈4 s → 30 çift ≈ **2 dk**. Pilot + `--selftest` ≈ **3 dk**. Toplam ≈ **45-50 dk**
+(tur tekrarları hariç).
+
+**Geçersizlik ve gürültü.** SHA-256/boyut uyuşmazlığı, `exit≠0` veya H-B `requests` geçerlilik
+koşulunun tutmaması turu geçersiz kılar ve gerekçesiyle raporlanır; geçersiz veriyle ölçüt kararı
+verilmez. Her turdan önce/sonra boş-iş (idle) CPU yüzdesi kaydedilir; belirgin yük şüphesinde tur
+tekrarlanır, atılan tur gerekçesiyle listelenir (veri silinmez). Ölçüm boyunca derleme, test, WSL,
+`check_linux` ve `pre-commit` çalıştırılmaz.
