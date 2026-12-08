@@ -20,10 +20,8 @@ param(
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not $Cli) {
-    # Prefer the optimized build; the Debug build is only a fallback.
-    $release = Join-Path $RepoRoot "build\windows-x64-release\cli\flowget-cli.exe"
-    $debug = Join-Path $RepoRoot "build\windows-x64\cli\flowget-cli.exe"
-    $Cli = if (Test-Path $release) { $release } else { $debug }
+    # S7e: WAN numbers must come from the Release build; there is no Debug fallback.
+    $Cli = Join-Path $RepoRoot "build\windows-x64-release\cli\flowget-cli.exe"
 }
 if (-not $Out) { $Out = Join-Path $RepoRoot "build\perf\out\WAN.csv" }
 if (-not $WorkDir) { $WorkDir = Join-Path $RepoRoot "build\perf\wan" }

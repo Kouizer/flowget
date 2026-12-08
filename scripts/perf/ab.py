@@ -26,6 +26,10 @@ The pre-registered criteria for S7d live in tasks/measurements.md. `--rates` is 
 requests in arrival order: a single value throttles every request, a list is consumed in order and
 exhausted entries fall back to unlimited. Probe requests (HEAD or `Range: bytes=0-0`) are never
 throttled and are not counted as data requests.
+
+`--drop-b-after N` closes the B side's first data response after N bytes (one drop per URL) so the
+retry path can be timed against an A side that is served without a drop; the resumed request is
+served in full and every row is still SHA-256 verified.
 """
 
 from __future__ import annotations
@@ -34,6 +38,7 @@ import argparse
 import csv
 import ctypes
 import hashlib
+import http.client
 import http.server
 import os
 import random
@@ -100,6 +105,7 @@ class RangeHandler(http.server.BaseHTTPRequestHandler):
     rates: list[int] = []
     counts: dict[str, int] = {}
     profiles: dict[str, int] = {}
+    dropped: set[str] = set()
     lock = threading.Lock()
 
     @classmethod
@@ -122,6 +128,23 @@ class RangeHandler(http.server.BaseHTTPRequestHandler):
 
     def _is_probe(self) -> bool:
         return self.command == "HEAD" or self.headers.get("Range") == "bytes=0-0"
+
+    def _drop_after(self) -> int:
+        """Per URL `?drop=N`: the first data response sends N bytes and closes early (retry test)."""
+        if self._is_probe():
+            return 0
+        query = urllib.parse.urlsplit(self.path).query
+        values = urllib.parse.parse_qs(query).get("drop") if query else None
+        if not values:
+            return 0
+        with self.lock:
+            if self.path in self.dropped:
+                return 0
+            self.dropped.add(self.path)
+        try:
+            return max(0, int(values[0]))
+        except ValueError:
+            return 0
 
     def _serve(self) -> None:
         data = self.payload
@@ -156,7 +179,7 @@ class RangeHandler(http.server.BaseHTTPRequestHandler):
         if self.command == "HEAD":
             return
         try:
-            self._write_body(body, rate)
+            self._write_body(body, rate, self._drop_after())
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return
         except OSError as error:
@@ -164,7 +187,12 @@ class RangeHandler(http.server.BaseHTTPRequestHandler):
                 return
             raise
 
-    def _write_body(self, body: memoryview, rate: int) -> None:
+    def _write_body(self, body: memoryview, rate: int, drop_after: int = 0) -> None:
+        if drop_after > 0 and len(body) > drop_after:
+            # Promise the full Content-Length but close after `drop_after` bytes: the client sees
+            # CURLE_PARTIAL_FILE, retries with Range and the resumed request is served in full.
+            body = body[:drop_after]
+            self.close_connection = True
         if rate <= 0:
             piece = 256 * 1024
         else:
@@ -305,8 +333,12 @@ def run_once(
     expected_sha256: str,
     connections: int,
     timeout: float | None,
+    drop_after: int = 0,
 ) -> tuple[float, float, int]:
     """Returns (wall ms, client CPU, data request count) after verifying the output file."""
+    if drop_after > 0:
+        separator = "&" if "?" in url else "?"
+        url = f"{url}{separator}drop={drop_after}"
     # A sidecar makes the next run skip the download, so every measurement starts clean.
     stderr_path = output.with_name(output.name + ".stderr.txt")
     for path in (
@@ -566,6 +598,7 @@ def run_ab_round(
                 expected_sha256,
                 args.connections,
                 args.timeout,
+                args.drop_b_after,
             )
         else:
             order = "BA"
@@ -578,6 +611,7 @@ def run_ab_round(
                 expected_sha256,
                 args.connections,
                 args.timeout,
+                args.drop_b_after,
             )
             a_measurement = run_once(
                 args.a,
@@ -797,6 +831,7 @@ def selftest(rate_texts: list[str]) -> int:
         RangeHandler.rates = [rate]
         RangeHandler.counts = {}
         RangeHandler.profiles = {}
+        RangeHandler.dropped = set()
         server = PerfServer(("127.0.0.1", 0), RangeHandler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -837,6 +872,37 @@ def selftest(rate_texts: list[str]) -> int:
             failures += 1
         except RuntimeError:
             print("  hash: wrong digest rejected")
+
+    # Drop injection (S7e retry cost): the first response closes early, the retry is served in full.
+    RangeHandler.payload = payload
+    RangeHandler.rates = []
+    RangeHandler.counts = {}
+    RangeHandler.profiles = {}
+    RangeHandler.dropped = set()
+    server = PerfServer(("127.0.0.1", 0), RangeHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}/drop.bin?drop={64 * 1024}"
+    headers = {"Range": f"bytes=0-{1 * MIB - 1}"}
+    try:
+        with urllib.request.urlopen(  # noqa: S310 - loopback
+            urllib.request.Request(url, headers=headers), timeout=30
+        ) as response:
+            first = response.read()
+        print(f"  drop: FAIL first response returned {len(first)} of {1 * MIB} bytes")
+        failures += 1
+    except http.client.IncompleteRead:
+        print("  drop: first response closed early (CURLE_PARTIAL_FILE path)")
+    with urllib.request.urlopen(  # noqa: S310 - loopback
+        urllib.request.Request(url, headers=headers), timeout=30
+    ) as response:
+        second = response.read()
+    if len(second) == 1 * MIB:
+        print("  drop: resumed request served the full body")
+    else:
+        print(f"  drop: FAIL resumed request returned {len(second)} bytes")
+        failures += 1
+    server.shutdown()
+    server.server_close()
     print(f"selftest: {'PASS' if failures == 0 else f'FAIL ({failures})'}")
     return 0 if failures == 0 else 1
 
@@ -846,6 +912,7 @@ def _start_server(payload: bytes, rates: list[int]) -> tuple[PerfServer, threadi
     RangeHandler.rates = rates
     RangeHandler.counts = {}
     RangeHandler.profiles = {}
+    RangeHandler.dropped = set()
     server = PerfServer(("127.0.0.1", 0), RangeHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -897,6 +964,12 @@ def main() -> int:
     )
     parser.add_argument("--check-split", action="store_true", help="H-B request-count validity")
     parser.add_argument("--planned-requests", type=int, default=None)
+    parser.add_argument(
+        "--drop-b-after",
+        type=int,
+        default=0,
+        help="B side: close the first data response after N bytes (retry-cost measurement)",
+    )
     parser.add_argument("--timeout", type=float, default=None, help="per-run timeout in seconds")
     parser.add_argument(
         "--noise-seconds",
@@ -922,6 +995,9 @@ def main() -> int:
         return 2
     if args.pairs < 1 or args.runs < 1:
         print("pairs and runs must be positive", file=sys.stderr)
+        return 2
+    if args.drop_b_after < 0:
+        print("drop-b-after must be non-negative", file=sys.stderr)
         return 2
     try:
         rates = [parse_rate(part) for part in args.rates.split(",") if part.strip()] if args.rates else []

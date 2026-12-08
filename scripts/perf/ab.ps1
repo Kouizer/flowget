@@ -28,13 +28,15 @@ param(
     [string]$Rates = "",
     [switch]$CheckSplit,
     [int]$PlannedRequests = 0,
+    [int]$DropBAfter = 0,
     [double]$Timeout = 0
 )
 
 $ErrorActionPreference = "Continue"
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-if (-not $A) { $A = Join-Path $RepoRoot "build\perf\base\flowget-cli.exe" }
-if (-not $B) { $B = Join-Path $RepoRoot "build\windows-x64\cli\flowget-cli.exe" }
+# S7e: measurements always use Release binaries; the Debug build is never the default side.
+if (-not $A) { $A = Join-Path $RepoRoot "build\perf\base\flowget-cli-300264d-release.exe" }
+if (-not $B) { $B = Join-Path $RepoRoot "build\windows-x64-release\cli\flowget-cli.exe" }
 
 $Arguments = @(
     "$PSScriptRoot\ab.py",
@@ -53,6 +55,7 @@ if ($Levels) { $Arguments += @("--levels", $Levels, "--runs", $Runs) }
 if ($Rates) { $Arguments += @("--rates", $Rates) }
 if ($CheckSplit) { $Arguments += "--check-split" }
 if ($PlannedRequests -gt 0) { $Arguments += @("--planned-requests", $PlannedRequests) }
+if ($DropBAfter -gt 0) { $Arguments += @("--drop-b-after", $DropBAfter) }
 if ($Timeout -gt 0) { $Arguments += @("--timeout", $Timeout) }
 
 py @Arguments 2>&1
