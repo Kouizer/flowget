@@ -1,10 +1,10 @@
 # FlowGet — Yol Haritası (todo)
 
 > Onay durumu: **ONAYLANDI** — M1'in S6'ya kadarki dilimleri tamamlandı; **S6 planı koşullu onaylandı
-> (2026-11-28), S6a–S6e tamamlandı ve S6 kapandı (2026-12-03); S7 sürüyor (S7a/S7b/S7c
-> tamamlandı, S7d–S7e açık)** (ayrıntı: [S6-plan.md](S6-plan.md), [S7-plan.md](S7-plan.md),
+> (2026-11-28), S6a–S6e tamamlandı ve S6 kapandı (2026-12-03); S7 sürüyor (S7a–S7d
+> tamamlandı, S7e açık)** (ayrıntı: [S6-plan.md](S6-plan.md), [S7-plan.md](S7-plan.md),
 > kapanışlar: [S6e.md](archive/S6e.md), [S7a.md](archive/S7a.md), [S7b.md](archive/S7b.md),
-> [S7c.md](archive/S7c.md)).
+> [S7c.md](archive/S7c.md), [S7d.md](archive/S7d.md)).
 > Kural: Bir madde ancak **kanıtıyla** (test çıktısı, ölçüm, CI linki) kapatılır.
 > **Arşiv:** biten dilimlerin tam planı ve kanıtı [`tasks/archive/`](archive/) altında; ölçüm tabloları
 > [`tasks/measurements.md`](measurements.md). Bu dosya yalnız indekstir; ayrıntı için arşive bak.
@@ -228,8 +228,8 @@ düzeltildi. Kararlar, sapmalar ve kanıt: [S7c.md](archive/S7c.md).
 
 ## Sıradaki adımlar
 
-1. **S7d** — benchmark düzeneği/CLI bayrağı ve `DynamicSplitter` kazancının ölçümü (1/2/4/8/16
-   bağlantı); ardından **S7e** — sessiz makinede yeniden ölçümler.
+1. **S7e** — sessiz makinede yeniden ölçümler (WAN, gerçek disk, sıcak yol) ve S7d bulgularının
+   doğrulanması.
 2. **S8** — `HashVerifier` + hata modeli + CLI bayrakları + RSS; aşağıdaki ertelenenler.
 
 ## S6b1 — sınıflandırma + `retry_after` + probe/tek akış retry (TAMAMLANDI 2026-11-30)
