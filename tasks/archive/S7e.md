@@ -108,8 +108,19 @@ kararları M1 için yeterli kanıta sahiptir. S8'in hash doğrulama işi bu iki 
 | S7d H-A/B/C | 8,00× / 0,5563 / 1,0005 | `build/perf/out/S7E_{HA,HB,HC}.csv` |
 | Havuzlanmış (keşif) | duvar 1,0222 [1,0003; 1,0326] | `build/perf/out/S7E_POOL_*.log` |
 
-Kapıların (Windows build+`ctest`, `check_linux.ps1`, pre-commit ×2, dizin boyutları) kanıtı ayrı
-commit'te bu dosyaya eklendi.
+Kapıların (Windows build+`ctest`, `check_linux.ps1`, pre-commit ×2, dizin boyutları) kanıtı:
+
+| Kapı | Sonuç | Kanıt |
+|---|---|---|
+| Windows Debug build | güncel (`ninja: no work to do`) | `build/debug_build_s7e.log` |
+| Windows Debug `ctest` | **3/3 passed**, 202,76 s (unit 0,47 · integration 168,05 · process 34,23) | `build/debug_ctest_s7e.log` |
+| `check_linux.ps1` | **PASSED**, 18,0 dk; linux-x64 + ASan/UBSan + TSan 3/3 | `build/linux_gate_s7e.log` |
+| clang-tidy kapısı | **4 bulgu = baseline 4 → OK** ("EXCEEDED" yok) | `build/linux_gate_s7e.log:289` |
+| pre-commit ×2 (temiz ağaç) | 7/7 hook her iki koşuda **Passed** | `build/precommit_s7e_{7,8}.log` |
+| Dizin boyutları | `build/windows-x64/tests/tmp` 0 dosya; `tmp/` yok; `build/perf/out` 78 dosya / 197.523 B (30 CSV, 26 log, 22 meta/rapor) | bu bölüm |
+
+`build/windows-x64/tests` toplamı 56 dosya / 166,8 MiB (ikili + test verisi). Hiçbir dizin
+silinmedi; temizlik M1 sonunda ayrı istemle yapılacak.
 
 ## Commit listesi
 
@@ -117,7 +128,9 @@ commit'te bu dosyaya eklendi.
 - `751195a` — `feat(perf): point the harness at Release and add retry drop injection`
 - `beed432` — `feat(perf): add the pooled S7e analysis helper`
 - `973f463` — `docs(perf): S7e remeasurements on a quiet machine`
-- (bu arşiv + kapanış dokümanlarını kaydeden commit, `git log`)
+- `3eb146e` — `docs(tasks): close S7 with measurements and the M1 target status`
+- `0cacf9e` — `docs(adr): propose the torrent and magnet link scope`
+- (bu kapı kanıtını kaydeden commit + `build/ozet.md`/`build/rapor.txt`, `git log`)
 
 ## S8'e devredilenler
 

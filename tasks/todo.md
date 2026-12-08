@@ -238,8 +238,9 @@ ayrı) CPU'da **fark dışlandı**; limiter L1 **karşılandı**, L8 **belirsiz*
 doğruluğu **0,985×**, §12 **1,006×**; checkpoint **belirsiz**; S5b `--connections 1` **fark yok**;
 retry'da pozitif sabit maliyet **yok**; bölmenin CPU maliyeti **dışlandı**; S7d H-A/B/C Release'te
 8,00× / 0,5563 / 1,0005. Havuzlanmış keşif (S6e H1+L1): duvar 1,0222 [1,0003; 1,0326] (hipotez).
-M1 tablosu: (i)(ii)(iii) karşılandı, (iv) kısmi — L8 ve checkpoint açık. Tam tablo, sapmalar:
-[S7e.md](archive/S7e.md); ölçümler: [measurements.md](measurements.md).
+M1 tablosu: (i)(ii)(iii) karşılandı, (iv) kısmi — L8 ve checkpoint açık. Kapılar: Windows `ctest`
+3/3 (202,76 s), Linux üç preset **PASSED** (18,0 dk, clang-tidy 4 = baseline), pre-commit iki kez
+temiz. Tam tablo, sapmalar: [S7e.md](archive/S7e.md); ölçümler: [measurements.md](measurements.md).
 
 ## Sıradaki adımlar
 
