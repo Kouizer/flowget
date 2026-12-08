@@ -1,0 +1,97 @@
+# Home-network (WAN) comparison for the S7d table. This script is NOT part of the local loopback
+# benchmark: it runs at home, against a real download source, and writes raw CSV under
+# build\perf\out. Read docs/perf-wan.md first.
+#
+#   .\scripts\perf\wan.ps1 -Url "https://example.org/test.iso" -Connections 8 -Repetitions 10
+#
+# A = --no-dynamic-split, B = the default (dynamic split on). The order alternates every repetition
+# (AB/BA), each run is timed with Stopwatch, and the file size plus SHA-256 are recorded so a
+# content mismatch invalidates the pair.
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$Url,
+    [int]$Connections = 8,
+    [int]$Repetitions = 10,
+    [string]$Cli = "",
+    [string]$Out = "",
+    [string]$WorkDir = ""
+)
+
+$ErrorActionPreference = "Stop"
+$RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+if (-not $Cli) { $Cli = Join-Path $RepoRoot "build\windows-x64\cli\flowget-cli.exe" }
+if (-not $Out) { $Out = Join-Path $RepoRoot "build\perf\out\WAN.csv" }
+if (-not $WorkDir) { $WorkDir = Join-Path $RepoRoot "build\perf\wan" }
+
+if (-not (Test-Path $Cli)) { throw "missing CLI: $Cli (build windows-x64 first)" }
+if ($Repetitions -lt 10) { throw "use at least 10 repetitions (pre-registered minimum)" }
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Out) | Out-Null
+New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
+
+if (-not (Test-Path $Out)) {
+    "timestamp,repetition,order,side,split,connections,wall_ms,bytes,sha256,sha256_ok,exit_code" |
+        Set-Content -Path $Out -Encoding utf8
+}
+
+function Invoke-FlowGet {
+    param([string]$Output, [bool]$Split)
+    $arguments = @("get", $Url, "-o", $Output, "--connections", $Connections)
+    if (-not $Split) { $arguments += "--no-dynamic-split" }
+    foreach ($path in @($Output, "$Output.flowget", "$Output.flowget.tmp")) {
+        Remove-Item -Force -ErrorAction SilentlyContinue -Path $path
+    }
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    & $Cli @arguments *> $null
+    $exit = $LASTEXITCODE
+    $watch.Stop()
+    $bytes = 0
+    $sha = ""
+    if (Test-Path $Output) {
+        $bytes = (Get-Item $Output).Length
+        if ($exit -eq 0) { $sha = (Get-FileHash -Algorithm SHA256 -Path $Output).Hash }
+    }
+    [pscustomobject]@{
+        WallMs = [math]::Round($watch.Elapsed.TotalMilliseconds, 3)
+        Bytes  = $bytes
+        Sha256 = $sha
+        Exit   = $exit
+    }
+}
+
+$pairs = @()
+for ($i = 1; $i -le $Repetitions; $i++) {
+    $order = if ($i % 2 -eq 1) { "AB" } else { "BA" }
+    $a = $null
+    $b = $null
+    if ($order -eq "AB") {
+        $a = Invoke-FlowGet -Output (Join-Path $WorkDir "a.bin") -Split $false
+        $b = Invoke-FlowGet -Output (Join-Path $WorkDir "b.bin") -Split $true
+    } else {
+        $b = Invoke-FlowGet -Output (Join-Path $WorkDir "b.bin") -Split $true
+        $a = Invoke-FlowGet -Output (Join-Path $WorkDir "a.bin") -Split $false
+    }
+    $same = ($a.Sha256 -ne "") -and ($a.Sha256 -eq $b.Sha256) -and ($a.Bytes -eq $b.Bytes)
+    $stamp = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ss")
+    foreach ($side in @(
+            @{ Name = "A"; Split = 0; Result = $a },
+            @{ Name = "B"; Split = 1; Result = $b })) {
+        $result = $side.Result
+        "{0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10}" -f @(
+            $stamp, $i, $order, $side.Name, $side.Split, $Connections, $result.WallMs,
+            $result.Bytes, $result.Sha256, [int]$same, $result.Exit
+        ) | Add-Content -Path $Out -Encoding utf8
+    }
+    if ($same) {
+        $ratio = [math]::Round($b.WallMs / $a.WallMs, 4)
+        Write-Host ("pair {0}/{1} [{2}] A={3} ms B={4} ms ratio={5} (hash OK)" -f
+            $i, $Repetitions, $order, $a.WallMs, $b.WallMs, $ratio)
+    } else {
+        Write-Warning ("pair {0}/{1} [{2}] hash/size mismatch or failed run; pair is invalid" -f
+            $i, $Repetitions, $order)
+    }
+    Remove-Item -Force -ErrorAction SilentlyContinue -Path (Join-Path $WorkDir "a.bin"),
+        (Join-Path $WorkDir "b.bin")
+}
+
+Write-Host "raw rows: $Out"
+Write-Host "same network only: do not compare a school run with a home run."

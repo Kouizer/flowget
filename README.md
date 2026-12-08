@@ -112,6 +112,28 @@ cmake --build --preset linux-x64
 ctest --preset linux-x64
 ```
 
+## Performance
+
+Local loopback benchmark, synthetic per-connection throttling (every connection capped at 2 MiB/s,
+so only the number of parallel requests is measured). 64 MiB payload, 30 runs per level on Windows:
+
+| Connections | Median wall time | Median speed | Speedup vs 1 connection |
+|---|---|---|---|
+| 1 | 31.98 s | 2.00 MiB/s | — |
+| 2 | 15.99 s | 4.00 MiB/s | 2.00× |
+| 4 | 7.99 s | 8.01 MiB/s | 4.00× |
+| 8 | 4.00 s | 16.00 MiB/s | **8.00×** |
+| 16 | 2.01 s | 31.82 MiB/s | 15.90× |
+
+Dynamic splitting A/B (32 MiB, 8 connections, one straggler request 10× slower): 10.10 s with
+splitting off vs 5.62 s with the default, a matched-pair ratio of **0.556** over 30 pairs. In the
+homogeneous case (all connections equal) the ratio was 1.0007, so splitting showed no measurable
+cost.
+
+> All rows are **local loopback with synthetic per-connection throttling**, not a real network.
+> A WAN comparison must be run at home with `scripts/perf/wan.ps1` (see
+> [`docs/perf-wan.md`](docs/perf-wan.md)); no real-network speedup is claimed before that.
+
 ## Documentation
 
 - [Architecture review and technology decisions](docs/architecture-review.md)

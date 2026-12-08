@@ -303,3 +303,77 @@ koşulunun tutmaması turu geçersiz kılar ve gerekçesiyle raporlanır; geçer
 verilmez. Her turdan önce/sonra boş-iş (idle) CPU yüzdesi kaydedilir; belirgin yük şüphesinde tur
 tekrarlanır, atılan tur gerekçesiyle listelenir (veri silinmez). Ölçüm boyunca derleme, test, WSL,
 `check_linux` ve `pre-commit` çalıştırılmaz.
+
+### S7d ölçüm sonuçları (2026-12-08, Windows, loopback)
+
+Ortam: Windows, `build/windows-x64` (Debug), loopback. Ölçüm boyunca derleme/WSL/`pre-commit`
+çalıştırılmadı; boş-iş CPU yüzdesi kaydedildi (H-A %0,6–9,7, ilk tekrarda %25,2; H-B %2,0–3,2;
+H-C %2,3–3,1). Yöntem ve ölçütler yukarıdaki ön kayıt bölümündedir; burada yalnız sonuç var.
+
+**Düzenek doğrulaması (`--selftest`):** sunucu hızı hedefe göre 4M **0,993×**, 2M **1,015×**,
+1M **1,031×**, 400K **1,061×** (hepsi ±%10 içinde); doğru SHA-256 kabul, yanlış SHA-256 ret.
+**Pilot (karar için kullanılmadı):** H-A 64 MiB/2 MiB/s, 1 bağlantı 31,98 s ve 16 bağlantı 2,01 s →
+ön koşul (16 ≥ ~2 s, 1 ≤ ~40 s) sağlandı; H-B 2 çift, 10,10 s → 5,62 s (oran 0,557), istekler
+8 → 9. Toplam ölçüm süresi ≈ **49 dk** (H-A 33 + H-B 8 + H-C 2 + pilot/telafi/tur).
+
+#### H-A — bağlantı ölçeklenmesi (64 MiB, her bağlantı 2 MiB/s, bölme açık)
+
+30 koşu/seviye. İlk tekrar %25,2 boş-iş yüküyle kirlendiği için **belgelenmiş gerekçeyle**
+tekrarlandı; ham satırlar silinmedi ve duyarlılık tablosu aşağıda. Birincil metrik duvar süresi;
+hız = 64 MiB / duvar.
+
+| Bağlantı | Koşu | Duvar medyan (ms) | Hız medyan (MiB/s) | Hız %95 GA | 1'e göre hızlanma | CPU medyan (cycle) |
+|---|---|---|---|---|---|---|
+| 1 | 30 | 31.983,3 | 2,00 | [2,00; 2,00] | — | 687.853.610 |
+| 2 | 30 | 15.991,8 | 4,00 | [4,00; 4,00] | 2,00× [2,00; 2,00] | 551.444.744 |
+| 4 | 30 | 7.992,5 | 8,01 | [7,99; 8,01] | 4,00× [3,99; 4,00] | 443.076.634 |
+| 8 | 30 | 4.000,2 | 16,00 | [15,89; 16,01] | **8,00× [7,94; 8,00]** | 403.461.442 |
+| 16 | 30 | 2.011,1 | 31,82 | [27,40; 31,85] | 15,90× [13,69; 15,92] | 434.558.390 |
+
+**Duyarlılık (tüm satırlar, 31 koşu/seviye, kirli tekrar dahil):** 8/1 hızlanma **7,99×
+[7,93; 8,00]**; 16/1 15,90× [13,69; 15,92]. Kirli tekrar medianı değiştirmedi (8 bağlantıda
+4.718 ms tek örnek, medyan 4.000,2 ms).
+
+**Karar:** 8 bağlantı hızı 1 bağlantıya göre **8,00×**, GA alt ucu 7,94 ≥ 4 → **karşılandı**
+(M1 hedefi).
+
+#### H-B — bölme kazancı (32 MiB, 8 bağlantı, bir istek 400 KiB/s + yedisi 4 MiB/s)
+
+A = `--no-dynamic-split`, B = varsayılan; 30 eşleşmiş çift, 1 tur (karar kesinleşti).
+Geçerlilik: A'nın medyan `requests` = **8** (planlanan), B'nin = **9** > 8 → bölme gerçekten oldu.
+
+| Ölçüm | A (bölme kapalı) | B (bölme açık) | B/A | %95 GA | Karar |
+|---|---|---|---|---|---|
+| Duvar medyanı | 10.100,65 ms | 5.620,96 ms | **0,5565** | **[0,5564; 0,5572]** | **karşılandı** |
+| CPU medyanı (ikincil) | 336.402.146 cycle | 310.543.184 cycle | 0,9389 | [0,9136; 0,9494] | raporlama |
+
+**Karar:** medyan 0,5565 ≤ 0,70 ve GA üst ucu 0,5572 ≤ 0,75 → **karşılandı**. CPU oranı 0,94
+bölme lehinedir ancak burada CPU, kısalansüreyle birlikte düştüğü için "ek yük" metriği değildir;
+birincil metrik duvardır.
+
+#### H-C — bölmenin zararı yok (32 MiB, 8 bağlantı, hepsi 2 MiB/s, homojen)
+
+A = kapalı, B = açık; 30 eşleşmiş çift, 1 tur. `requests` iki tarafta da 8 (bölme tetiklenmedi).
+
+| Ölçüm | A (kapalı) | B (açık) | B/A | %95 GA | Karar |
+|---|---|---|---|---|---|
+| Duvar medyanı | 1.996,63 ms | 1.998,45 ms | **1,0007** | **[0,9994; 1,0028]** | **fark dışlandı** |
+| CPU medyanı (ikincil) | 236.859.866 cycle | 241.522.461 cycle | 1,0244 | [1,0012; 1,0432] | raporlama (+%2,4) |
+
+**Karar:** duvar oranı GA'sı [0,95; 1,05] içinde → **fark dışlandı**. İkincil gözlem: politika
+sıcak yolda ölçülebilir küçük bir CPU farkı gösteriyor (+%2,4; GA üst ucu +%4,3), duvar süresinde
+görünmüyor; bu bir ölçüt değildir ve S7e'de büyük örneklemle doğrulanabilir.
+
+#### Ham veri (commit edilmez)
+
+| Dosya | İçerik | Boyut |
+|---|---|---|
+| `build/perf/out/HA.csv` | 155 satır (30×5 + 5 telafi), duvar/cycle/istek/hash | 10.216 B |
+| `build/perf/out/HB.csv` | 60 satır (30 çift × A/B) | 3.766 B |
+| `build/perf/out/HC.csv` | 60 satır (30 çift × A/B) | 3.736 B |
+| `build/perf/out/HA.log`, `HA_repeat.log`, `HB.log`, `HC.log` | özet + gürültü | ≈6,7 KB |
+| `build/perf/out/HA.meta.txt`, `HB.meta.txt`, `HC.meta.txt` | tur başına boş-iş CPU | ≈2,1 KB |
+
+**WAN:** bu oturumda **ölçülmedi** (görev gereği evde yapılır). `scripts/perf/wan.ps1` +
+[`docs/perf-wan.md`](../docs/perf-wan.md) hazır; sonuç gelmeden "gerçek ağda hızlanma" iddiası
+yoktur.
