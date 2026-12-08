@@ -72,4 +72,4 @@ Ayrıntılı tablolar ve gürültü kaydı: `tasks/measurements.md` → "S7d öl
 - `bb15ad0` — `feat(perf): benchmark harness with cycle-time CPU metric`
 - `00bcf2c` — `feat(cli): add --no-dynamic-split debug flag`
 - `6959f43` — `docs(perf): S7d benchmark results`
-- `PENDING-CLOSE` — `docs(tasks): close S7d with gate evidence`
+- `134fd8d` — `docs(tasks): close S7d with gate evidence`
