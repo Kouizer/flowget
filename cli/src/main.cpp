@@ -8,6 +8,7 @@
 
 #include "console_cancel.h"
 #include "get_args.h"
+#include "help_text.h"
 #include "probe_args.h"
 
 #include <cinttypes>
@@ -31,35 +32,24 @@ namespace {
 constexpr std::string_view kProgramName = "flowget-cli";
 
 void print_usage(std::FILE* out) {
-    std::fprintf(
-        out,
-        "Usage: %.*s <command> [options]\n"
-        "\n"
-        "Commands:\n"
-        "  get <url> -o <file>   Download one file (segmented when the server allows it)\n"
-        "  probe <url>           Report size, range support and metadata, no download\n"
-        "  --version, -V         Print version information and exit\n"
-        "  --help, -h            Print this help and exit\n"
-        "\n"
-        "Get options:\n"
-        "  -o, --output <file>   Destination path (UTF-8)\n"
-        "  --connections <n>     Concurrent connections, 1-64 (default: 8)\n"
-        "                        1 skips probing and downloads over a single stream\n"
-        "  --no-resume           Ignore a .flowget sidecar and download from zero\n"
-        "  --no-dynamic-split    Disable dynamic segment splitting (debugging/A-B only)\n"
-        "  --rate-limit <rate>   Cap the total download speed: bytes/s, or with a K, M or G "
-        "suffix\n"
-        "                        (1024-based, e.g. 512K, 2M). 0 means unlimited (default)\n"
-        "  --user-agent <ua>     User-Agent header (default: FlowGet/0.1.0)\n"
-        "  --header \"Name: v\"    Extra request header; repeatable\n"
-        "\n"
-        "Probe options:\n"
-        "  --user-agent <ua>     User-Agent header (default: FlowGet/0.1.0)\n"
-        "  --header \"Name: v\"    Extra request header; repeatable\n"
-        "\n"
-        "Resume is on by default: a valid sidecar continues the download.\n",
-        static_cast<int>(kProgramName.size()),
-        kProgramName.data());
+    std::fprintf(out,
+                 "Usage: %.*s <command> [options]\n"
+                 "\n"
+                 "Commands:\n"
+                 "  get <url> -o <file>   Download one file (segmented when the server allows it)\n"
+                 "                        Run '%.*s get --help' for the full option list\n"
+                 "  probe <url>           Report size, range support and metadata, no download\n"
+                 "                        Run '%.*s probe --help' for the full option list\n"
+                 "  --version, -V         Print version information and exit\n"
+                 "  --help, -h            Print this help and exit\n"
+                 "\n"
+                 "Resume is on by default: a valid sidecar continues the download.\n",
+                 static_cast<int>(kProgramName.size()),
+                 kProgramName.data(),
+                 static_cast<int>(kProgramName.size()),
+                 kProgramName.data(),
+                 static_cast<int>(kProgramName.size()),
+                 kProgramName.data());
 }
 
 void print_error(std::string_view message) {
@@ -136,6 +126,10 @@ int download_with_cancel(const flowget::DownloadOptions& options) {
 
 int run_get(const std::vector<std::string>& args) {
     flowget::cli::GetParseResult parsed = flowget::cli::parse_get_args(args);
+    if (parsed.help) {
+        std::fputs(flowget::cli::get_help_text(kProgramName).c_str(), stdout);
+        return 0;
+    }
     if (!parsed.ok) {
         print_error(parsed.error);
         if (parsed.show_usage) {
@@ -168,6 +162,10 @@ void print_optional(std::string_view label, const std::string& value) {
 
 int run_probe(const std::vector<std::string>& args) {
     flowget::cli::ProbeParseResult parsed = flowget::cli::parse_probe_args(args);
+    if (parsed.help) {
+        std::fputs(flowget::cli::probe_help_text(kProgramName).c_str(), stdout);
+        return 0;
+    }
     if (!parsed.ok) {
         print_error(parsed.error);
         if (parsed.show_usage) {

@@ -56,7 +56,13 @@ GetParseResult parse_get_args(const std::vector<std::string>& args) {
         };
         const auto missing_value = [&arg]() { return "missing value after " + std::string{arg}; };
 
-        if (arg == "-o" || arg == "--output") {
+        if (arg == "-h" || arg == "--help") {
+            // Handled as an argument token, not as a pre-scan: `-o --help` still names an output
+            // file called "--help", which is the pre-S8a behaviour.
+            result.ok = true;
+            result.help = true;
+            return result;
+        } else if (arg == "-o" || arg == "--output") {
             if (!next_value(options.output_path)) {
                 return fail(missing_value(), false);
             }

@@ -2,6 +2,7 @@ add_executable(flowget-cli
                src/main.cpp
                src/get_args.cpp
                src/probe_args.cpp
+               src/help_text.cpp
                src/console_cancel.cpp)
 add_executable(FlowGet::cli ALIAS flowget-cli)
 

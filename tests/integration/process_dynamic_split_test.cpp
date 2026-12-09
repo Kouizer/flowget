@@ -87,7 +87,7 @@ TEST(ProcessDynamicSplit, ProbeRejectsNoDynamicSplit) {
 
 TEST(ProcessDynamicSplit, HelpDocumentsNoDynamicSplit) {
     const TempDir temp;
-    const CompletedRun run = run_to_completion({"--help"}, temp.path(), "help");
+    const CompletedRun run = run_to_completion({"get", "--help"}, temp.path(), "help");
     ASSERT_TRUE(run.exited);
     EXPECT_EQ(run.exit_code, 0);
     EXPECT_NE(run.out.find("--no-dynamic-split"), std::string::npos) << run.out;

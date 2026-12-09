@@ -17,6 +17,7 @@ struct GetArgs {
 // the caller prints the short usage block when `show_usage` is true; the exit code is always 2.
 struct GetParseResult {
     bool ok = false;
+    bool help = false;
     bool show_usage = false;
     std::string error;
     GetArgs args;

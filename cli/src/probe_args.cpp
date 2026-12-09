@@ -31,7 +31,11 @@ ProbeParseResult parse_probe_args(const std::vector<std::string>& args) {
         };
         const auto missing_value = [&arg]() { return "missing value after " + std::string{arg}; };
 
-        if (arg == "--user-agent") {
+        if (arg == "-h" || arg == "--help") {
+            result.ok = true;
+            result.help = true;
+            return result;
+        } else if (arg == "--user-agent") {
             if (!next_value(options.user_agent)) {
                 return fail(missing_value(), false);
             }

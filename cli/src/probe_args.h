@@ -17,6 +17,7 @@ struct ProbeArgs {
 // says whether the caller should also print the short usage block.
 struct ProbeParseResult {
     bool ok = false;
+    bool help = false;
     bool show_usage = false;
     std::string error;
     ProbeArgs args;

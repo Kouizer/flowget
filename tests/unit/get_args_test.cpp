@@ -184,4 +184,11 @@ TEST(GetArgs, AFlagCanSwallowTheNextFlagAsItsValue) {
     EXPECT_EQ(result.args.options.output_path, "--connections");
 }
 
+TEST(GetArgs, HelpAfterTheOutputFlagIsStillAValue) {
+    const GetParseResult result = parse_get_args(get_argv({"url", "-o", "--help"}));
+    ASSERT_TRUE(result.ok) << result.error;
+    EXPECT_FALSE(result.help);
+    EXPECT_EQ(result.args.options.output_path, "--help");
+}
+
 } // namespace

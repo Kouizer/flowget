@@ -203,10 +203,11 @@ TEST(ProcessRateLimit, ProbeRejectsRateLimit) {
 
 TEST(ProcessRateLimit, HelpDocumentsRateLimit) {
     const TempDir temp;
-    const CompletedRun run = run_to_completion({"--help"}, temp.path(), "help");
+    const CompletedRun run = run_to_completion({"get", "--help"}, temp.path(), "help");
     ASSERT_TRUE(run.exited);
     EXPECT_EQ(run.exit_code, 0);
     EXPECT_NE(run.out.find("--rate-limit"), std::string::npos) << run.out;
+    EXPECT_NE(run.out.find("0 means unlimited"), std::string::npos) << run.out;
     EXPECT_EQ(run.out.find("arrive later"), std::string::npos) << run.out;
 }
 
