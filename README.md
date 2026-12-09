@@ -21,7 +21,7 @@ and the desktop build can hand supported sites to [yt-dlp](https://github.com/yt
 |---|---|
 | Segmented HTTP/HTTPS downloads with resume | DRM circumvention (Widevine, FairPlay, PlayReady) |
 | Queueing, speed limits, scheduling | Live stream recording |
-| Torrents / magnet links (under evaluation, ADR-0007) | Bypassing paywalls or access controls |
+| Torrents / magnet links (planned, ADR-0007; after M2) | Bypassing paywalls or access controls |
 | HLS and DASH via yt-dlp and native segment downloaders | Cloud sync, accounts, telemetry |
 | FFmpeg-based conversion (desktop) | |
 | Browser integration (Chrome, Edge, Firefox) | |

@@ -139,8 +139,8 @@ kesintisinde en fazla 250 ms'lik ilerleme kaybı, bozulma yok.
   DRM kapsamı ve telif sorumluluğu net yazılmalı. "Her videoyu indirir" ifadesi yasak.
 - **Kapsam dışı (net)**: DRM (Widevine/FairPlay/PlayReady) bypass, canlı yayın kaydı,
   ücretli içerik erişim kontrolü aşma, tarayıcıda indirme hızlandırma (proxy).
-- **Değerlendirmede**: torrent/magnet desteği (`docs/adr/0007-torrent-magnet-scope.md`, durum
-  "Önerildi"; karar bekliyor, çalışan özellik değil).
+- **Planlandı (M2 sonrası)**: torrent/magnet desteği (`docs/adr/0007-torrent-magnet-scope.md`, durum
+  "Accepted (conditional: license verification pending)"; çalışan özellik değil).
 
 ---
 

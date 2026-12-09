@@ -1,6 +1,6 @@
 # ADR-0007 — Torrent / magnet link scope
 
-- **Status:** Proposed — awaiting approval
+- **Status:** Accepted (conditional: license verification pending)
 - **Date:** 2026-12-08
 - **Deciders:** project owner, engineering
 
@@ -18,14 +18,30 @@ Two accepted ADRs constrain the answer:
 - **ADR-0004** forbids GPL/AGPL code in the application. The most obvious BitTorrent libraries are
   therefore either unusable or need a license review before they can be considered.
 
-This ADR records the options and the open questions. **It does not pick one.** No torrent code is
-written until the project owner accepts a decision here (or a follow-up ADR).
+This ADR records the options and the open questions. The owner decision of 2026-12-09 (below) picks
+Option A, conditional on license verification. No torrent code is written before that verification
+finishes.
 
 ## Decision
 
 Postponed. The ADR is `Proposed`; the choice among the options below is pending. Until it is
 accepted, torrent/magnet links stay **out of the shipped feature set** (they are moved to
 "under evaluation" in the README, not to "planned and funded").
+
+**Update 2026-12-09:** the project owner accepted Option A under the conditions in "Sahip kararı
+(2026-12-09)" below. The status is now accepted (conditional); nothing is implemented until the
+license verification is complete, and the work is scheduled after M2.
+
+## Sahip kararı (2026-12-09)
+
+The project owner **wants** torrent/magnet support and chose **Option A** (integrate a library):
+
+- Scope stays small: magnet link + `.torrent` download, progress, pause/stop, default library
+  settings, **no seeding after the download completes**, Windows first.
+- Timing: after M1 and M2 are finished.
+- Precondition: no code starts before the chosen library's **license and dependency tree** are
+  verified (ADR-0004; if GPL/AGPL turns up, Option A is dead).
+- Thread model: a separate `TorrentEngine` thread, written as an explicit amendment to ADR-0001.
 
 ## Options
 
@@ -106,8 +122,8 @@ ownership model unless it is written down.
 
 ## Consequences
 
-- The README and architecture review now say "under evaluation (ADR-0007)", not "out of scope".
-  Nothing is promised as a working feature.
+- The README and architecture review now say "planned (ADR-0007, after M2)"
+  (2026-12-09), not "out of scope"; nothing is promised as a working feature yet.
 - The M5 media-tooling ADR moves to `0008-*.md`; ADR numbers are sequential.
 - If Option B is chosen, the protocol code is MIT-licensed like the rest of the project and can be
   reused on Android; if Option A is chosen, packaging and license review become release blockers.

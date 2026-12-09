@@ -42,7 +42,7 @@
 | S6d | CLI `--rate-limit` + süreç testleri | **TAMAMLANDI** | [S6d.md](archive/S6d.md) |
 | S6e | limiter yükü ölçümü, sıcak yol A/B, TSan kapanışı | **TAMAMLANDI** | [S6e.md](archive/S6e.md) |
 | S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | **TAMAMLANDI** | [S7a.md](archive/S7a.md) · [S7b.md](archive/S7b.md) · [S7c.md](archive/S7c.md) · [S7d.md](archive/S7d.md) · [S7e.md](archive/S7e.md) · [S7-plan.md](S7-plan.md) |
-| S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS | | bu dosya |
+| S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS (S8a–S8f) | S8a açık | [S8-plan.md](S8-plan.md) |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
 | M2–M7 | Kuyruk, UI, eklenti, medya, Android, sürüm | | [roadmap-M2-M7.md](archive/roadmap-M2-M7.md) |
 
@@ -244,9 +244,12 @@ temiz. Tam tablo, sapmalar: [S7e.md](archive/S7e.md); ölçümler: [measurements
 
 ## Sıradaki adımlar
 
-1. **S8** — `HashVerifier` + hata modeli + CLI bayrakları + RSS; aşağıdaki ertelenenler.
+1. **S8** — `HashVerifier` + hata modeli + CLI bayrakları + RSS; dilimler: S8a (plan + borç
+   temizliği), S8b (hata modeli), S8c (`HashVerifier` + `--sha256`), S8d (kalan bayraklar +
+   maskeleme), S8e (RSS + yeniden ölçümler), S8f (M1 kapanışı). Ayrıntı ve kararlar:
+   [S8-plan.md](S8-plan.md).
 2. **M1 kapanış kararı** — L8 limiter ve checkpoint ek yükü için yeni ölçüm turu ya da kullanıcı
-   kararıyla "kabul edilebilir belirsizlik" (S7e M1 tablosu, iv).
+   kararıyla "kabul edilebilir belirsizlik" (S7e M1 tablosu, iv); S8e'de ele alınır.
 
 ## S6b1 — sınıflandırma + `retry_after` + probe/tek akış retry (TAMAMLANDI 2026-11-30)
 
@@ -305,30 +308,34 @@ sıra ısınma/önbellek etkisini ayırmaz). Ayrıntı ve metrik tablosu:
 
 ## S8 — ertelenenler
 
-- [ ] Windows'a özel dosyalar (`storage_win32.cpp` vb.) Linux CI clang-tidy kapsamı dışında.
+Dilim eşlemesi (ayrıntı: [S8-plan.md](S8-plan.md)): S8a = CLI ayrıştırma/yardım/UTF-8 hook/Ctrl+C
+skip/`wan.ps1`/CI sürümleri; S8b = hata modeli; S8c = `--sha256`; S8d = kalan bayraklar; S8e = RSS
+ve L8/checkpoint/retry ölçümleri; S8f = M1 kapanışı. Ev WAN koşusu kullanıcıdadır.
+
+- [ ] Windows'a özel dosyalar (`storage_win32.cpp` vb.) Linux CI clang-tidy kapsamı dışında. (S8f)
 - [ ] CI action sürümleri: `actions/checkout@v4`, `actions/cache@v4` ve `ilammy/msvc-dev-cmd@v1` Node 20
       kullanıyor (GitHub, Node 24'e zorluyor; 3 uyarı, run 47790209616). Node 24 destekli sürümlere
-      yükselt; 3 job'u tek seferde doğrula.
-- [ ] `get --help` / alt komut yardımı yok (yalnız ana `--help` var).
-- [ ] `Last-Modified` 1 sn çözünürlük sınırı `--sha256` ile kapatılır.
-- [ ] Elle "done büyütülmüş" sidecar'ı yalnız `--sha256` yakalar (yapısal doğrulama geçer).
-- [ ] `run_get` karmaşıklığı 47: argüman ayrıştırmasını ayrı fonksiyona çıkar (S6e kapanış notu).
+      yükselt; 3 job'u tek seferde doğrula. (S8a)
+- [ ] `get --help` / alt komut yardımı yok (yalnız ana `--help` var). (S8a)
+- [ ] `Last-Modified` 1 sn çözünürlük sınırı `--sha256` ile kapatılır. (S8c)
+- [ ] Elle "done büyütülmüş" sidecar'ı yalnız `--sha256` yakalar (yapısal doğrulama geçer). (S8c)
+- [ ] `run_get` karmaşıklığı 47: argüman ayrıştırmasını ayrı fonksiyona çıkar (S6e kapanış notu). (S8a)
 - [ ] Tüm izlenen metin dosyalarının UTF-8 olduğunu doğrulayan pre-commit hook'u ekle (S6d'de CP1254
-      satırlar bulundu).
+      satırlar bulundu). (S8a)
 - [ ] Windows'ta Ctrl+C testi konsolsuz CI ortamında atlanıyor; sessizce "geçti" sayılmasın diye
-      ortam algılama + açık skip nedeni ekle.
+      ortam algılama + açık skip nedeni ekle. (S8a)
 - [x] S6e ölçümlerini WAN / gerçek disk / sessiz makinede S7'de tekrarla (sıcak yol, limiter yükü,
       retry sabit maliyeti, hız doğruluğu). Hız doğruluğu tekrar setinde 64M/8 ortam gürültüsüyle
       0,898'e düştü; sessiz makinede 64M/8 özellikle doğrulanmalı. → S7e: 64M/8 **0,985×**
       (karşılandı); sıcak yol/L1/hız doğruluğu temiz, L8 ve checkpoint **belirsiz** kaldı; WAN yok.
 - [ ] `wan.ps1` CSV'si kültüre duyarlı: `wall_ms` ondalık virgülle yazılıyor, sütunlar kayıyor
       (2026-12-08 koşusu kullanılamaz). `InvariantCulture` ile biçimlendir; Release ikiliyle ≥10 çift
-      WAN koşusunu evde tekrarla.
+      WAN koşusunu evde tekrarla. (S8a: biçim; ev koşusu kullanıcıda)
 - [ ] L8 limiter yükü **belirsiz** (nokta +%2–5, GA üstü >1,02): daha büyük örneklem ve limiter
-      sıcak yolu (pause/mutex) incelemesi.
-- [ ] Checkpoint ek yükü **belirsiz** (S7e CHK): ≥512 MiB dosya veya daha çok çiftle yeniden ölç.
+      sıcak yolu (pause/mutex) incelemesi. (S8e)
+- [ ] Checkpoint ek yükü **belirsiz** (S7e CHK): ≥512 MiB dosya veya daha çok çiftle yeniden ölç. (S8e)
 - [ ] Retry sabit maliyeti 16 MiB'te page cache'e takılabilir; büyük gövdeli/`fsync`'li koşu (isteğe
-      bağlı doğrulama).
+      bağlı doğrulama). (S8e)
 
 ## M2–M7 özet
 
@@ -349,8 +356,8 @@ Tam metin: [roadmap-M2-M7.md](archive/roadmap-M2-M7.md).
   ayrıldı). yt-dlp (Unlicense), FFmpeg **yalnız LGPL** derlemesi (GPL/x264 yasak), QuickJS-NG (MIT)
   gerekip gerekmediği, N_m3u8DL-RE (MIT) ile "kendi motor" kıyası, sürüm sabitleme + SHA-256,
   `THIRD_PARTY_NOTICES`, GPL/AGPL denylist.
-  Kapsam dışı: Ghost Downloader 3 / cat-catch (GPL-3.0), eD2k; torrent/magnet **değerlendirmede**
-  (ADR-0007).
+  Kapsam dışı: Ghost Downloader 3 / cat-catch (GPL-3.0), eD2k; torrent/magnet **planlandı (ADR-0007,
+  M2 sonrası)**.
   İşler: `YtDlpSupervisor`, format seçimi, HLS/DASH parser + mux, FFmpeg presetleri, yerel fixture'lar,
   DRM tespitinde net hata. DoD: gerçek HLS + yt-dlp sitesi uçtan uca, `ffprobe` kanıtı.
 - **M6 — Android portu (≈3 hafta):** NDK (16 KB hizalama), `AndroidStorage` + SAF dışa aktarma,
@@ -375,5 +382,5 @@ Yeni ölçümler oraya eklenir; bu dosyada yalnız bağlantı tutulur.
 DRM bypass · canlı yayın kaydı · tarayıcı proxy'si · macOS/Linux masaüstü (v1.1) ·
 bulut senkronizasyonu · hesap sistemi · telemetri (varsayılan kapalı, v1'de yok)
 
-**Değerlendirmede:** torrent/magnet desteği (ADR-0007, durum "Önerildi"; karar bekliyor, çalışan
-özellik değil).
+**Planlandı (ADR-0007, M2 sonrası):** torrent/magnet desteği (koşullu kabul; lisans doğrulaması
+bekliyor, çalışan özellik değil).
