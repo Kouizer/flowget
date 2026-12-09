@@ -2,9 +2,10 @@
 
 > Onay durumu: **ONAYLANDI** — M1'in S6'ya kadarki dilimleri tamamlandı; **S6 planı koşullu onaylandı
 > (2026-11-28), S6a–S6e tamamlandı ve S6 kapandı (2026-12-03); S7 tamamlandı (S7a–S7e,
-> 2026-12-08)** (ayrıntı: [S6-plan.md](S6-plan.md), [S7-plan.md](S7-plan.md),
+> 2026-12-08)**; **S8a tamamlandı (2026-12-09,
+> [S8a.md](archive/S8a.md))**. Ayrıntı: [S6-plan.md](S6-plan.md), [S7-plan.md](S7-plan.md),
 > kapanışlar: [S6e.md](archive/S6e.md), [S7a.md](archive/S7a.md), [S7b.md](archive/S7b.md),
-> [S7c.md](archive/S7c.md), [S7d.md](archive/S7d.md), [S7e.md](archive/S7e.md)).
+> [S7c.md](archive/S7c.md), [S7d.md](archive/S7d.md), [S7e.md](archive/S7e.md).
 > Kural: Bir madde ancak **kanıtıyla** (test çıktısı, ölçüm, CI linki) kapatılır.
 > **Arşiv:** biten dilimlerin tam planı ve kanıtı [`tasks/archive/`](archive/) altında; ölçüm tabloları
 > [`tasks/measurements.md`](measurements.md). Bu dosya yalnız indekstir; ayrıntı için arşive bak.
@@ -42,7 +43,7 @@
 | S6d | CLI `--rate-limit` + süreç testleri | **TAMAMLANDI** | [S6d.md](archive/S6d.md) |
 | S6e | limiter yükü ölçümü, sıcak yol A/B, TSan kapanışı | **TAMAMLANDI** | [S6e.md](archive/S6e.md) |
 | S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | **TAMAMLANDI** | [S7a.md](archive/S7a.md) · [S7b.md](archive/S7b.md) · [S7c.md](archive/S7c.md) · [S7d.md](archive/S7d.md) · [S7e.md](archive/S7e.md) · [S7-plan.md](S7-plan.md) |
-| S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS (S8a–S8f) | S8a açık | [S8-plan.md](S8-plan.md) |
+| S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS (S8a–S8f) | S8a tamamlandı; S8b–S8f açık | [S8a.md](archive/S8a.md) · [S8-plan.md](S8-plan.md) |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
 | M2–M7 | Kuyruk, UI, eklenti, medya, Android, sürüm | | [roadmap-M2-M7.md](archive/roadmap-M2-M7.md) |
 
@@ -308,8 +309,8 @@ sıra ısınma/önbellek etkisini ayırmaz). Ayrıntı ve metrik tablosu:
 
 ## S8 — ertelenenler
 
-Dilim eşlemesi (ayrıntı: [S8-plan.md](S8-plan.md)): S8a = CLI ayrıştırma/yardım/UTF-8 hook/Ctrl+C
-skip/`wan.ps1`/CI sürümleri; S8b = hata modeli; S8c = `--sha256`; S8d = kalan bayraklar; S8e = RSS
+Dilim eşlemesi (ayrıntı: [S8-plan.md](S8-plan.md)): **S8a tamamlandı (2026-12-09,
+[S8a.md](archive/S8a.md))**; S8b = hata modeli; S8c = `--sha256`; S8d = kalan bayraklar; S8e = RSS
 ve L8/checkpoint/retry ölçümleri; S8f = M1 kapanışı. Ev WAN koşusu kullanıcıdadır.
 
 - [ ] Windows'a özel dosyalar (`storage_win32.cpp` vb.) Linux CI clang-tidy kapsamı dışında. (S8f)
