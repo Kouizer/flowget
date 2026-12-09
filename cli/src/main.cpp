@@ -7,20 +7,16 @@
 #include <flowget/segment_planner.h>
 
 #include "console_cancel.h"
-#include "get_switch_arg.h"
-#include "rate_limit_arg.h"
+#include "get_args.h"
+#include "probe_args.h"
 
-#include <cctype>
-#include <charconv>
 #include <cinttypes>
 #include <cstdint>
 #include <cstdio>
 #include <limits>
-#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -88,44 +84,6 @@ void print_progress(const flowget::DownloadProgress& progress) {
     std::fflush(stderr);
 }
 
-std::string_view trim(std::string_view text) {
-    const auto is_space = [](unsigned char character) { return std::isspace(character) != 0; };
-    while (!text.empty() && is_space(static_cast<unsigned char>(text.front()))) {
-        text.remove_prefix(1);
-    }
-    while (!text.empty() && is_space(static_cast<unsigned char>(text.back()))) {
-        text.remove_suffix(1);
-    }
-    return text;
-}
-
-// Accepts `Name: value` (the space is optional, like an HTTP header) and stores the trimmed value.
-bool add_header(std::map<std::string, std::string>& headers, std::string_view header) {
-    const std::size_t colon = header.find(':');
-    if (colon == std::string_view::npos) {
-        return false;
-    }
-    const std::string_view name = trim(header.substr(0, colon));
-    if (name.empty()) {
-        return false;
-    }
-    headers[std::string{name}] = std::string{trim(header.substr(colon + 1))};
-    return true;
-}
-
-bool parse_connections(std::string_view text, int& out) {
-    int value = 0;
-    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size()) {
-        return false;
-    }
-    if (value < 1 || value > flowget::kMaxConnections) {
-        return false;
-    }
-    out = value;
-    return true;
-}
-
 // Runs one download with Ctrl+C wired to the engine's cancel token and reports the result. Returns
 // the process exit code: 0 on success, 130 when the user interrupted (shell convention), 1 for any
 // other failure.
@@ -177,80 +135,17 @@ int download_with_cancel(const flowget::DownloadOptions& options) {
 }
 
 int run_get(const std::vector<std::string>& args) {
-    std::string url;
-    flowget::DownloadOptions options;
-
-    for (std::size_t index = 2; index < args.size(); ++index) {
-        const std::string_view arg = args[index];
-        const auto next_value = [&](std::string& target) {
-            if (index + 1 >= args.size()) {
-                print_error("missing value after " + std::string{arg});
-                return false;
-            }
-            target = args[++index];
-            return true;
-        };
-
-        if (arg == "-o" || arg == "--output") {
-            if (!next_value(options.output_path)) {
-                return 2;
-            }
-        } else if (arg == "--connections") {
-            std::string value;
-            if (!next_value(value)) {
-                return 2;
-            }
-            if (!parse_connections(value, options.connections)) {
-                print_error("--connections expects an integer between 1 and 64");
-                return 2;
-            }
-        } else if (flowget::cli::apply_get_switch(arg, options.resume, options.dynamic_split)) {
-            continue;
-        } else if (arg == "--rate-limit") {
-            std::string value;
-            if (!next_value(value)) {
-                return 2;
-            }
-            std::uint64_t rate = 0;
-            if (!flowget::cli::parse_rate_limit(value, rate)) {
-                print_error(
-                    "--rate-limit expects bytes per second with an optional K, M or G suffix "
-                    "(e.g. 512K, 2M; 0 = unlimited)");
-                return 2;
-            }
-            // 0 means unlimited; the engine treats a null limiter as "no limiting".
-            options.rate_limiter =
-                rate == 0 ? nullptr : std::make_shared<flowget::RateLimiter>(rate);
-        } else if (arg == "--user-agent") {
-            if (!next_value(options.user_agent)) {
-                return 2;
-            }
-        } else if (arg == "--header") {
-            std::string header;
-            if (!next_value(header)) {
-                return 2;
-            }
-            if (!add_header(options.headers, header)) {
-                print_error("--header expects \"Name: value\"");
-                return 2;
-            }
-        } else if (!arg.empty() && arg.front() == '-') {
-            print_error("unknown option " + std::string{arg});
-            return 2;
-        } else if (url.empty()) {
-            url = arg;
-        } else {
-            print_error("only one URL is accepted per invocation");
-            return 2;
+    flowget::cli::GetParseResult parsed = flowget::cli::parse_get_args(args);
+    if (!parsed.ok) {
+        print_error(parsed.error);
+        if (parsed.show_usage) {
+            print_usage(stderr);
         }
-    }
-
-    if (url.empty() || options.output_path.empty()) {
-        print_error("get requires a URL and -o <file>");
-        print_usage(stderr);
         return 2;
     }
-    options.url = url;
+
+    flowget::DownloadOptions options = std::move(parsed.args.options);
+    options.url = std::move(parsed.args.url);
     // The engine reports the durable byte count once, before the first data request. A fresh
     // download reports 0 and stays silent; a resumed one tells the user what it is keeping.
     options.on_resume = [](std::int64_t bytes) {
@@ -272,50 +167,17 @@ void print_optional(std::string_view label, const std::string& value) {
 }
 
 int run_probe(const std::vector<std::string>& args) {
-    std::string url;
-    flowget::ProbeOptions options;
-
-    for (std::size_t index = 2; index < args.size(); ++index) {
-        const std::string_view arg = args[index];
-        const auto next_value = [&](std::string& target) {
-            if (index + 1 >= args.size()) {
-                print_error("missing value after " + std::string{arg});
-                return false;
-            }
-            target = args[++index];
-            return true;
-        };
-
-        if (arg == "--user-agent") {
-            if (!next_value(options.user_agent)) {
-                return 2;
-            }
-        } else if (arg == "--header") {
-            std::string header;
-            if (!next_value(header)) {
-                return 2;
-            }
-            if (!add_header(options.headers, header)) {
-                print_error("--header expects \"Name: value\"");
-                return 2;
-            }
-        } else if (!arg.empty() && arg.front() == '-') {
-            print_error("unknown option " + std::string{arg});
-            return 2;
-        } else if (url.empty()) {
-            url = arg;
-        } else {
-            print_error("only one URL is accepted per invocation");
-            return 2;
+    flowget::cli::ProbeParseResult parsed = flowget::cli::parse_probe_args(args);
+    if (!parsed.ok) {
+        print_error(parsed.error);
+        if (parsed.show_usage) {
+            print_usage(stderr);
         }
-    }
-
-    if (url.empty()) {
-        print_error("probe requires a URL");
-        print_usage(stderr);
         return 2;
     }
-    options.url = url;
+
+    flowget::ProbeOptions options = std::move(parsed.args.options);
+    options.url = std::move(parsed.args.url);
 
     flowget::HttpClient client;
     const flowget::ProbeResult result = flowget::probe(client, options);
