@@ -22,3 +22,13 @@ repos:
       - id: check-added-large-files
         args: [--maxkb=1024]
       - id: check-merge-conflict
+
+  # Repo-local hook (not from a published collection): failing here means a tracked text file
+  # carries non-UTF-8 bytes, which reached the tree once in S6d (tasks/lessons.md, 2026-12-03).
+  - repo: local
+    hooks:
+      - id: check-utf8
+        name: check UTF-8 encoding of tracked text files
+        entry: python scripts/check_utf8.py
+        language: python
+        types: [text]
