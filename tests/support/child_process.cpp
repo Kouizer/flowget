@@ -472,6 +472,25 @@ bool ChildProcess::send_interrupt(std::string& error) {
 
 #endif
 
+bool ensure_console(std::string& reason) {
+#ifdef _WIN32
+    // GetConsoleCP() is non-zero only for a process attached to a console (a pseudoconsole counts,
+    // even though GetConsoleWindow() is null there). Attach one when the runner gave us none.
+    if (::GetConsoleCP() != 0) {
+        return true;
+    }
+    if (::AllocConsole() != FALSE) {
+        return true;
+    }
+    reason =
+        "no console attached (AllocConsole failed, error " + std::to_string(::GetLastError()) + ")";
+    return false;
+#else
+    static_cast<void>(reason);
+    return true;
+#endif
+}
+
 CompletedRun run_to_completion(const std::vector<std::string>& arguments,
                                const std::filesystem::path& directory,
                                std::string_view name) {

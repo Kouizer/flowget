@@ -36,6 +36,7 @@ using flowget::HttpClient;
 using flowget::HttpError;
 using flowget::test::ChildProcess;
 using flowget::test::CompletedRun;
+using flowget::test::ensure_console;
 using flowget::test::from_utf8;
 using flowget::test::hash_of_file;
 using flowget::test::hash_of_payload;
@@ -156,14 +157,10 @@ TEST(ProcessResume, KillAndResumeMatchesTheSourceHash) {
 }
 
 TEST(ProcessResume, InterruptExitsWith130AndResumes) {
-#ifdef _WIN32
-    // A ConPTY/pseudoconsole has no console window but is still a console, and AllocConsole then
-    // fails with ERROR_ACCESS_DENIED. Try only when there is no window, then let the delivery
-    // attempt below decide whether the path is testable.
-    if (::GetConsoleWindow() == nullptr) {
-        static_cast<void>(::AllocConsole());
+    std::string error;
+    if (!ensure_console(error)) {
+        GTEST_SKIP() << "SKIPPED: " << error;
     }
-#endif
 
     const std::string payload = make_payload(kPayloadSize);
     HttpTestServer server([&payload](const Request&) { return ranged_response(payload); });
@@ -176,7 +173,6 @@ TEST(ProcessResume, InterruptExitsWith130AndResumes) {
     const std::filesystem::path stderr_path = directory / "interrupt.stderr.txt";
 
     ChildProcess process;
-    std::string error;
     ASSERT_TRUE(process.start(get_args(url, output_path), stdout_path, stderr_path, false, error))
         << error;
 
@@ -185,7 +181,7 @@ TEST(ProcessResume, InterruptExitsWith130AndResumes) {
 #ifdef _WIN32
     if (!process.send_interrupt(error)) {
         static_cast<void>(process.kill(error));
-        GTEST_SKIP() << "Windows Ctrl+C could not be delivered automatically (" << error
+        GTEST_SKIP() << "SKIPPED: Ctrl+C could not be delivered automatically (" << error
                      << "); the kill test still proves resume, so this path is manually verified";
     }
 #else
@@ -210,11 +206,10 @@ TEST(ProcessResume, InterruptExitsWith130AndResumes) {
 }
 
 TEST(ProcessResume, InterruptDuringTheRetryAfterWaitExitsWithinTwoSeconds) {
-#ifdef _WIN32
-    if (::GetConsoleWindow() == nullptr) {
-        static_cast<void>(::AllocConsole());
+    std::string error;
+    if (!ensure_console(error)) {
+        GTEST_SKIP() << "SKIPPED: " << error;
     }
-#endif
 
     const std::string payload = make_payload(kPayloadSize);
     std::atomic<bool> retry_seen{false};
@@ -246,7 +241,6 @@ TEST(ProcessResume, InterruptDuringTheRetryAfterWaitExitsWithinTwoSeconds) {
     const std::filesystem::path stderr_path = directory / "retry-wait.stderr.txt";
 
     ChildProcess process;
-    std::string error;
     ASSERT_TRUE(
         process.start(single_stream_args(url, output_path), stdout_path, stderr_path, false, error))
         << error;
@@ -297,11 +291,10 @@ TEST(ProcessResume, InterruptDuringTheRetryAfterWaitExitsWithinTwoSeconds) {
 }
 
 TEST(ProcessResume, SegmentedInterruptDuringTheRetryAfterWaitExitsWithinTwoSeconds) {
-#ifdef _WIN32
-    if (::GetConsoleWindow() == nullptr) {
-        static_cast<void>(::AllocConsole());
+    std::string error;
+    if (!ensure_console(error)) {
+        GTEST_SKIP() << "SKIPPED: " << error;
     }
-#endif
 
     // Same promise as the single-stream test above, but through the segmented engine: one segment
     // writes a durable prefix and drops, the rest answer 503 with a 30 s Retry-After. Ctrl+C must
@@ -346,7 +339,6 @@ TEST(ProcessResume, SegmentedInterruptDuringTheRetryAfterWaitExitsWithinTwoSecon
     const std::filesystem::path stderr_path = directory / "segmented-retry-wait.stderr.txt";
 
     ChildProcess process;
-    std::string error;
     ASSERT_TRUE(process.start(get_args(url, output_path), stdout_path, stderr_path, false, error))
         << error;
 

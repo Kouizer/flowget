@@ -24,6 +24,7 @@ namespace {
 using flowget::ResumeState;
 using flowget::test::ChildProcess;
 using flowget::test::CompletedRun;
+using flowget::test::ensure_console;
 using flowget::test::from_utf8;
 using flowget::test::hash_of_file;
 using flowget::test::hash_of_payload;
@@ -245,11 +246,10 @@ TEST(ProcessRateLimit, LimitedKillAndResumeMatchesTheSourceHash) {
 }
 
 TEST(ProcessRateLimit, InterruptDuringARateLimitPauseExitsWithin2s) {
-#ifdef _WIN32
-    if (::GetConsoleWindow() == nullptr) {
-        static_cast<void>(::AllocConsole());
+    std::string error;
+    if (!ensure_console(error)) {
+        GTEST_SKIP() << "SKIPPED: " << error;
     }
-#endif
 
     const std::string payload = make_payload(kMiB);
     HttpTestServer server([&payload](const Request&) { return ranged_response(payload); });
@@ -261,7 +261,6 @@ TEST(ProcessRateLimit, InterruptDuringARateLimitPauseExitsWithin2s) {
     const std::filesystem::path stderr_path = temp.path() / "pause-cancel.stderr.txt";
 
     ChildProcess process;
-    std::string error;
     ASSERT_TRUE(
         process.start(get_args(url, output_path, 1, "4K"), stdout_path, stderr_path, false, error))
         << error;
@@ -272,7 +271,7 @@ TEST(ProcessRateLimit, InterruptDuringARateLimitPauseExitsWithin2s) {
 #ifdef _WIN32
     if (!process.send_interrupt(error)) {
         static_cast<void>(process.kill(error));
-        GTEST_SKIP() << "Windows Ctrl+C could not be delivered automatically (" << error
+        GTEST_SKIP() << "SKIPPED: Ctrl+C could not be delivered automatically (" << error
                      << "); the single-stream pause cancel is covered by the integration tests";
     }
 #else

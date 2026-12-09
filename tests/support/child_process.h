@@ -98,6 +98,11 @@ private:
 #endif
 };
 
+// Ensures the test process is attached to a console so CTRL_BREAK_EVENT can reach the child that
+// inherits it. Returns false (and fills `reason`) on a console-less runner, where the Ctrl+C path
+// is not testable and the caller must GTEST_SKIP with that reason instead of passing silently.
+bool ensure_console(std::string& reason);
+
 struct CompletedRun {
     bool exited = false;
     int exit_code = -1;
