@@ -313,9 +313,12 @@ skip/`wan.ps1`/CI sürümleri; S8b = hata modeli; S8c = `--sha256`; S8d = kalan 
 ve L8/checkpoint/retry ölçümleri; S8f = M1 kapanışı. Ev WAN koşusu kullanıcıdadır.
 
 - [ ] Windows'a özel dosyalar (`storage_win32.cpp` vb.) Linux CI clang-tidy kapsamı dışında. (S8f)
-- [ ] CI action sürümleri: `actions/checkout@v4`, `actions/cache@v4` ve `ilammy/msvc-dev-cmd@v1` Node 20
+- [x] CI action sürümleri: `actions/checkout@v4`, `actions/cache@v4` ve `ilammy/msvc-dev-cmd@v1` Node 20
       kullanıyor (GitHub, Node 24'e zorluyor; 3 uyarı, run 47790209616). Node 24 destekli sürümlere
-      yükselt; 3 job'u tek seferde doğrula. (S8a)
+      yükselt; 3 job'u tek seferde doğrula. (S8a) → `checkout@v7` (v7.0.1) ve `cache@v6` (v6.1.0)
+      `node24`; `msvc-dev-cmd` için Node 24 sürümü yok (v1.13.0 hâlâ node20), v1'de bırakılıp
+      yorumla izlendi. YAML üç job olarak ayrışıyor (`policy`, `windows`, `linux`); gerçek CI koşusu
+      push sonrası kullanıcıda.
 - [x] `get --help` / alt komut yardımı yok (yalnız ana `--help` var). (S8a)
       → `cli/src/help_text.h/.cpp`: `get`/`probe` için `-h/--help`, bayrak tablosu tek kaynak; tablo
       ayrıştırıcıya karşı test edilir (`SubcommandHelp.*`), çıkış 0/stdout. `--no-dynamic-split`

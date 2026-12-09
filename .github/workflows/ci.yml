@@ -1,4 +1,4 @@
-name: ci
+﻿name: ci
 
 on:
   push:
@@ -24,7 +24,7 @@ jobs:
     name: Dependency licence policy (GPL denylist)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check manifests for GPL/AGPL dependencies
         run: python3 scripts/check_dependencies.py
@@ -33,7 +33,7 @@ jobs:
     name: Windows x64 (MSVC)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # actions/checkout clones a foreign repository with depth 1, so `vcpkg` holds a single
       # commit (the tip of master) while vcpkg.json pins `builtin-baseline` to an older one.
@@ -41,7 +41,7 @@ jobs:
       # fails with "failed to `git show` versions/baseline.json". The next step fetches exactly
       # that commit (cheaper than a full vcpkg clone) and publishes its SHA for the cache key.
       - name: Check out vcpkg
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: microsoft/vcpkg
           path: vcpkg
@@ -57,19 +57,21 @@ jobs:
       # Keyed by runner + baseline + manifest: archives built against a different baseline must
       # not be restored, or a baseline bump silently reuses stale packages.
       - name: Cache vcpkg binary archives
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .vcpkg-cache
           key: vcpkg-windows-${{ steps.vcpkg-baseline.outputs.baseline }}-${{ hashFiles('vcpkg.json') }}
           restore-keys: vcpkg-windows-${{ steps.vcpkg-baseline.outputs.baseline }}-
 
+      # No Node 24 release exists yet (latest is v1.13.0, still node20). Keep the action and
+      # re-check when ilammy/msvc-dev-cmd#99 ships; checkout/cache above are on node24 majors.
       - name: Set up MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
 
       - name: Cache FetchContent dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: build/windows-x64/_deps
           key: deps-windows-${{ hashFiles('tests/CMakeLists.txt') }}
@@ -90,7 +92,7 @@ jobs:
     name: Linux x64 (Clang, ASan/UBSan)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install toolchain
         run: |
@@ -103,7 +105,7 @@ jobs:
       # Depth-1 clone: fetch the pinned baseline commit, same as the Windows job. See the comment
       # there for the failure this prevents.
       - name: Check out vcpkg
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: microsoft/vcpkg
           path: vcpkg
@@ -116,14 +118,14 @@ jobs:
         run: ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
 
       - name: Cache vcpkg binary archives
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .vcpkg-cache
           key: vcpkg-linux-${{ steps.vcpkg-baseline.outputs.baseline }}-${{ hashFiles('vcpkg.json') }}
           restore-keys: vcpkg-linux-${{ steps.vcpkg-baseline.outputs.baseline }}-
 
       - name: Cache FetchContent dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             build/linux-x64/_deps
