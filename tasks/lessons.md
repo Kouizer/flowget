@@ -163,6 +163,11 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
   log BOŞ kalır (sahte yeşil). Çağrıyı her zaman `cmd /c "powershell -NoProfile -ExecutionPolicy Bypass
   -File <betik>.ps1 <argümanlar> > <log> 2>&1"` ile yap; exit kodunu komuttan oku. Kontrol: exit=0 ama
   log boşsa kanıt geçersizdir, komutu yeniden koş.
+- **2026-12-09 — PowerShell 5.1 `Set-Content -Encoding utf8` BOM ekledi; clang-tidy baseline okunamadı:**
+  Windows PowerShell 5.1'de `-Encoding utf8` BOM yazar. BOM'u `utf-8` ile okuyan betik ilk satırı
+  bozuk görüp "does not contain an integer" der. Dosyayı BOM'suz yaz
+  (`[IO.File]::WriteAllText($p,$t,[Text.UTF8Encoding]::new($false))`) ve okuyucuyu `utf-8-sig` yap.
+  Kontrol: baseline ilk satırı ayrışır, `clang_tidy.py` exit 0/2 verir (1 = araç hatası).
 - **2026-12-08 — wan.ps1 CSV'si yerel ayarla ondalık virgül yazdı; sütunlar kaydı:** Sayısal CSV
   alanlarını kültürden bağımsız biçimlendir (`InvariantCulture`); `-f` `[double]` geçerli kültürü
   kullanır. Kontrol: başlık ve ilk satırın alan sayısı eşit; `wall_ms` nokta içerir. Eski `WAN.csv`

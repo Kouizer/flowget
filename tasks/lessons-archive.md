@@ -878,3 +878,18 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   `&` operatörü kullanılır, çıplak ad bırakılmaz.
 - Tekrarını önleyen kontrol: `exit=0` tek başına kanıt değildir; log dosyasının dolu ve beklenen
   özet satırlarını içerdiği denetlenir. Boş log + 0 çıkış = geçersiz kanıt, komut yeniden koşulur.
+
+### 2026-12-09 — PowerShell 5.1 `Set-Content -Encoding utf8` BOM ekledi; clang-tidy baseline okunamadı
+
+- Belirti: `scripts/clang_tidy_baseline.txt` 4'ten 3'e indirildikten sonra Linux kapısı
+  `error: the baseline ... does not contain an integer: ?# clang-tidy findings ...` ile exit 1
+  verdi; bulgu sayısı 3 olmasına rağmen "clang-tidy could not run" deniyordu.
+- Kök neden: Windows PowerShell 5.1'de `Set-Content -Encoding utf8` dosyanın başına UTF-8 BOM
+  (`EF BB BF`) yazar. `clang_tidy.py` baseline'ı `encoding="utf-8"` ile okuyunca BOM ilk yorum
+  satırının parçası oldu ve hiçbir satır tam sayıya ayrışmadı.
+- Düzeltme: baseline ve `ci.yml` BOM'suz yeniden yazıldı;
+  `read_baseline()` `encoding="utf-8-sig"` kullanıyor. Böylece BOM'lu dosya da okunur (UTF-8 hook'u
+  BOM'a izin veriyor).
+- Tekrarını önleyen kontrol: baseline dosyasının ilk satırı ayrışmalı; `clang_tidy.py` 1 yerine 0
+  veya 2 dönmeli. PowerShell'de metin dosyası yazarken `-Encoding utf8` yerine
+  `[IO.File]::WriteAllText(..., New-Object Text.UTF8Encoding($false))` kullan.
