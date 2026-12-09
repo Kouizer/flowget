@@ -18,6 +18,10 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# The CSV is data, not console output: numbers must be written the same way on a tr-TR machine as on
+# an en-US one. `-f` and ToString() without an IFormatProvider use the current culture and wrote
+# decimal commas in the 2026-12-08 run, shifting every column after wall_ms (tasks/lessons.md).
+$Invariant = [System.Globalization.CultureInfo]::InvariantCulture
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not $Cli) {
     # S7e: WAN numbers must come from the Release build; there is no Debug fallback.
@@ -80,15 +84,25 @@ for ($i = 1; $i -le $Repetitions; $i++) {
         $a = Invoke-FlowGet -Output (Join-Path $WorkDir "a.bin") -Split $false
     }
     $same = ($a.Sha256 -ne "") -and ($a.Sha256 -eq $b.Sha256) -and ($a.Bytes -eq $b.Bytes)
-    $stamp = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ss")
+    $stamp = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ss", $Invariant)
     foreach ($side in @(
             @{ Name = "A"; Split = 0; Result = $a },
             @{ Name = "B"; Split = 1; Result = $b })) {
         $result = $side.Result
-        "{0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10}" -f @(
-            $stamp, $i, $order, $side.Name, $side.Split, $Connections, $result.WallMs,
-            $result.Bytes, $result.Sha256, [int]$same, $result.Exit
-        ) | Add-Content -Path $Out -Encoding utf8
+        $row = @(
+            $stamp,
+            [string]$i,
+            $order,
+            $side.Name,
+            [string]$side.Split,
+            [string]$Connections,
+            $result.WallMs.ToString("F3", $Invariant),
+            [string]$result.Bytes,
+            $result.Sha256,
+            [string][int]$same,
+            [string]$result.Exit
+        )
+        ($row -join ",") | Add-Content -Path $Out -Encoding utf8
     }
     if ($same) {
         $ratio = [math]::Round($b.WallMs / $a.WallMs, 4)

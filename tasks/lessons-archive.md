@@ -823,6 +823,20 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: CSV yazımından sonra başlık + ilk satırdaki alan sayısı karşılaştırılır;
   `wall_ms` ondalık noktası içermeli. Kural: sayısal CSV alanlarını kültürden bağımsız biçimlendir.
 
+### 2026-12-09 — wan.ps1 kültür düzeltmesi: CSV artık InvariantCulture ile yazılıyor
+
+- Belirti: 2026-12-08 dersindeki bozuk `WAN.csv` (ondalık virgül yüzünden kayan sütunlar) S8a'da
+  düzeltildi. Düzeltmeden sonra yerel 10 MiB dosya/10 çift koşusu hem varsayılan hem açıkça
+  `tr-TR` kültüründe her satırda tam 11 alan ve noktalı `wall_ms` üretti.
+- Kök neden: `-f` biçimlendirmesi ve `ToString()` bir `IFormatProvider` almadığında geçerli kültürü
+  kullanır; tr-TR'de ondalık ayırıcı virgüldür ve `4733,487` virgülle ayrılmış CSV'de iki alan olur.
+- Düzeltme: `$Invariant = [System.Globalization.CultureInfo]::InvariantCulture`; `$stamp`
+  `ToString("yyyy-MM-ddTHH:mm:ss", $Invariant)`, `wall_ms` `ToString("F3", $Invariant)`; satır
+  kültürden bağımsız string'lerden `-join ","` ile kuruluyor.
+- Tekrarını önleyen kontrol: CSV üreten betiklerde başlık + her satırın alan sayısı ve `wall_ms`
+  içinde nokta denetlenir; `tr-TR` kültüründe koşan bir sarmalayıcı (`build/wan_verify_tr.ps1`)
+  gerçek koşuyu tekrarlar. Kural: CSV verisi `InvariantCulture` ile, konsol çıktısı kültürle yazılır.
+
 ### 2026-12-08 — Eski commit'in Debug ikilisiyle yapılan ölçüm Release tablosuna karışıyordu
 
 - Belirti: S7d tabanı Debug derlemesiydi; S7e aynı tabanları Release'te yeniden ölçmek isteyince

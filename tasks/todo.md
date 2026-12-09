@@ -316,21 +316,35 @@ ve L8/checkpoint/retry ölçümleri; S8f = M1 kapanışı. Ev WAN koşusu kullan
 - [ ] CI action sürümleri: `actions/checkout@v4`, `actions/cache@v4` ve `ilammy/msvc-dev-cmd@v1` Node 20
       kullanıyor (GitHub, Node 24'e zorluyor; 3 uyarı, run 47790209616). Node 24 destekli sürümlere
       yükselt; 3 job'u tek seferde doğrula. (S8a)
-- [ ] `get --help` / alt komut yardımı yok (yalnız ana `--help` var). (S8a)
+- [x] `get --help` / alt komut yardımı yok (yalnız ana `--help` var). (S8a)
+      → `cli/src/help_text.h/.cpp`: `get`/`probe` için `-h/--help`, bayrak tablosu tek kaynak; tablo
+      ayrıştırıcıya karşı test edilir (`SubcommandHelp.*`), çıkış 0/stdout. `--no-dynamic-split`
+      "debugging/A-B only" olarak işaretli; çıkış kodu 3 S8c'ye bırakıldı.
 - [ ] `Last-Modified` 1 sn çözünürlük sınırı `--sha256` ile kapatılır. (S8c)
 - [ ] Elle "done büyütülmüş" sidecar'ı yalnız `--sha256` yakalar (yapısal doğrulama geçer). (S8c)
-- [ ] `run_get` karmaşıklığı 47: argüman ayrıştırmasını ayrı fonksiyona çıkar (S6e kapanış notu). (S8a)
-- [ ] Tüm izlenen metin dosyalarının UTF-8 olduğunu doğrulayan pre-commit hook'u ekle (S6d'de CP1254
-      satırlar bulundu). (S8a)
-- [ ] Windows'ta Ctrl+C testi konsolsuz CI ortamında atlanıyor; sessizce "geçti" sayılmasın diye
-      ortam algılama + açık skip nedeni ekle. (S8a)
+- [x] `run_get` karmaşıklığı 47: argüman ayrıştırmasını ayrı fonksiyona çıkar (S6e kapanış notu). (S8a)
+      → `cli/src/get_args.cpp` ve `cli/src/probe_args.cpp` ayrıldı, `main.cpp` yalnız sonucu
+      `DownloadOptions`'a çeviriyor; 24 birim testi (`GetArgs.*`, `ProbeArgs.*`) eski davranışı
+      (son kazanır, `-o --connections`, `--` bilinmeyen) sabitliyor.
+- [x] Tüm izlenen metin dosyalarının UTF-8 olduğunu doğrulayan pre-commit hook'u ekle (S6d'de CP1254
+      satırlar bulundu). (S8a) → `scripts/check_utf8.py` + `local` hook; `--selftest` dört durumu
+      (geçerli, CP1254, boş, ikili) kapsar, tüm ağaç temiz (184 dosya); CP1254 denemesi satır
+      numarasıyla yakalanıyor.
+- [x] Windows'ta Ctrl+C testi konsolsuz CI ortamında atlanıyor; sessizce "geçti" sayılmasın diye
+      ortam algılama + açık skip nedeni ekle. (S8a) → `ensure_console()` `GetConsoleCP` yoksa
+      `AllocConsole` dener; başarısızsa testler `GTEST_SKIP() << "SKIPPED: no console attached ..."`
+      ile görünür atlanır. Yerelde dört konsol testi gerçekten koşup geçti; `CreateNoWindow`
+      başlatmada `AllocConsole` yolu da doğrulandı.
 - [x] S6e ölçümlerini WAN / gerçek disk / sessiz makinede S7'de tekrarla (sıcak yol, limiter yükü,
       retry sabit maliyeti, hız doğruluğu). Hız doğruluğu tekrar setinde 64M/8 ortam gürültüsüyle
       0,898'e düştü; sessiz makinede 64M/8 özellikle doğrulanmalı. → S7e: 64M/8 **0,985×**
       (karşılandı); sıcak yol/L1/hız doğruluğu temiz, L8 ve checkpoint **belirsiz** kaldı; WAN yok.
-- [ ] `wan.ps1` CSV'si kültüre duyarlı: `wall_ms` ondalık virgülle yazılıyor, sütunlar kayıyor
+- [x] `wan.ps1` CSV'si kültüre duyarlı: `wall_ms` ondalık virgülle yazılıyor, sütunlar kayıyor
       (2026-12-08 koşusu kullanılamaz). `InvariantCulture` ile biçimlendir; Release ikiliyle ≥10 çift
-      WAN koşusunu evde tekrarla. (S8a: biçim; ev koşusu kullanıcıda)
+      WAN koşusunu evde tekrarla. (S8a: biçim; ev koşusu kullanıcıda) → `$Invariant` ile `wall_ms`
+      `F3`, zaman damgası `yyyy-MM-ddTHH:mm:ss`; satırlar `-join ","`. 10 MiB/10 çift yerel koşu
+      varsayılan ve zorlanmış `tr-TR` kültüründe 21 satır × 11 alan, tüm `wall_ms` noktalı.
+      Ev WAN koşusu hâlâ kullanıcıda.
 - [ ] L8 limiter yükü **belirsiz** (nokta +%2–5, GA üstü >1,02): daha büyük örneklem ve limiter
       sıcak yolu (pause/mutex) incelemesi. (S8e)
 - [ ] Checkpoint ek yükü **belirsiz** (S7e CHK): ≥512 MiB dosya veya daha çok çiftle yeniden ölç. (S8e)
