@@ -35,7 +35,9 @@ ProbeParseResult parse_probe_args(const std::vector<std::string>& args) {
             result.ok = true;
             result.help = true;
             return result;
-        } else if (arg == "--user-agent") {
+        }
+
+        if (arg == "--user-agent") {
             if (!next_value(options.user_agent)) {
                 return fail(missing_value(), false);
             }

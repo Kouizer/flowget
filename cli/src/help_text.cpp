@@ -1,7 +1,6 @@
 #include "help_text.h"
 
 #include <cstddef>
-#include <iterator>
 #include <string>
 #include <string_view>
 
@@ -45,7 +44,7 @@ std::string get_help_text(std::string_view program_name) {
             "resumes the download unless --no-resume is given.\n"
             "\n"
             "Options:\n";
-    append_flags(text, kGetFlags, std::size(kGetFlags));
+    append_flags(text, kGetFlags.data(), kGetFlags.size());
     text += "\n"
             "Exit codes:\n"
             "  0    success\n"
@@ -67,7 +66,7 @@ std::string probe_help_text(std::string_view program_name) {
             "Report size, range support and metadata without downloading the body.\n"
             "\n"
             "Options:\n";
-    append_flags(text, kProbeFlags, std::size(kProbeFlags));
+    append_flags(text, kProbeFlags.data(), kProbeFlags.size());
     text += "\n"
             "Exit codes:\n"
             "  0    success\n"

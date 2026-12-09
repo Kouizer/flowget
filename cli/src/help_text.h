@@ -1,6 +1,7 @@
 #ifndef FLOWGET_CLI_HELP_TEXT_H
 #define FLOWGET_CLI_HELP_TEXT_H
 
+#include <array>
 #include <string>
 #include <string_view>
 
@@ -14,7 +15,7 @@ struct FlagHelp {
     std::string_view description;
 };
 
-inline constexpr FlagHelp kGetFlags[] = {
+inline constexpr std::array<FlagHelp, 8> kGetFlags = {{
     {"-o, --output <file>", "Destination path (UTF-8)"},
     {"--connections <n>",
      "Concurrent connections, 1-64 (default: 8); 1 skips probing and downloads over "
@@ -27,13 +28,13 @@ inline constexpr FlagHelp kGetFlags[] = {
     {"--user-agent <ua>", "User-Agent header (default: FlowGet/0.1.0)"},
     {"--header \"Name: v\"", "Extra request header; repeatable"},
     {"-h, --help", "Print this help and exit"},
-};
+}};
 
-inline constexpr FlagHelp kProbeFlags[] = {
+inline constexpr std::array<FlagHelp, 3> kProbeFlags = {{
     {"--user-agent <ua>", "User-Agent header (default: FlowGet/0.1.0)"},
     {"--header \"Name: v\"", "Extra request header; repeatable"},
     {"-h, --help", "Print this help and exit"},
-};
+}};
 
 // Both texts end with a newline. `program_name` is the argv[0] basename-ish label the top-level
 // usage already prints ("flowget-cli").

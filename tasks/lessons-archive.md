@@ -862,3 +862,19 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: kampanya başlamadan her yardımcı betik en az bir kez çalıştırılır;
   imza değişikliğinde `grep -r "run_once"` ile çağıranlar taranır. Kural: ölçümden önce duman testi
   yalnız ana harness'i değil, bütün yardımcıları kapsar.
+
+### 2026-12-09 — `cmd /c` ile `.ps1` çağrısı VS Code'u açıp boş log üretti
+
+- Belirti: `cmd /c "build\with-msvc.ps1 ctest ... > build\ctest_final.log 2>&1"` komutu `exit=0`
+  döndü ama `build\ctest_final.log` 0 bayttı; aynı gün `cmd /c "build\wan_verify_tr.ps1 ..."`
+  çağrısı `CommandNotFoundException: C:\dev\flowget\build\wan.ps1` verdi. Yani testin gerçekten
+  koştuğuna dair hiçbir kanıt yoktu.
+- Kök neden: `cmd.exe` `.ps1` dosyasını yorumlayamaz; dosya ilişkilendirmesi devreye girip betiği
+  VS Code (veya varsayılan editör) ile açar. `cmd /c` komutu hemen 0 ile döner, yönlendirilen log
+  boş kalır. PowerShell betiğinin çalıştığı yanılgısı "sahte yeşil" üretir.
+- Düzeltme: betik çağrısı her zaman açık PowerShell süreciyle yapılır:
+  `cmd /c "powershell -NoProfile -ExecutionPolicy Bypass -File <betik>.ps1 <argümanlar> > <log> 2>&1"`;
+  `$LASTEXITCODE` komuttan okunur. PowerShell içinden çağrı gerekiyorsa `powershell -File` veya
+  `&` operatörü kullanılır, çıplak ad bırakılmaz.
+- Tekrarını önleyen kontrol: `exit=0` tek başına kanıt değildir; log dosyasının dolu ve beklenen
+  özet satırlarını içerdiği denetlenir. Boş log + 0 çıkış = geçersiz kanıt, komut yeniden koşulur.

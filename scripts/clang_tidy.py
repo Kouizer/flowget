@@ -37,7 +37,9 @@ class ScriptError(Exception):
 def read_baseline(path: Path) -> int:
     """Return the finding count stored in the baseline file."""
     try:
-        text = path.read_text(encoding="utf-8")
+        # utf-8-sig: the tree allows a UTF-8 BOM (check_utf8.py), and an editor may add one; the
+        # BOM must not turn the first comment line into garbage that fails the integer parse.
+        text = path.read_text(encoding="utf-8-sig")
     except OSError as error:
         raise ScriptError(
             f"cannot read the baseline at {path}: {error}\n"

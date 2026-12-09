@@ -62,7 +62,9 @@ GetParseResult parse_get_args(const std::vector<std::string>& args) {
             result.ok = true;
             result.help = true;
             return result;
-        } else if (arg == "-o" || arg == "--output") {
+        }
+
+        if (arg == "-o" || arg == "--output") {
             if (!next_value(options.output_path)) {
                 return fail(missing_value(), false);
             }

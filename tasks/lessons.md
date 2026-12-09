@@ -158,6 +158,11 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
   ham metinle gölgelendi:** Ölçümü `cmd /c "... > log 2>&1"` ile koşup `%ERRORLEVEL%` yaz; argparse
   sonucunu tek kez ayrıştır, ham metni (`args.levels`) iş fonksiyonuna taşıma. Kontrol: `--selftest`
   ve pilot, ölçümden önce yeşil olmalı; exit kodu log dosyasından değil komuttan okunur.
+- **2026-12-09 — `cmd /c` ile `.ps1` çağrısı VS Code'u açıp boş log üretti:** `cmd /c "betik.ps1 ... > log"`
+  PowerShell betiğini yorumlayamaz; Windows dosya ilişkisini (VS Code) devreye sokar, komut 0 döner ve
+  log BOŞ kalır (sahte yeşil). Çağrıyı her zaman `cmd /c "powershell -NoProfile -ExecutionPolicy Bypass
+  -File <betik>.ps1 <argümanlar> > <log> 2>&1"` ile yap; exit kodunu komuttan oku. Kontrol: exit=0 ama
+  log boşsa kanıt geçersizdir, komutu yeniden koş.
 - **2026-12-08 — wan.ps1 CSV'si yerel ayarla ondalık virgül yazdı; sütunlar kaydı:** Sayısal CSV
   alanlarını kültürden bağımsız biçimlendir (`InvariantCulture`); `-f` `[double]` geçerli kültürü
   kullanır. Kontrol: başlık ve ilk satırın alan sayısı eşit; `wall_ms` nokta içerir. Eski `WAN.csv`
