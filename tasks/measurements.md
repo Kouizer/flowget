@@ -490,7 +490,9 @@ yok**. Release build `ctest` ölçümden önce yeşildi (3/3, 169,82 s).
 - **CHK (S5a-2a):** Duvar oranı turdan tura −%1 ile +%8,5 arasında kaydı; üç turun GA'ları da
   [0,95; 1,05] bandına oturmadı. CPU'da nokta +%0,6…+%5,9 (tur 1 ve 3'te GA alt ucu 1,0 üstünde).
   Sonuç: **checkpoint ek yükü kanıtlanmadı ama dışlanamadı**; S5a-2a'nın "+%6,6'ya kadar farkı
-  dışlamıyor" hükmü Release'te de geçerli. 200 MiB'lik koşunun duvarı 0,5 s olduğu için oran
+  dışlamıyor" hükmü Release'te de geçerli. Ön kayıtlı dış-bant etiketi "fark var (+x%)" idi; yön
+  −%1,1 / −%2,5 / +%8,5 arasında değiştiği için tek yönlü bir fark iddia edilmiyor ve durum
+  "belirsiz" olarak raporlanıyor. 200 MiB'lik koşunun duvarı 0,5 s olduğu için oran
   gürültüye duyarlı; daha büyük dosya veya daha çok çift gerekir.
 - **S5B1 (S5b `--connections 1`):** Üç turun da GA'sı 1,0'ı içeriyor → **ölçülebilir fark yok**.
   S5b'de görülen 200 MiB +%5,8 (≈6 ms) **tekrarlanmadı**. Tur medyanları 0,33 s → 1,30 s arasında
