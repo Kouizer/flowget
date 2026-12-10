@@ -115,7 +115,8 @@ b428cd2 feat(core): add the ErrorCode model and the exception boundary
 41c7c06 refactor(cli): route errors through ErrorCode
 886ce84 test(core): guard the ErrorCode enumeration against silent additions
 06aef41 style(core): apply clang-format to the S8b sources
-<kapanış> docs(tasks): close S8b
+3da5a90 docs(tasks): close S8b
+5a339bb docs(tasks): carry S8b deferred items into the S8 index
 ```
 
 ## 6. Sıradaki adım
