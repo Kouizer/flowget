@@ -40,10 +40,12 @@ TEST(ProcessErrorExit, MissingResourceExitsWithOne) {
 
 TEST(ProcessErrorExit, InvalidUrlExitsWithOne) {
     const TempDir temp;
+    // "http://" is rejected by libcurl before any DNS or connect attempt (invalid_url, permanent).
     const CompletedRun run = run_to_completion(
-        {"get", "not-a-url", "-o", to_utf8(temp.path() / "out.bin")}, temp.path(), "invalid-url");
+        {"get", "http://", "-o", to_utf8(temp.path() / "out.bin")}, temp.path(), "invalid-url");
     ASSERT_TRUE(run.exited);
     EXPECT_EQ(run.exit_code, 1) << run.err;
+    EXPECT_NE(run.err.find("URL rejected"), std::string::npos) << run.err;
 }
 
 TEST(ProcessErrorExit, ConnectionRefusedExitsWithOne) {

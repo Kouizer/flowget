@@ -1,12 +1,14 @@
 #include <flowget/build_info.h>
 #include <flowget/download.h>
 #include <flowget/downloader.h>
+#include <flowget/error.h>
 #include <flowget/flowget.h>
 #include <flowget/http_client.h>
 #include <flowget/probe.h>
 #include <flowget/segment_planner.h>
 
 #include "console_cancel.h"
+#include "exit_code.h"
 #include "get_args.h"
 #include "help_text.h"
 #include "probe_args.h"
@@ -99,17 +101,14 @@ int download_with_cancel(const flowget::DownloadOptions& options) {
     std::fprintf(stderr, "\n");
 
     if (!summary.ok()) {
-        const std::string& detail =
-            !summary.message.empty() ? summary.message : summary.http.message;
-        print_error(detail.empty() ? flowget::http_error_name(summary.http.error) : detail);
-        if (summary.http.error == flowget::HttpError::aborted) {
+        const flowget::ErrorCode code = flowget::classify(summary);
+        print_error(flowget::describe_error(summary));
+        if (code == flowget::ErrorCode::cancelled) {
             std::fprintf(stderr,
                          "note: the partial file and its resume sidecar were kept; rerun the same "
                          "command to continue\n");
-            // 128 + SIGINT, the shell convention for "terminated by Ctrl+C".
-            return 130;
         }
-        return 1;
+        return flowget::cli::exit_code_for(code);
     }
 
     if (summary.fallback) {
@@ -181,9 +180,8 @@ int run_probe(const std::vector<std::string>& args) {
     const flowget::ProbeResult result = flowget::probe(client, options);
 
     if (!result.ok()) {
-        print_error(result.message.empty() ? flowget::http_error_name(result.error)
-                                           : result.message);
-        return 1;
+        print_error(flowget::describe_error(result));
+        return flowget::cli::exit_code_for(flowget::classify(result));
     }
 
     std::printf("url: %s\n", result.effective_url.c_str());
