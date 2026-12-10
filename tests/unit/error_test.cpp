@@ -17,6 +17,9 @@ using flowget::HttpError;
 using flowget::ProbeResult;
 using flowget::cli::exit_code_for;
 
+// The last enumerator is `internal` by convention: new values go before it. This keeps a numeric
+// range check possible (see error_test.cpp). The test also pins the count, so an inserted value
+// fails to compile even if a production switch was silenced with `default:`.
 constexpr std::array<ErrorCode, 11> kAllCodes = {
     ErrorCode::ok,
     ErrorCode::invalid_argument,
@@ -31,6 +34,33 @@ constexpr std::array<ErrorCode, 11> kAllCodes = {
     ErrorCode::internal,
 };
 
+// `internal` must stay the last enumerator (see error.h). Adding a value before it changes this
+// number and breaks the build here, even when a production switch was given a `default:`.
+static_assert(static_cast<int>(ErrorCode::internal) == 10,
+              "new ErrorCode value: add it before `internal`, extend kAllCodes and the tests");
+
+// Compile-time enumeration guard (S8b mutation e). This switch deliberately has no `default:`:
+// adding an ErrorCode value makes this translation unit fail to compile with -Wswitch/-Werror even
+// when a production switch was silenced with `default:`. That is what keeps the "no default" rule
+// honest — the compiler protects the mapping, this test protects the enum.
+constexpr bool is_known_code(ErrorCode code) {
+    switch (code) {
+    case ErrorCode::ok:
+    case ErrorCode::invalid_argument:
+    case ErrorCode::out_of_memory:
+    case ErrorCode::not_found:
+    case ErrorCode::unsupported:
+    case ErrorCode::cancelled:
+    case ErrorCode::io:
+    case ErrorCode::network:
+    case ErrorCode::range_not_supported:
+    case ErrorCode::checksum_mismatch:
+    case ErrorCode::internal:
+        return true;
+    }
+    return false;
+}
+
 DownloadSummary failed(HttpError error, long status = 0) {
     DownloadSummary summary;
     summary.http.error = error;
@@ -41,6 +71,7 @@ DownloadSummary failed(HttpError error, long status = 0) {
 // One failure taxonomy, one spelling: the C ABI and the C++ enum must never drift apart.
 TEST(ErrorModel, ErrorCodeNamesMatchTheCStatusNames) {
     for (const ErrorCode code : kAllCodes) {
+        EXPECT_TRUE(is_known_code(code)) << "code index " << static_cast<int>(code);
         EXPECT_STREQ(flowget::error_code_name(code),
                      flowget_status_name(flowget::to_flowget_status(code)))
             << "code index " << static_cast<int>(code);
