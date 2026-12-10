@@ -4,6 +4,7 @@
 #include <flowget/storage.h>
 
 #include "download_util.h"
+#include "exception_boundary.h"
 #include "file_replace.h"
 #include "rate_limit_buffer.h"
 #include "resume_checkpoint.h"
@@ -115,6 +116,9 @@ struct AttemptContext {
     std::int64_t checkpointed_bytes = 0;
     std::chrono::steady_clock::time_point last_report;
     std::chrono::steady_clock::time_point next_checkpoint;
+    // A user callback threw inside a libcurl C callback frame. The attempt fails as internal; the
+    // exception itself was swallowed at the frame boundary (exception_boundary.h).
+    detail::CallbackFailure callback_failure;
 };
 
 AttemptContext make_attempt(const DownloadOptions& options,
@@ -192,7 +196,9 @@ void report_progress(AttemptContext& ctx) {
         return;
     }
     ctx.last_report = now;
-    (*ctx.on_progress)(DownloadProgress{ctx.offset, ctx.total});
+    static_cast<void>(detail::invoke_user_callback(
+        [&ctx] { (*ctx.on_progress)(DownloadProgress{ctx.offset, ctx.total}); },
+        ctx.callback_failure));
 }
 
 bool maybe_publish_checkpoint(AttemptContext& ctx) {
@@ -222,7 +228,7 @@ bool write_chunk(AttemptContext& ctx, const std::byte* data, std::size_t size) {
 }
 
 SinkOutcome write_body(AttemptContext& ctx, const std::byte* data, std::size_t size) {
-    if (ctx.write_failed || ctx.checkpoint_fatal) {
+    if (ctx.write_failed || ctx.checkpoint_fatal || ctx.callback_failure.failed) {
         return SinkOutcome::aborted();
     }
     if (!ctx.write_allowed) {
@@ -271,7 +277,12 @@ void handle_partial_response(AttemptContext& ctx, const HttpResponse& response) 
         return;
     }
     if (ctx.options->on_resume) {
-        ctx.options->on_resume(ctx.offset);
+        const bool delivered = detail::invoke_user_callback(
+            [&ctx] { ctx.options->on_resume(ctx.offset); }, ctx.callback_failure);
+        if (!delivered) {
+            // The sink aborts on the next chunk; no byte may be written after the failed callback.
+            return;
+        }
     }
     ctx.write_allowed = true;
 }
@@ -312,7 +323,11 @@ bool adopt_full_response(AttemptContext& ctx, const HttpResponse& response) {
     ctx.if_range = detail::select_if_range(ctx.etag, ctx.last_modified);
     ctx.checkpoint_enabled = ctx.total > 0 && !ctx.if_range.empty();
     if (ctx.options->on_resume) {
-        ctx.options->on_resume(0);
+        const bool delivered = detail::invoke_user_callback(
+            [&ctx] { ctx.options->on_resume(0); }, ctx.callback_failure);
+        if (!delivered) {
+            return false;
+        }
     }
     ctx.write_allowed = true;
     return true;
@@ -376,6 +391,12 @@ HttpRequest build_request(const DownloadOptions& options,
 }
 
 void set_attempt_error(AttemptContext& ctx) {
+    if (ctx.callback_failure.failed) {
+        // A user callback threw: report the internal failure that the guard recorded, not a generic
+        // write error (the sink aborted as a consequence).
+        ctx.callback_failure.apply(ctx.attempt.summary);
+        return;
+    }
     if (ctx.write_failed) {
         ctx.attempt.summary.http.error = HttpError::io;
         ctx.attempt.summary.message = ctx.write_message.empty()

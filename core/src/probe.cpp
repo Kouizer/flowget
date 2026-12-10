@@ -4,6 +4,7 @@
 
 #include "retry_input.h"
 #include "retry_wait.h"
+#include "exception_boundary.h"
 
 #include <algorithm>
 #include <atomic>
@@ -132,8 +133,11 @@ const char* range_support_name(RangeSupport support) {
     return "unknown";
 }
 
-ProbeResult
-probe(HttpClient& client, const ProbeOptions& options, const std::atomic<bool>* cancel) {
+namespace {
+
+ProbeResult probe_impl(HttpClient& client,
+                       const ProbeOptions& options,
+                       const std::atomic<bool>* cancel) {
     ProbeResult result;
     std::int64_t head_length = -1;
 
@@ -236,6 +240,18 @@ probe(HttpClient& client, const ProbeOptions& options, const std::atomic<bool>* 
         result.suggested_filename = kFallbackFilename;
     }
     return result;
+}
+
+} // namespace
+
+// Exception boundary of the probe entry point (ADR-0002): the optional HEAD and the retried ranged
+// GET are inside, but a thrown exception must never reach a C ABI consumer or the CLI.
+ProbeResult probe(HttpClient& client, const ProbeOptions& options, const std::atomic<bool>* cancel) {
+    return detail::guard_entry(
+        [&] { return probe_impl(client, options, cancel); },
+        [](bool out_of_memory, const std::string& detail) {
+            return detail::probe_failure(out_of_memory, detail);
+        });
 }
 
 } // namespace flowget

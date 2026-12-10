@@ -7,6 +7,7 @@
 
 #include "download_util.h"
 #include "dynamic_split_policy.h"
+#include "exception_boundary.h"
 #include "file_replace.h"
 #include "resume_sidecar.h"
 #include "segmented_download.h"
@@ -306,9 +307,12 @@ AttemptOutcome attempt_download(const DownloadOptions& options,
 
 Downloader::Downloader(HttpClient& client) : client_(client) {}
 
-DownloadSummary Downloader::download(const DownloadOptions& options,
-                                     const ProgressCallback& on_progress,
-                                     const std::atomic<bool>* cancel) {
+namespace {
+
+DownloadSummary download_impl(HttpClient& client,
+                              const DownloadOptions& options,
+                              const ProgressCallback& on_progress,
+                              const std::atomic<bool>* cancel) {
     const int connections = std::clamp(options.connections, 1, kMaxConnections);
     const std::string sidecar_path = resume_sidecar_path(options.output_path);
 
@@ -330,7 +334,7 @@ DownloadSummary Downloader::download(const DownloadOptions& options,
         // No probe: the single-stream path reads its own sidecar and turns a validated `done` into
         // `Range: bytes=done-` plus If-Range (S5b). The strict `--no-resume` cleanup above already
         // removed a stale sidecar.
-        return SingleStreamDownloader(client_).download(options, on_progress, cancel);
+        return SingleStreamDownloader(client).download(options, on_progress, cancel);
     }
 
     // One notification per download, before the first data request. The already-complete path
@@ -372,7 +376,7 @@ DownloadSummary Downloader::download(const DownloadOptions& options,
     for (int attempt = 0; attempt < 2; ++attempt) {
         const ResumeState* attempt_state = attempt == 0 && plan.candidate ? &plan.state : nullptr;
         const AttemptOutcome outcome = attempt_download(options,
-                                                        client_,
+                                                        client,
                                                         connections,
                                                         attempt_state,
                                                         sidecar_path,
@@ -397,6 +401,21 @@ DownloadSummary Downloader::download(const DownloadOptions& options,
     }
 
     return failure(HttpError::internal, "the resume attempt did not settle", connections);
+}
+
+} // namespace
+
+// The only exception boundary of the download entry point (ADR-0002). A throwing user callback on
+// the segmented path (or any internal failure) becomes an internal summary, never an escaping
+// exception; std::bad_alloc keeps its own classification.
+DownloadSummary Downloader::download(const DownloadOptions& options,
+                                     const ProgressCallback& on_progress,
+                                     const std::atomic<bool>* cancel) {
+    return detail::guard_entry(
+        [&] { return download_impl(client_, options, on_progress, cancel); },
+        [](bool out_of_memory, const std::string& detail) {
+            return detail::download_failure(out_of_memory, detail);
+        });
 }
 
 } // namespace flowget
