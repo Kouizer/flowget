@@ -25,9 +25,9 @@
 
 1. Hash doğrulama, indirme **tamamlandıktan sonra** dosyayı baştan sona akışla okuyarak yapılır
    (segmentler sırasız yazıldığı için indirme sırasında akışlı hash mümkün değil). Tek akış ve
-   segmentli yol **aynı** doğrulama geçidinden geçer (tek kod yolu). Algoritma: SHA-256 (zorunlu);
-   MD5 yalnız eski sitelerin sağlama toplamı için, `--md5` ile, "bütünlük kontrolü, güvenlik değil"
-   notuyla (S8c'de karar netleşir; yoksa çıkarılır).
+   segmentli yol **aynı** doğrulama geçidinden geçer (tek kod yolu). Algoritma: **yalnız SHA-256**
+   (S8c kararı: MD5 kırık bir algoritmadır, FIPS ortamlarında kapalı olabilir ve kapsamı
+   gereksiz büyütür). "Erken uyuşmazlık" (indirme sırasında akışlı hash) yapılmaz.
 2. Uyuşmazlık politikası: dosya **silinmez** ve yeniden adlandırılmaz; sidecar silinir; çıkış kodu 3;
    mesaj beklenen/gerçek özeti ve "dosya inceleme için korundu" der. İndirme `resume` ile devam
    **etmişse** (bayat/bozuk kısmi dosya olasılığı) dosya + sidecar silinip **tek kez** sıfırdan
@@ -57,7 +57,7 @@ Proxy/cookie testleri yerel test sunucusuyla yapılır, dış ağ gerekmez.
 | `wan.ps1` CSV kültür düzeltmesi | S8a |
 | CI action sürümlerini Node 24'e taşıma | S8a |
 | Hata modeli (enum + mesaj + çıkış kodu tablosu) | S8b |
-| `HashVerifier`, `--sha256`, `--md5` değerlendirmesi | S8c |
+| `HashVerifier`, `--sha256` (yalnız SHA-256) | S8c |
 | `Last-Modified` 1 sn sınırı / elle büyütülmüş `done` | S8c (`--sha256` kapatır) |
 | `--referer`, `--cookie`, `--proxy`, `--verbose` + maskeleme | S8d |
 | RSS ölçümü | S8e |

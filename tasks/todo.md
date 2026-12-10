@@ -273,7 +273,7 @@ Ayrıntılı plan ve gerekçeler: [M1-design.md](archive/M1-design.md).
   TSan kapanışı [S6e.md](archive/S6e.md).
 - **S7:** `DynamicSplitter` (en yavaş segmentin kalanı ≥ 2×min ise böl), benchmark harness
   (1/2/4/8/16 bağlantı) → tablo.
-- **S8:** `HashVerifier` (akışlı SHA-256/MD5, erken uyuşmazlık), hata modeli (enum + mesaj, exception
+- **S8:** `HashVerifier` (yalnız SHA-256, indirme sonrası tek geçiş), hata modeli (enum + mesaj, exception
   sınırı geçmez), CLI bayrakları (`--rate-limit`, `--user-agent`, `--referer`, `--header`, `--proxy`,
   `--cookie`, `--sha256`, `--resume`, `--verbose`), RSS ölçümü.
 - **Test altyapısı:** yanlış `Content-Length` senaryosu; 1 MB/100 MB/1 GB fixture + SHA-256 manifest;
