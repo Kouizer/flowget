@@ -3,7 +3,8 @@
 > Onay durumu: **ONAYLANDI** — M1'in S6'ya kadarki dilimleri tamamlandı; **S6 planı koşullu onaylandı
 > (2026-11-28), S6a–S6e tamamlandı ve S6 kapandı (2026-12-03); S7 tamamlandı (S7a–S7e,
 > 2026-12-08)**; **S8a tamamlandı (2026-12-09,
-> [S8a.md](archive/S8a.md))**. Ayrıntı: [S6-plan.md](S6-plan.md), [S7-plan.md](S7-plan.md),
+> [S8a.md](archive/S8a.md)), S8b tamamlandı (2026-12-10, [S8b.md](archive/S8b.md))**. Ayrıntı:
+> [S6-plan.md](S6-plan.md), [S7-plan.md](S7-plan.md),
 > kapanışlar: [S6e.md](archive/S6e.md), [S7a.md](archive/S7a.md), [S7b.md](archive/S7b.md),
 > [S7c.md](archive/S7c.md), [S7d.md](archive/S7d.md), [S7e.md](archive/S7e.md).
 > Kural: Bir madde ancak **kanıtıyla** (test çıktısı, ölçüm, CI linki) kapatılır.
@@ -43,7 +44,7 @@
 | S6d | CLI `--rate-limit` + süreç testleri | **TAMAMLANDI** | [S6d.md](archive/S6d.md) |
 | S6e | limiter yükü ölçümü, sıcak yol A/B, TSan kapanışı | **TAMAMLANDI** | [S6e.md](archive/S6e.md) |
 | S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | **TAMAMLANDI** | [S7a.md](archive/S7a.md) · [S7b.md](archive/S7b.md) · [S7c.md](archive/S7c.md) · [S7d.md](archive/S7d.md) · [S7e.md](archive/S7e.md) · [S7-plan.md](S7-plan.md) |
-| S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS (S8a–S8f) | S8a tamamlandı; S8b–S8f açık | [S8a.md](archive/S8a.md) · [S8-plan.md](S8-plan.md) |
+| S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS (S8a–S8f) | S8a–S8b tamamlandı; S8c–S8f açık | [S8a.md](archive/S8a.md) · [S8b.md](archive/S8b.md) · [S8-plan.md](S8-plan.md) |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
 | M2–M7 | Kuyruk, UI, eklenti, medya, Android, sürüm | | [roadmap-M2-M7.md](archive/roadmap-M2-M7.md) |
 
@@ -115,6 +116,11 @@ kesintiden sonra devam ettirilebilir indirmek; UI yok.
   checkpoint **belirsiz**, S5b `--connections 1` fark yok, retry'da pozitif sabit maliyet yok,
   bölmenin CPU maliyeti dışlandı; S7d H-A/B/C Release'te 8,00× / 0,5563 / 1,0005. M1 tablosu
   kısmi (L8 ve checkpoint açık). → [S7e.md](archive/S7e.md)
+- **S8b** — `ErrorCode` + `flowget_status` birebir eşleme + tek noktadan `classify`/`describe_error`;
+  CLI çıkış kodu tablosu (0/1/2/130; 3 S8c'ye ayrıldı) ve exception sınırı (giriş noktaları +
+  libcurl C çerçevesindeki iki geri çağrı). Windows `ctest` 3/3 (262,6 s), Linux üç preset
+  **PASSED** (26,9 dk, tidy 3 = baseline); yeni birim 50×, sınır entegrasyonu Windows/ASan/TSan
+  30×, ASan birim 50× flake 0; beş mutasyonun beşi yakalandı. → [S8b.md](archive/S8b.md)
 
 ## S5b — tek akış devamı + ölçümler (TAMAMLANDI)
 
@@ -247,8 +253,8 @@ temiz. Tam tablo, sapmalar: [S7e.md](archive/S7e.md); ölçümler: [measurements
 
 1. **S8** — `HashVerifier` + hata modeli + CLI bayrakları + RSS; dilimler: S8a (plan + borç
    temizliği), S8b (hata modeli), S8c (`HashVerifier` + `--sha256`), S8d (kalan bayraklar +
-   maskeleme), S8e (RSS + yeniden ölçümler), S8f (M1 kapanışı). Ayrıntı ve kararlar:
-   [S8-plan.md](S8-plan.md).
+   maskeleme), S8e (RSS + yeniden ölçümler), S8f (M1 kapanışı). **S8a–S8b tamamlandı; sıradaki
+   S8c.** Ayrıntı ve kararlar: [S8-plan.md](S8-plan.md).
 2. **M1 kapanış kararı** — L8 limiter ve checkpoint ek yükü için yeni ölçüm turu ya da kullanıcı
    kararıyla "kabul edilebilir belirsizlik" (S7e M1 tablosu, iv); S8e'de ele alınır.
 
@@ -310,8 +316,9 @@ sıra ısınma/önbellek etkisini ayırmaz). Ayrıntı ve metrik tablosu:
 ## S8 — ertelenenler
 
 Dilim eşlemesi (ayrıntı: [S8-plan.md](S8-plan.md)): **S8a tamamlandı (2026-12-09,
-[S8a.md](archive/S8a.md))**; S8b = hata modeli; S8c = `--sha256`; S8d = kalan bayraklar; S8e = RSS
-ve L8/checkpoint/retry ölçümleri; S8f = M1 kapanışı. Ev WAN koşusu kullanıcıdadır.
+[S8a.md](archive/S8a.md)), S8b tamamlandı (2026-12-10, [S8b.md](archive/S8b.md))**; S8c =
+`--sha256`; S8d = kalan bayraklar; S8e = RSS ve L8/checkpoint/retry ölçümleri; S8f = M1 kapanışı.
+Ev WAN koşusu kullanıcıdadır.
 
 - [ ] Windows'a özel dosyalar (`storage_win32.cpp` vb.) Linux CI clang-tidy kapsamı dışında. (S8f)
 - [x] CI action sürümleri: `actions/checkout@v4`, `actions/cache@v4` ve `ilammy/msvc-dev-cmd@v1` Node 20

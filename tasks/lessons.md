@@ -180,3 +180,7 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
   bütün yardımcı betikleri en az bir kez koş; imza değişince `grep -r "run_once"` ile çağıranları
   tara. Kontrol: `--selftest` tek başına yetmez; `rate_accuracy.py` gibi betikler de duman testine
   girer.
+- **2026-12-10 — MSVC `/W4 /WX`, `default:`suz enum switch'inde yeni değeri yakalamadı:** C4062
+  çıkmadı; yeni `ErrorCode` değeri üretim switch'lerinde `default:` ile susturulunca Windows'ta
+  yeşil kaldı. Enum değer sayısını testte `static_assert`le sabitle, `default:` kullanma ve testte
+  `default:`suz switch bulundur. Kontrol: mutasyon (e) `error_test.cpp` C2338 ile düştü.

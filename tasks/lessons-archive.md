@@ -893,3 +893,18 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: baseline dosyasının ilk satırı ayrışmalı; `clang_tidy.py` 1 yerine 0
   veya 2 dönmeli. PowerShell'de metin dosyası yazarken `-Encoding utf8` yerine
   `[IO.File]::WriteAllText(..., New-Object Text.UTF8Encoding($false))` kullan.
+
+### 2026-12-10 — MSVC `/W4 /WX`, `default:`suz enum switch'inde yeni değeri yakalamadı
+
+- Belirti: S8b mutasyon (e) kapsamında `ErrorCode`ya `experimental` eklendi ve üretim switch'lerine
+  `default:` kondu; `flowget_unit_tests` MSVC'de **uyarısız derlendi**. Testteki `default:`suz switch
+  de yeni değeri kaçırdı (C4062 çıkmadı).
+- Kök neden: MSVC `/W4`, enum switch'inde eksik enumerator için C4062 üretmedi (sürüm/ayara bağlı);
+  `-Wswitch` kapsamlılığı yalnız Clang'de garanti. `default:` eklemek Clang'i de susturur, yani
+  kapsamlılık tamamen kaybolur.
+- Düzeltme: `error_test.cpp`de `static_assert(static_cast<int>(ErrorCode::internal) == 10)` ve
+  `default:`suz `is_known_code` switch'i; yeni değer `internal`dan önce eklenirse derleme C2338 ile
+  düşer.
+- Tekrarını önleyen kontrol: enum'a değer eklerken `default:` kullanma; son enumerator'ın sayısal
+  değerini `static_assert` ile sabitle ve testte `default:`suz bir switch bulundur. Mutasyon (e)
+  Windows'ta derleme hatası verdi, gerçek enum geri alınınca tümü yeşil.
