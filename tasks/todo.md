@@ -333,6 +333,15 @@ Ev WAN koşusu kullanıcıdadır.
       "debugging/A-B only" olarak işaretli; çıkış kodu 3 S8c'ye bırakıldı.
 - [ ] `Last-Modified` 1 sn çözünürlük sınırı `--sha256` ile kapatılır. (S8c)
 - [ ] Elle "done büyütülmüş" sidecar'ı yalnız `--sha256` yakalar (yapısal doğrulama geçer). (S8c)
+- [ ] S8b'den devir: C ABI'ye indirme fonksiyonu eklenirse `detail::guard_entry` sarmalı **oraya da**
+      konmalı; bugün üç C ABI fonksiyonu (`flowget_version_string`, `flowget_api_version`,
+      `flowget_status_name`) tahsis yapmadığı için sarmal yok. (S8c, C ABI genişlerse)
+- [ ] S8b'den devir: `ProbeResult` için `out_of_memory` kanalı yok; probe'ta `bad_alloc` →
+      `internal` + "out of memory" (CLI çıkış 1). Ayrı alan gerekirse `ProbeResult` genişletilir.
+      (S8c/S8d)
+- [ ] S8b'den devir: `SingleStreamDownloader::download` doğrudan çağrılırsa exception sınırı yok;
+      bugünkü tüketiciler `Downloader`/`probe` üzerinden gidiyor. Yeni doğrudan tüketici eklenirse
+      sarmal şart. (S8c'de gözden geçir)
 - [x] `run_get` karmaşıklığı 47: argüman ayrıştırmasını ayrı fonksiyona çıkar (S6e kapanış notu). (S8a)
       → `cli/src/get_args.cpp` ve `cli/src/probe_args.cpp` ayrıldı, `main.cpp` yalnız sonucu
       `DownloadOptions`'a çeviriyor; 24 birim testi (`GetArgs.*`, `ProbeArgs.*`) eski davranışı
