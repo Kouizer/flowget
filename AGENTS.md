@@ -59,6 +59,10 @@ Bu dosya her oturumun başında okunur. Kısa tutulur; ayrıntı `tasks/` ve `do
 - Linux doğrulaması: **commit'ten önce** `.\scripts\check_linux.ps1` (üç preset + tidy kapısı, yukarıda).
   Betik `C:\dev\flowget` içeriğini WSL2'deki `~/flowget` klonuna rsync'ler (`build/`, `.git/` hariç).
   Gereksinim: WSL2 Ubuntu, `~/vcpkg` klonu (`FLOWGET_VCPKG_ROOT`), `cmake/clang/ninja/rsync`.
+- `.ps1` betiklerini (`build\with-msvc.ps1`, `scripts\check_linux.ps1`...) `cmd /c` ile veya çıplak adla
+  ÇALIŞTIRMA: cmd bunları VS Code ile açar, exit=0 ve boş log döner (sahte yeşil). Kalıp:
+  `cmd /c "powershell -NoProfile -ExecutionPolicy Bypass -File betik.ps1 ... > log 2>&1"`; exit kodunu
+  komuttan oku. exit=0 + boş log = geçersiz kanıt.
 - vcpkg: `FLOWGET_VCPKG_ROOT=C:\Users\Enes\vcpkg` tanımlıdır. Visual Studio'nun gömülü vcpkg'ını kullanma.
 - Yeni terminal/OpenCode oturumu açmadan ortam değişkeni değişiklikleri görünmez.
 
