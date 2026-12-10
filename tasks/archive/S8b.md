@@ -118,6 +118,8 @@ b428cd2 feat(core): add the ErrorCode model and the exception boundary
 3da5a90 docs(tasks): close S8b
 5a339bb docs(tasks): carry S8b deferred items into the S8 index
 ```
+Bundan sonraki commit'ler yalnız bu arşiv dosyasının kendi düzeltmeleridir (kod değişmez).
+```
 
 ## 6. Sıradaki adım
 
