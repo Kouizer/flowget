@@ -1,6 +1,5 @@
-#include <flowget/error.h>
-
 #include <flowget/download.h>
+#include <flowget/error.h>
 #include <flowget/http_client.h>
 #include <flowget/probe.h>
 

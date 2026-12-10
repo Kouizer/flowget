@@ -323,8 +323,8 @@ bool adopt_full_response(AttemptContext& ctx, const HttpResponse& response) {
     ctx.if_range = detail::select_if_range(ctx.etag, ctx.last_modified);
     ctx.checkpoint_enabled = ctx.total > 0 && !ctx.if_range.empty();
     if (ctx.options->on_resume) {
-        const bool delivered = detail::invoke_user_callback(
-            [&ctx] { ctx.options->on_resume(0); }, ctx.callback_failure);
+        const bool delivered = detail::invoke_user_callback([&ctx] { ctx.options->on_resume(0); },
+                                                            ctx.callback_failure);
         if (!delivered) {
             return false;
         }

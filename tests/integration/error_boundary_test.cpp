@@ -1,6 +1,7 @@
 // S8b exception boundary: a user callback that throws must not unwind through libcurl's C frames
-// (undefined behaviour) and must not escape Downloader::download (ADR-0002). The failure is reported
-// as an internal error (or out_of_memory for std::bad_alloc) through the normal DownloadSummary path.
+// (undefined behaviour) and must not escape Downloader::download (ADR-0002). The failure is
+// reported as an internal error (or out_of_memory for std::bad_alloc) through the normal
+// DownloadSummary path.
 //
 // Both engine paths are covered: the single-stream write/header callbacks run inside libcurl's C
 // callbacks, while the segmented progress report runs on the event-loop thread.
@@ -73,8 +74,8 @@ Response ranged_response(const std::string& payload, std::size_t throttle = 0) {
     return response;
 }
 
-// A failure must leave the sidecar either absent or structurally valid; a callback exception may not
-// corrupt the resume bookkeeping.
+// A failure must leave the sidecar either absent or structurally valid; a callback exception may
+// not corrupt the resume bookkeeping.
 void expect_consistent_sidecar(const std::string& output_path) {
     const std::string sidecar = flowget::resume_sidecar_path(output_path);
     std::error_code error;
@@ -106,10 +107,9 @@ TEST(ErrorBoundary, ThrowingProgressCallbackBecomesAnInternalError) {
 
         HttpClient client;
         Downloader downloader{client};
-        const DownloadSummary summary =
-            downloader.download(options, [](const DownloadProgress&) {
-                throw std::runtime_error("progress callback exploded");
-            });
+        const DownloadSummary summary = downloader.download(options, [](const DownloadProgress&) {
+            throw std::runtime_error("progress callback exploded");
+        });
 
         EXPECT_FALSE(summary.ok());
         EXPECT_EQ(flowget::classify(summary), ErrorCode::internal);
@@ -152,9 +152,8 @@ TEST(ErrorBoundary, ThrowingOnResumeCallbackBecomesAnInternalError) {
 
 TEST(ErrorBoundary, BadAllocBecomesOutOfMemory) {
     const std::string payload = make_payload(kMiB);
-    HttpTestServer server([&payload](const Request&) {
-        return ranged_response(payload, 4 * kMiB);
-    });
+    HttpTestServer server(
+        [&payload](const Request&) { return ranged_response(payload, 4 * kMiB); });
 
     const TempDir temp;
     DownloadOptions options;

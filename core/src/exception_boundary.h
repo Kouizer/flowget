@@ -66,7 +66,8 @@ bool invoke_user_callback(Callable&& callable, CallbackFailure& failure) noexcep
 // Entry-point boundary (ADR-0002): no exception leaves Downloader::download, probe() or a C ABI
 // function. `on_failure(out_of_memory, detail)` produces the type-specific error value.
 template <typename Callable, typename FailureHandler>
-auto guard_entry(Callable&& callable, FailureHandler&& on_failure) noexcept -> decltype(callable()) {
+auto guard_entry(Callable&& callable, FailureHandler&& on_failure) noexcept
+    -> decltype(callable()) {
     try {
         return std::forward<Callable>(callable)();
     } catch (const std::bad_alloc&) {

@@ -411,11 +411,10 @@ DownloadSummary download_impl(HttpClient& client,
 DownloadSummary Downloader::download(const DownloadOptions& options,
                                      const ProgressCallback& on_progress,
                                      const std::atomic<bool>* cancel) {
-    return detail::guard_entry(
-        [&] { return download_impl(client_, options, on_progress, cancel); },
-        [](bool out_of_memory, const std::string& detail) {
-            return detail::download_failure(out_of_memory, detail);
-        });
+    return detail::guard_entry([&] { return download_impl(client_, options, on_progress, cancel); },
+                               [](bool out_of_memory, const std::string& detail) {
+                                   return detail::download_failure(out_of_memory, detail);
+                               });
 }
 
 } // namespace flowget
