@@ -41,10 +41,12 @@ add_executable(flowget_unit_tests
                unit/get_args_test.cpp
                unit/probe_args_test.cpp
                unit/subcommand_help_test.cpp
+               unit/error_test.cpp
                support/temp_dir.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/get_args.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/probe_args.cpp
-               ${PROJECT_SOURCE_DIR}/cli/src/help_text.cpp)
+               ${PROJECT_SOURCE_DIR}/cli/src/help_text.cpp
+               ${PROJECT_SOURCE_DIR}/cli/src/exit_code.cpp)
 target_link_libraries(flowget_unit_tests PRIVATE FlowGet::core GTest::gtest_main)
 # core/src is on the include path for the internal test seams that are not public API:
 # resume_checkpoint.h (flush-before-publish invariant). Same idea as the integration target.
@@ -69,6 +71,7 @@ add_executable(flowget_integration_tests
                integration/dynamic_split_test.cpp
                integration/resume_download_test.cpp
                integration/stall_test.cpp
+               integration/error_boundary_test.cpp
                support/http_test_server.cpp
                support/temp_dir.cpp)
 # core/src is on the include path for the internal test seams that are not public API: file_replace.h
@@ -91,6 +94,7 @@ if(FLOWGET_BUILD_CLI)
                    integration/process_resume_test.cpp
                    integration/process_rate_limit_test.cpp
                    integration/process_dynamic_split_test.cpp
+                   integration/process_error_exit_test.cpp
                    support/child_process.cpp
                    support/http_test_server.cpp
                    support/temp_dir.cpp)

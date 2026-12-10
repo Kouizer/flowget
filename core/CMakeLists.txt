@@ -12,6 +12,7 @@ add_library(
     src/segment_planner.cpp
     src/sha256.cpp
     src/download.cpp
+    src/error.cpp
     src/single_stream_download.cpp
     src/segmented_download.cpp
     src/downloader.cpp
