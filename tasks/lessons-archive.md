@@ -908,3 +908,52 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: enum'a değer eklerken `default:` kullanma; son enumerator'ın sayısal
   değerini `static_assert` ile sabitle ve testte `default:`suz bir switch bulundur. Mutasyon (e)
   Windows'ta derleme hatası verdi, gerçek enum geri alınınca tümü yeşil.
+
+### 2026-12-11 — Test istek sayısı tamamlanmış sidecar segmentini veri isteği saydı
+
+- Belirti: `HashIntegration.SecondMismatchIsFinal` Windows'ta sunucuda 9 istek gördü, test 10
+  bekliyordu; ilk mutasyon koşusunda tek kırmızı buydu.
+- Kök neden: `partial_state` ilk segmenti `done == length` yapıyor; motor tamamlanmış segment için
+  veri istemiyor. Test yorumu "2 resumed range" diyerek sidecar segment sayısını eksik segment
+  sayısıyla karıştırdı.
+- Düzeltme: beklenen sayı `2 + 1 + 2 + 4 = 9`; yorum "ilk yarı tamam, yalnız bir range eksik"
+  olarak düzeltildi. Üretim kodu değişmedi.
+- Tekrarını önleyen kontrol: istek sayısı beklenirken sidecar'daki `done == length` segmentleri
+  atlanır; test yorumunda hangi segmentin tamam olduğu açıkça yazılır.
+
+### 2026-12-11 — Test yardımcıları yalnız Clang'de `-Wunused-function` ile kırıldı
+
+- Belirti: Windows/MSVC build yeşildi; `check_linux.ps1` sırasıyla `read_file` ve
+  `preallocate_file` için `-Werror,-Wunused-function` ile durdu.
+- Kök neden: MSVC `/W4` kullanılmayan iç `static` fonksiyonu uyarmıyor, Clang uyarıyor. İki yardımcı
+  test taslağından kalmıştı; hiçbir test onları çağırmıyordu.
+- Düzeltme: iki yardımcı ve artık gereksiz `<iterator>` include'u kaldırıldı; Windows incremental
+  build + `HashVerifier.*` yeşil, `check_linux.ps1` yeniden koşuldu.
+- Tekrarını önleyen kontrol: yeni test dosyasındaki her yardımcı en az bir testte kullanılır; commit
+  öncesi `check_linux.ps1` zorunludur, yalnız MSVC yeşili yeterli değildir.
+
+### 2026-12-11 — Yeni kaynak clang-tidy baseline'ını aştı (5 > 3)
+
+- Belirti: `check_linux.ps1` build/test PASSED verdi ama clang-tidy
+  `5 finding(s) in 33 file(s); baseline 3 -> EXCEEDED by 2` uyarısı üretti.
+- Kök neden: `core/src/hash_verifier.cpp` iki yeni bulgu getirdi: `1024U * 1024U` çarpımının
+  `size_t`ye örtük genişlemesi ve `verify_file_sha256` fonksiyonunun bilişsel karmaşıklığı 31
+  (eşik 25). Baseline yükseltmek bulguları sustururdu.
+- Düzeltme: blok boyu `std::size_t{1} << 20`; dosya okuma `hash_stream` yardımcısına ayrıldı,
+  hata/kapital yardımcıları tek yerde toplandı. Davranış ve testler aynı kaldı; baseline 3'te
+  bırakıldı.
+- Tekrarını önleyen kontrol: yeni `.cpp` eklerken clang-tidy erken koşulur; baseline artarsa
+  susturma değil fonksiyon bölme/açık tip dönüşümü uygulanır; `check_linux` çıktısında `EXCEEDED`
+  görülmemelidir.
+
+### 2026-12-11 — Eşdeğer mutant: başarıda sidecar zaten siliniyor
+
+- Belirti: mutasyon (c) kapsamında nihai uyuşmazlıktaki `forget_sidecar` satırı kaldırıldı;
+  `HashIntegration.WrongHashFailsAndKeepsTheFile` yine geçti.
+- Kök neden: segmentli motor başarılı indirmede sidecar'ı kendisi siliyor
+  (`core/src/segmented_download.cpp:1444-1448`); tek akış da aynı temizliği yapıyor. Hash kapısı
+  çalıştığında sidecar çoktan yok; nihai silme satırı savunma amaçlı ve testle ayrılamaz.
+- Düzeltme: satır D4 politikası gereği korundu; mutasyon "eşdeğer" olarak belgelendi. Planın
+  "(c) #8 düşmeli" beklentisi gerçekleşmedi; sahte bir test yeşili üretilmedi.
+- Tekrarını önleyen kontrol: bir mutant hayatta kalırsa önce hangi mevcut yolun satırı gereksiz
+  kıldığı yazılır; testi mutasyonu yakalasın diye zorlamak yerine eşdeğerlik kanıtlanır.

@@ -3,7 +3,8 @@
 > Onay durumu: **ONAYLANDI** — M1'in S6'ya kadarki dilimleri tamamlandı; **S6 planı koşullu onaylandı
 > (2026-11-28), S6a–S6e tamamlandı ve S6 kapandı (2026-12-03); S7 tamamlandı (S7a–S7e,
 > 2026-12-08)**; **S8a tamamlandı (2026-12-09,
-> [S8a.md](archive/S8a.md)), S8b tamamlandı (2026-12-10, [S8b.md](archive/S8b.md))**. Ayrıntı:
+> [S8a.md](archive/S8a.md)), S8b tamamlandı (2026-12-10, [S8b.md](archive/S8b.md)),
+> S8c tamamlandı (2026-12-11, [S8c.md](archive/S8c.md))**. Ayrıntı:
 > [S6-plan.md](S6-plan.md), [S7-plan.md](S7-plan.md),
 > kapanışlar: [S6e.md](archive/S6e.md), [S7a.md](archive/S7a.md), [S7b.md](archive/S7b.md),
 > [S7c.md](archive/S7c.md), [S7d.md](archive/S7d.md), [S7e.md](archive/S7e.md).
@@ -44,7 +45,7 @@
 | S6d | CLI `--rate-limit` + süreç testleri | **TAMAMLANDI** | [S6d.md](archive/S6d.md) |
 | S6e | limiter yükü ölçümü, sıcak yol A/B, TSan kapanışı | **TAMAMLANDI** | [S6e.md](archive/S6e.md) |
 | S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | **TAMAMLANDI** | [S7a.md](archive/S7a.md) · [S7b.md](archive/S7b.md) · [S7c.md](archive/S7c.md) · [S7d.md](archive/S7d.md) · [S7e.md](archive/S7e.md) · [S7-plan.md](S7-plan.md) |
-| S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS (S8a–S8f) | S8a–S8b tamamlandı; S8c–S8f açık | [S8a.md](archive/S8a.md) · [S8b.md](archive/S8b.md) · [S8-plan.md](S8-plan.md) |
+| S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS (S8a–S8f) | S8a–S8c tamamlandı; S8d–S8f açık | [S8a.md](archive/S8a.md) · [S8b.md](archive/S8b.md) · [S8c.md](archive/S8c.md) · [S8-plan.md](S8-plan.md) |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
 | M2–M7 | Kuyruk, UI, eklenti, medya, Android, sürüm | | [roadmap-M2-M7.md](archive/roadmap-M2-M7.md) |
 
@@ -121,6 +122,10 @@ kesintiden sonra devam ettirilebilir indirmek; UI yok.
   libcurl C çerçevesindeki iki geri çağrı). Windows `ctest` 3/3 (262,6 s), Linux üç preset
   **PASSED** (26,9 dk, tidy 3 = baseline); yeni birim 50×, sınır entegrasyonu Windows/ASan/TSan
   30×, ASan birim 50× flake 0; beş mutasyonun beşi yakalandı. → [S8b.md](archive/S8b.md)
+- **S8c** — `HashVerifier` + `get --sha256` (yalnız SHA-256); taze tek akış/segmentli, devam eden ve
+  "zaten tamam" yolları aynı doğrulama kapısından; uyuşmazlık `checksum_mismatch` + çıkış 3 (dosya
+  korunur, sidecar silinir), devam eden uyuşmazlıkta tek sıfırdan deneme. Kanıt ve sapmalar:
+  [S8c.md](archive/S8c.md).
 
 ## S5b — tek akış devamı + ölçümler (TAMAMLANDI)
 
@@ -253,8 +258,8 @@ temiz. Tam tablo, sapmalar: [S7e.md](archive/S7e.md); ölçümler: [measurements
 
 1. **S8** — `HashVerifier` + hata modeli + CLI bayrakları + RSS; dilimler: S8a (plan + borç
    temizliği), S8b (hata modeli), S8c (`HashVerifier` + `--sha256`), S8d (kalan bayraklar +
-   maskeleme), S8e (RSS + yeniden ölçümler), S8f (M1 kapanışı). **S8a–S8b tamamlandı; sıradaki
-   S8c.** Ayrıntı ve kararlar: [S8-plan.md](S8-plan.md).
+   maskeleme), S8e (RSS + yeniden ölçümler), S8f (M1 kapanışı). **S8a–S8c tamamlandı; sıradaki
+   S8d.** Ayrıntı ve kararlar: [S8-plan.md](S8-plan.md).
 2. **M1 kapanış kararı** — L8 limiter ve checkpoint ek yükü için yeni ölçüm turu ya da kullanıcı
    kararıyla "kabul edilebilir belirsizlik" (S7e M1 tablosu, iv); S8e'de ele alınır.
 
@@ -316,9 +321,9 @@ sıra ısınma/önbellek etkisini ayırmaz). Ayrıntı ve metrik tablosu:
 ## S8 — ertelenenler
 
 Dilim eşlemesi (ayrıntı: [S8-plan.md](S8-plan.md)): **S8a tamamlandı (2026-12-09,
-[S8a.md](archive/S8a.md)), S8b tamamlandı (2026-12-10, [S8b.md](archive/S8b.md))**; S8c =
-`--sha256`; S8d = kalan bayraklar; S8e = RSS ve L8/checkpoint/retry ölçümleri; S8f = M1 kapanışı.
-Ev WAN koşusu kullanıcıdadır.
+[S8a.md](archive/S8a.md)), S8b tamamlandı (2026-12-10, [S8b.md](archive/S8b.md)), S8c
+tamamlandı (2026-12-11, [S8c.md](archive/S8c.md))**; S8d = kalan bayraklar; S8e = RSS ve
+L8/checkpoint/retry ölçümleri; S8f = M1 kapanışı. Ev WAN koşusu kullanıcıdadır.
 
 - [ ] Windows'a özel dosyalar (`storage_win32.cpp` vb.) Linux CI clang-tidy kapsamı dışında. (S8f)
 - [x] CI action sürümleri: `actions/checkout@v4`, `actions/cache@v4` ve `ilammy/msvc-dev-cmd@v1` Node 20
@@ -331,17 +336,23 @@ Ev WAN koşusu kullanıcıdadır.
       → `cli/src/help_text.h/.cpp`: `get`/`probe` için `-h/--help`, bayrak tablosu tek kaynak; tablo
       ayrıştırıcıya karşı test edilir (`SubcommandHelp.*`), çıkış 0/stdout. `--no-dynamic-split`
       "debugging/A-B only" olarak işaretli; çıkış kodu 3 S8c'ye bırakıldı.
-- [ ] `Last-Modified` 1 sn çözünürlük sınırı `--sha256` ile kapatılır. (S8c)
-- [ ] Elle "done büyütülmüş" sidecar'ı yalnız `--sha256` yakalar (yapısal doğrulama geçer). (S8c)
+- [x] `Last-Modified` 1 sn çözünürlük sınırı `--sha256` ile kapatılır. (S8c)
+      → `DownloadOptions::expected_sha256` + tamamlanma sonrası tek geçiş; taze, devam eden ve
+      "zaten tamam" yolları aynı kapıdan geçiyor (`CorrectHash...`, `AlreadyCompleteOutput...`).
+- [x] Elle "done büyütülmüş" sidecar'ı yalnız `--sha256` yakalar (yapısal doğrulama geçer). (S8c)
+      → `TamperedSidecarWithGrownDoneIsCaught`: bozulan önek ilk doğrulamada yakalanıyor, otomatik
+      sıfırdan deneme başarılı oluyor; `resume_note` dolu.
 - [ ] S8b'den devir: C ABI'ye indirme fonksiyonu eklenirse `detail::guard_entry` sarmalı **oraya da**
       konmalı; bugün üç C ABI fonksiyonu (`flowget_version_string`, `flowget_api_version`,
       `flowget_status_name`) tahsis yapmadığı için sarmal yok. (S8c, C ABI genişlerse)
 - [ ] S8b'den devir: `ProbeResult` için `out_of_memory` kanalı yok; probe'ta `bad_alloc` →
       `internal` + "out of memory" (CLI çıkış 1). Ayrı alan gerekirse `ProbeResult` genişletilir.
       (S8c/S8d)
-- [ ] S8b'den devir: `SingleStreamDownloader::download` doğrudan çağrılırsa exception sınırı yok;
+- [x] S8b'den devir: `SingleStreamDownloader::download` doğrudan çağrılırsa exception sınırı yok;
       bugünkü tüketiciler `Downloader`/`probe` üzerinden gidiyor. Yeni doğrudan tüketici eklenirse
       sarmal şart. (S8c'de gözden geçir)
+      → S8c yeni doğrudan tüketici eklemedi; hash kapısı `Downloader::download` içindeki mevcut
+      `guard_entry` sarmalının altında (`download_verified`). C ABI değişmedi.
 - [x] `run_get` karmaşıklığı 47: argüman ayrıştırmasını ayrı fonksiyona çıkar (S6e kapanış notu). (S8a)
       → `cli/src/get_args.cpp` ve `cli/src/probe_args.cpp` ayrıldı, `main.cpp` yalnız sonucu
       `DownloadOptions`'a çeviriyor; 24 birim testi (`GetArgs.*`, `ProbeArgs.*`) eski davranışı

@@ -184,3 +184,16 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
   çıkmadı; yeni `ErrorCode` değeri üretim switch'lerinde `default:` ile susturulunca Windows'ta
   yeşil kaldı. Enum değer sayısını testte `static_assert`le sabitle, `default:` kullanma ve testte
   `default:`suz switch bulundur. Kontrol: mutasyon (e) `error_test.cpp` C2338 ile düştü.
+- **2026-12-11 — Test istek sayısı tamamlanmış sidecar segmentini saymamalı:** Sidecar'da
+  `done == length` olan segment için veri isteği gitmez. Beklenen istek sayısını segment sayısından
+  değil eksik segmentlerden türet. Kontrol: `SecondMismatchIsFinal` 9 istek (2+1+2+4) bekler.
+- **2026-12-11 — Kullanılmayan test yardımcısı yalnız Clang'de build'i kırar:** MSVC `/W4`
+  `-Wunused-function` vermez; Clang `-Werror` verir. Her yardımcıyı en az bir testte kullan ve
+  commit öncesi `check_linux.ps1` koş. Kontrol: `read_file`/`preallocate_file` kaldırıldı, Linux
+  build yeşil.
+- **2026-12-11 — Yeni kaynak clang-tidy baseline'ını aşabilir:** Baseline'ı yükseltme; büyük
+  fonksiyonu böl, örtük genişleyen çarpmayı açık boyuta çevir. Kontrol: `hash_verifier.cpp`
+  bulguları 31→≤25 ve `size_t{1} << 20`; `check_linux` tidy `EXCEEDED` vermemeli.
+- **2026-12-11 — Hayatta kalan mutant eşdeğer olabilir:** Başarıda motor sidecar'ı zaten siliyor;
+  nihai `forget_sidecar` satırı testle ayrılamaz. Mutantı yakalatmak için testi zorlama; hangi
+  mevcut yolun satırı gereksiz kıldığını kanıtla. Kontrol: mutasyon (c) "eşdeğer" olarak belgelendi.

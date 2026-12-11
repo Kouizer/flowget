@@ -1,8 +1,9 @@
 # S8 planı — hash doğrulama, hata modeli, CLI bayrakları, RSS
 
-> Durum: **S8a–S8b tamamlandı** (2026-12-09/10, [S8a.md](archive/S8a.md),
-> [S8b.md](archive/S8b.md)); S8c–S8f açık. Bu dosya S8'in kapsamını, dilimlerini,
-> verilmiş kararları ve riskleri tutar. Dilim kapanışları `tasks/archive/` altına yazılır.
+> Durum: **S8a–S8c tamamlandı** (2026-12-09/11, [S8a.md](archive/S8a.md),
+> [S8b.md](archive/S8b.md), [S8c.md](archive/S8c.md)); S8d–S8f açık. Bu dosya S8'in
+> kapsamını, dilimlerini, verilmiş kararları ve riskleri tutar. Dilim kapanışları
+> `tasks/archive/` altına yazılır.
 
 ## 1. Kapsam ve dilimler
 
