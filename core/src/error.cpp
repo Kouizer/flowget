@@ -93,6 +93,11 @@ flowget_status to_flowget_status(ErrorCode code) {
 }
 
 ErrorCode classify(const DownloadSummary& summary) {
+    // The explicit mismatch flag wins over every HTTP/message rule below: the download itself
+    // succeeded, but the finished file is not the representation the caller asked for.
+    if (summary.checksum_mismatch) {
+        return ErrorCode::checksum_mismatch;
+    }
     // The exception boundary records std::bad_alloc this way; DownloadSummary gains no field.
     if (summary.message.starts_with(kOutOfMemoryMessage)) {
         return ErrorCode::out_of_memory;

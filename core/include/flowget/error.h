@@ -15,10 +15,10 @@ struct ProbeResult;
 // value must be added in both places or the build/test goes red.
 //
 // `out_of_memory` exists because the exception boundary maps `std::bad_alloc` onto it. `busy`,
-// `unknown` and the two producers reserved for later slices (`range_not_supported`,
-// `checksum_mismatch`) are part of the enum but not produced yet:
+// `unknown` and `range_not_supported` are part of the enum but not produced yet:
 //   - range_not_supported: a server that ignores Range falls back to one stream, not an error.
-//   - checksum_mismatch: S8c's `--sha256` gate.
+//   - checksum_mismatch: produced by the S8c post-download gate when `checksum_mismatch` is set.
+//     classify() checks that flag first, before the HTTP error table.
 enum class ErrorCode {
     ok = 0,
     invalid_argument,

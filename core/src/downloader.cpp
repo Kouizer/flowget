@@ -1,4 +1,5 @@
 #include <flowget/downloader.h>
+#include <flowget/hash_verifier.h>
 #include <flowget/probe.h>
 #include <flowget/resume_state.h>
 #include <flowget/segment_planner.h>
@@ -17,6 +18,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -403,6 +405,105 @@ DownloadSummary download_impl(HttpClient& client,
     return failure(HttpError::internal, "the resume attempt did not settle", connections);
 }
 
+// Post-download SHA-256 gate (S8c). It lives outside download_impl but inside the entry-point
+// exception boundary, so a failure while hashing (including std::bad_alloc) still becomes a normal
+// DownloadSummary. When no digest was requested this is a straight pass-through, which keeps the
+// pre-S8c behaviour byte-for-byte.
+DownloadSummary download_verified(HttpClient& client,
+                                  const DownloadOptions& options,
+                                  const ProgressCallback& on_progress,
+                                  const std::atomic<bool>* cancel) {
+    if (options.expected_sha256.empty()) {
+        return download_impl(client, options, on_progress, cancel);
+    }
+
+    const std::optional<std::string> expected = normalize_sha256_hex(options.expected_sha256);
+    if (!expected.has_value()) {
+        // A caller bug, caught before any request. HttpError::invalid_url is the existing channel
+        // that classify() maps onto ErrorCode::invalid_argument; the message wins in describe_error.
+        return failure(HttpError::invalid_url,
+                       "the expected SHA-256 must be exactly 64 hexadecimal characters",
+                       0);
+    }
+
+    const int connections = std::clamp(options.connections, 1, kMaxConnections);
+    DownloadSummary summary = download_impl(client, options, on_progress, cancel);
+    if (!summary.ok()) {
+        // The download failed (or was cancelled) before there was a file to verify.
+        return summary;
+    }
+
+    if (options.on_verifying) {
+        options.on_verifying();
+    }
+
+    // Returns true when the file matches. A cancellation or read error is turned into a finished
+    // summary so the caller cannot mistake it for "verified"; `summary` is updated in both cases.
+    enum class Gate { match, mismatch, failed };
+    const auto verify = [&](DownloadSummary& target) -> Gate {
+        std::int64_t bytes_read = 0;
+        const VerifyResult result =
+            verify_file_sha256(options.output_path, *expected, cancel, &bytes_read);
+        target.actual_sha256 = result.actual_hex;
+        switch (result.status) {
+        case VerifyStatus::match:
+            target.checksum_verified = true;
+            return Gate::match;
+        case VerifyStatus::mismatch:
+            return Gate::mismatch;
+        case VerifyStatus::cancelled:
+            target = aborted();
+            return Gate::failed;
+        case VerifyStatus::io:
+            target = failure(HttpError::io, result.message, connections);
+            return Gate::failed;
+        }
+        target = failure(HttpError::internal, "the hash verifier returned no status", connections);
+        return Gate::failed;
+    };
+
+    const Gate first = verify(summary);
+    if (first == Gate::match || first == Gate::failed) {
+        return summary;
+    }
+
+    if (summary.resumed) {
+        // A resumed output trusted bytes from disk; a mismatch may therefore be a stale or corrupt
+        // prefix rather than the server. Give it exactly one clean attempt.
+        std::string removal_error;
+        if (!detail::remove_file(options.output_path, removal_error)) {
+            return failure(HttpError::io,
+                           "cannot remove the corrupted output before restarting: " + removal_error,
+                           connections);
+        }
+        forget_sidecar(resume_sidecar_path(options.output_path));
+
+        DownloadOptions retry_options = options;
+        retry_options.resume = false;
+        DownloadSummary retry = download_impl(client, retry_options, on_progress, cancel);
+        if (!retry.ok()) {
+            return retry;
+        }
+        const Gate second = verify(retry);
+        if (second == Gate::match) {
+            retry.resume_note = "checksum mismatch after resume; restarted from zero";
+            return retry;
+        }
+        if (second == Gate::failed) {
+            return retry;
+        }
+        summary = std::move(retry);
+    }
+
+    // Final mismatch: keep the file for inspection, remove the now-misleading sidecar.
+    forget_sidecar(resume_sidecar_path(options.output_path));
+    summary.checksum_mismatch = true;
+    summary.checksum_verified = false;
+    summary.message = "SHA-256 mismatch: expected " + *expected + ", got " + summary.actual_sha256 +
+                      " (the file was kept for inspection: " + options.output_path + ")";
+    return summary;
+}
+
 } // namespace
 
 // The only exception boundary of the download entry point (ADR-0002). A throwing user callback on
@@ -411,7 +512,7 @@ DownloadSummary download_impl(HttpClient& client,
 DownloadSummary Downloader::download(const DownloadOptions& options,
                                      const ProgressCallback& on_progress,
                                      const std::atomic<bool>* cancel) {
-    return detail::guard_entry([&] { return download_impl(client_, options, on_progress, cancel); },
+    return detail::guard_entry([&] { return download_verified(client_, options, on_progress, cancel); },
                                [](bool out_of_memory, const std::string& detail) {
                                    return detail::download_failure(out_of_memory, detail);
                                });
