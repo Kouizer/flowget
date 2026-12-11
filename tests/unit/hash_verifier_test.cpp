@@ -11,7 +11,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -60,11 +59,6 @@ std::string to_utf8(const std::filesystem::path& path) {
 void write_file(const std::filesystem::path& path, std::string_view contents) {
     std::ofstream file{path, std::ios::binary | std::ios::trunc};
     file.write(contents.data(), static_cast<std::streamsize>(contents.size()));
-}
-
-std::string read_file(const std::string& utf8_path) {
-    std::ifstream file{from_utf8(utf8_path), std::ios::binary};
-    return std::string{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
 }
 
 TEST(HashVerifier, Sha256KnownVectors) {
