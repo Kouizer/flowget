@@ -50,6 +50,7 @@ std::string get_help_text(std::string_view program_name) {
             "  0    success\n"
             "  1    download failed (network, HTTP, disk or internal error)\n"
             "  2    usage error\n"
+            "  3    checksum mismatch (the file was kept for inspection)\n"
             "  130  interrupted (Ctrl+C); rerun the same command to continue\n"
             "\n"
             "Example:\n";

@@ -12,7 +12,7 @@ int exit_code_for(ErrorCode code) {
         // 128 + SIGINT, the shell convention for "terminated by Ctrl+C".
         return 130;
     case ErrorCode::checksum_mismatch:
-        // Defined for S8c; no path produces it yet.
+        // The post-download S8c gate kept the file for inspection.
         return 3;
     case ErrorCode::invalid_argument:
     case ErrorCode::out_of_memory:

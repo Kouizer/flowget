@@ -1,5 +1,6 @@
 #include "get_args.h"
 
+#include <flowget/hash_verifier.h>
 #include <flowget/segment_planner.h>
 
 #include "arg_values.h"
@@ -10,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -92,6 +94,16 @@ GetParseResult parse_get_args(const std::vector<std::string>& args) {
             // 0 means unlimited; the engine treats a null limiter as "no limiting".
             options.rate_limiter =
                 rate == 0 ? nullptr : std::make_shared<flowget::RateLimiter>(rate);
+        } else if (arg == "--sha256") {
+            std::string value;
+            if (!next_value(value)) {
+                return fail(missing_value(), false);
+            }
+            const std::optional<std::string> normalized = flowget::normalize_sha256_hex(value);
+            if (!normalized.has_value()) {
+                return fail("--sha256 expects exactly 64 hexadecimal characters", false);
+            }
+            options.expected_sha256 = *normalized;
         } else if (arg == "--user-agent") {
             if (!next_value(options.user_agent)) {
                 return fail(missing_value(), false);

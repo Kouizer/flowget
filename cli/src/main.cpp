@@ -116,10 +116,11 @@ int download_with_cancel(const flowget::DownloadOptions& options) {
                      "note: ranged download failed (%s); saved over a single connection\n",
                      summary.fallback_reason.c_str());
     }
-    std::printf("saved %" PRId64 " bytes to %s using %d connection(s)\n",
+    std::printf("saved %" PRId64 " bytes to %s using %d connection(s)%s\n",
                 summary.bytes_written,
                 options.output_path.c_str(),
-                summary.connections);
+                summary.connections,
+                summary.checksum_verified ? " (sha256 verified)" : "");
     return 0;
 }
 
@@ -149,6 +150,12 @@ int run_get(const std::vector<std::string>& args) {
             stderr, "Resuming from %.1f MiB\n", static_cast<double>(bytes) / (1024.0 * 1024.0));
         std::fflush(stderr);
     };
+    if (!options.expected_sha256.empty()) {
+        options.on_verifying = [] {
+            std::fprintf(stderr, "Verifying SHA-256...\n");
+            std::fflush(stderr);
+        };
+    }
 
     return download_with_cancel(options);
 }

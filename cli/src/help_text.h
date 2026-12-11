@@ -15,7 +15,7 @@ struct FlagHelp {
     std::string_view description;
 };
 
-inline constexpr std::array<FlagHelp, 8> kGetFlags = {{
+inline constexpr std::array<FlagHelp, 9> kGetFlags = {{
     {"-o, --output <file>", "Destination path (UTF-8)"},
     {"--connections <n>",
      "Concurrent connections, 1-64 (default: 8); 1 skips probing and downloads over "
@@ -27,6 +27,9 @@ inline constexpr std::array<FlagHelp, 8> kGetFlags = {{
      "e.g. 512K, 2M); 0 means unlimited (default)"},
     {"--user-agent <ua>", "User-Agent header (default: FlowGet/0.1.0)"},
     {"--header \"Name: v\"", "Extra request header; repeatable"},
+    {"--sha256 <hex>",
+     "Verify the finished file against this SHA-256 (64 hex digits); a mismatch exits with "
+     "code 3"},
     {"-h, --help", "Print this help and exit"},
 }};
 
