@@ -71,8 +71,10 @@ TEST(SubcommandHelp, GetHelpTextIsComplete) {
     EXPECT_NE(text.find("Exit codes:"), std::string::npos);
     EXPECT_NE(text.find("130"), std::string::npos);
     EXPECT_NE(text.find("https://example.org/file.iso"), std::string::npos);
-    // Exit code 3 belongs to S8c and must not be promised yet.
-    EXPECT_EQ(text.find("  3    "), std::string::npos);
+    // S8c: the hash gate is documented, including its exit code.
+    EXPECT_NE(text.find("--sha256"), std::string::npos);
+    EXPECT_NE(text.find("  3    "), std::string::npos);
+    EXPECT_NE(text.find("checksum mismatch"), std::string::npos);
 }
 
 TEST(SubcommandHelp, ProbeHelpTextIsComplete) {
@@ -84,7 +86,9 @@ TEST(SubcommandHelp, ProbeHelpTextIsComplete) {
     }
     EXPECT_NE(text.find("Exit codes:"), std::string::npos);
     EXPECT_NE(text.find("https://example.org/file.iso"), std::string::npos);
+    // `probe` has no hash flag; the exit-code 3 line stays get-only.
     EXPECT_EQ(text.find("  3    "), std::string::npos);
+    EXPECT_EQ(text.find("--sha256"), std::string::npos);
 }
 
 TEST(SubcommandHelp, GetHelpTableMatchesTheParser) {

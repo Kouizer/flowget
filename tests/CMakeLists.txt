@@ -42,6 +42,7 @@ add_executable(flowget_unit_tests
                unit/probe_args_test.cpp
                unit/subcommand_help_test.cpp
                unit/error_test.cpp
+               unit/hash_verifier_test.cpp
                support/temp_dir.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/get_args.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/probe_args.cpp
@@ -72,6 +73,7 @@ add_executable(flowget_integration_tests
                integration/resume_download_test.cpp
                integration/stall_test.cpp
                integration/error_boundary_test.cpp
+               integration/hash_integration_test.cpp
                support/http_test_server.cpp
                support/temp_dir.cpp)
 # core/src is on the include path for the internal test seams that are not public API: file_replace.h
@@ -95,6 +97,7 @@ if(FLOWGET_BUILD_CLI)
                    integration/process_rate_limit_test.cpp
                    integration/process_dynamic_split_test.cpp
                    integration/process_error_exit_test.cpp
+                   integration/process_hash_test.cpp
                    support/child_process.cpp
                    support/http_test_server.cpp
                    support/temp_dir.cpp)

@@ -11,6 +11,7 @@ add_library(
     src/probe.cpp
     src/segment_planner.cpp
     src/sha256.cpp
+    src/hash_verifier.cpp
     src/download.cpp
     src/error.cpp
     src/single_stream_download.cpp

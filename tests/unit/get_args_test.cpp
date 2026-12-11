@@ -36,7 +36,10 @@ TEST(GetArgs, ParsesEveryFlag) {
                                                            "--header",
                                                            "X-One: 1",
                                                            "--header",
-                                                           "X-Two:2"}));
+                                                           "X-Two:2",
+                                                           "--sha256",
+                                                           "BA7816BF8F01CFEA414140DE5DAE2223B00361"
+                                                           "A396177A9CB410FF61F20015AD"}));
 
     ASSERT_TRUE(result.ok) << result.error;
     EXPECT_EQ(result.args.url, "https://example.test/f.bin");
@@ -50,6 +53,9 @@ TEST(GetArgs, ParsesEveryFlag) {
     ASSERT_EQ(result.args.options.headers.size(), 2U);
     EXPECT_EQ(result.args.options.headers.at("X-One"), "1");
     EXPECT_EQ(result.args.options.headers.at("X-Two"), "2");
+    // The parser normalises the digest once; core never sees an uppercase form.
+    EXPECT_EQ(result.args.options.expected_sha256,
+              "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 }
 
 TEST(GetArgs, DefaultsMatchDownloadOptions) {
@@ -126,7 +132,8 @@ TEST(GetArgs, DoubleDashIsUnknown) {
 
 TEST(GetArgs, MissingValueIsReportedForEveryValueFlag) {
     for (const std::string& flag :
-         {"-o", "--output", "--connections", "--rate-limit", "--user-agent", "--header"}) {
+         {"-o", "--output", "--connections", "--rate-limit", "--user-agent", "--header",
+          "--sha256"}) {
         const GetParseResult result = parse_get_args(get_argv({"url", flag}));
         EXPECT_FALSE(result.ok) << flag;
         EXPECT_EQ(result.error, "missing value after " + flag) << flag;

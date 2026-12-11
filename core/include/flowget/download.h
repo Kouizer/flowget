@@ -51,6 +51,14 @@ struct DownloadOptions {
     // RateLimiter(0) both mean "unlimited"; the engines treat them identically. The limiter is
     // global to the download: retry waits do not consume tokens.
     std::shared_ptr<RateLimiter> rate_limiter;
+    // Expected SHA-256 of the finished file (S8c). Empty means "do not verify". A non-empty value
+    // must already be normalised (64 lowercase hex digits); Downloader rejects anything else with
+    // `invalid_argument` before issuing a request.
+    std::string expected_sha256;
+    // Called once right before the post-download hash check starts. It exists so the CLI can print
+    // its "verifying" line at the right moment; the verification itself stays in core (one code
+    // path for single-stream, segmented and already-complete outputs).
+    std::function<void()> on_verifying;
 };
 
 struct DownloadProgress {
@@ -86,6 +94,13 @@ struct DownloadSummary {
     std::int64_t resumed_from_bytes = 0;
     // Why a sidecar was ignored, or why the attempt restarted from zero. Empty on a clean run.
     std::string resume_note;
+    // True when the expected SHA-256 was supplied and the finished file matched it (S8c).
+    bool checksum_verified = false;
+    // True when the expected SHA-256 was supplied and the finished file did not match it. `message`
+    // is filled and `classify` returns ErrorCode::checksum_mismatch before the HTTP table.
+    bool checksum_mismatch = false;
+    // Actual digest of the finished file, lowercase hex. Empty when no verification ran.
+    std::string actual_sha256;
 
     [[nodiscard]] bool ok() const {
         return http.ok() && message.empty();
