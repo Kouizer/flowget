@@ -1,70 +1,122 @@
 #include "probe_args.h"
 
 #include "arg_values.h"
+#include "help_text.h"
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace flowget::cli {
 
-ProbeParseResult parse_probe_args(const std::vector<std::string>& args) {
+namespace {
+
+// Same shape as the get parser: the table maps a spelling to an id, and one small handler per id
+// keeps parse_probe_args a lookup + dispatch loop (S8d step 0).
+struct ProbeParser {
+    const std::vector<std::string>& args;
     ProbeParseResult result;
-    flowget::ProbeOptions& options = result.args.options;
     std::string url;
+    std::size_t index = 2;
 
-    const auto fail = [&result](std::string message, bool show_usage) {
-        result.error = std::move(message);
-        result.show_usage = show_usage;
-        return std::move(result);
-    };
+    [[nodiscard]] bool next_value(std::string& target) {
+        if (index + 1 >= args.size()) {
+            return false;
+        }
+        target = args[++index];
+        return true;
+    }
+};
 
-    for (std::size_t index = 2; index < args.size(); ++index) {
-        const std::string_view arg = args[index];
-        const auto next_value = [&](std::string& target) {
-            if (index + 1 >= args.size()) {
-                return false;
+bool fail(ProbeParser& parser, std::string message, bool show_usage) {
+    parser.result.error = std::move(message);
+    parser.result.show_usage = show_usage;
+    return false;
+}
+
+std::string missing_value(std::string_view arg) {
+    return "missing value after " + std::string{arg};
+}
+
+bool parse_user_agent(ProbeParser& parser, std::string_view arg) {
+    if (!parser.next_value(parser.result.args.options.user_agent)) {
+        return fail(parser, missing_value(arg), false);
+    }
+    return true;
+}
+
+bool parse_header(ProbeParser& parser, std::string_view arg) {
+    std::string header;
+    if (!parser.next_value(header)) {
+        return fail(parser, missing_value(arg), false);
+    }
+    if (!add_header(parser.result.args.options.headers, header)) {
+        return fail(parser, "--header expects \"Name: value\"", false);
+    }
+    return true;
+}
+
+bool parse_help(ProbeParser& parser) {
+    parser.result.ok = true;
+    parser.result.help = true;
+    return true;
+}
+
+bool apply_probe_flag(ProbeParser& parser, ProbeFlagId id, std::string_view arg) {
+    switch (id) {
+    case ProbeFlagId::help:
+        return parse_help(parser);
+    case ProbeFlagId::user_agent:
+        return parse_user_agent(parser, arg);
+    case ProbeFlagId::header:
+        return parse_header(parser, arg);
+    }
+    return false; // unreachable: the switch covers every ProbeFlagId value
+}
+
+bool parse_positional(ProbeParser& parser, std::string_view arg) {
+    if (!parser.url.empty()) {
+        return fail(parser, "only one URL is accepted per invocation", false);
+    }
+    parser.url = std::string{arg};
+    return true;
+}
+
+} // namespace
+
+ProbeParseResult parse_probe_args(const std::vector<std::string>& args) {
+    ProbeParser parser{args};
+
+    for (; parser.index < args.size(); ++parser.index) {
+        const std::string_view arg = args[parser.index];
+        if (!arg.empty() && arg.front() != '-') {
+            if (!parse_positional(parser, arg)) {
+                return std::move(parser.result);
             }
-            target = args[++index];
-            return true;
-        };
-        const auto missing_value = [&arg]() { return "missing value after " + std::string{arg}; };
-
-        if (arg == "-h" || arg == "--help") {
-            result.ok = true;
-            result.help = true;
-            return result;
+            continue;
         }
 
-        if (arg == "--user-agent") {
-            if (!next_value(options.user_agent)) {
-                return fail(missing_value(), false);
-            }
-        } else if (arg == "--header") {
-            std::string header;
-            if (!next_value(header)) {
-                return fail(missing_value(), false);
-            }
-            if (!add_header(options.headers, header)) {
-                return fail("--header expects \"Name: value\"", false);
-            }
-        } else if (!arg.empty() && arg.front() == '-') {
-            return fail("unknown option " + std::string{arg}, false);
-        } else if (url.empty()) {
-            url = arg;
-        } else {
-            return fail("only one URL is accepted per invocation", false);
+        const std::optional<ProbeFlagId> id = lookup_probe_flag(arg);
+        if (!id.has_value()) {
+            static_cast<void>(fail(parser, "unknown option " + std::string{arg}, false));
+            return std::move(parser.result);
+        }
+        if (!apply_probe_flag(parser, *id, arg) || parser.result.help) {
+            return std::move(parser.result);
         }
     }
 
-    if (url.empty()) {
-        return fail("probe requires a URL", true);
+    if (parser.url.empty()) {
+        static_cast<void>(fail(parser, "probe requires a URL", true));
+        return std::move(parser.result);
     }
 
-    result.args.url = std::move(url);
-    result.ok = true;
-    return result;
+    parser.result.args.url = std::move(parser.url);
+    parser.result.ok = true;
+    return std::move(parser.result);
 }
 
 } // namespace flowget::cli

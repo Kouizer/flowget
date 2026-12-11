@@ -2,6 +2,8 @@
 #define FLOWGET_CLI_HELP_TEXT_H
 
 #include <array>
+#include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -14,6 +16,76 @@ struct FlagHelp {
     std::string_view spelling;
     std::string_view description;
 };
+
+// Parse-side view of the same flags: one row per accepted spelling (aliases repeat the id). Keeping
+// it next to the help table means a new flag has one obvious place to be registered, and the
+// parsers become a small lookup + one handler per id instead of a long if/else chain.
+enum class GetFlagId {
+    help,
+    output,
+    connections,
+    no_resume,
+    no_dynamic_split,
+    rate_limit,
+    sha256,
+    user_agent,
+    header,
+};
+
+enum class ProbeFlagId {
+    help,
+    user_agent,
+    header,
+};
+
+struct GetFlagName {
+    std::string_view spelling;
+    GetFlagId id;
+};
+
+struct ProbeFlagName {
+    std::string_view spelling;
+    ProbeFlagId id;
+};
+
+inline constexpr std::array<GetFlagName, 11> kGetFlagNames = {{
+    {"-h", GetFlagId::help},
+    {"--help", GetFlagId::help},
+    {"-o", GetFlagId::output},
+    {"--output", GetFlagId::output},
+    {"--connections", GetFlagId::connections},
+    {"--no-resume", GetFlagId::no_resume},
+    {"--no-dynamic-split", GetFlagId::no_dynamic_split},
+    {"--rate-limit", GetFlagId::rate_limit},
+    {"--sha256", GetFlagId::sha256},
+    {"--user-agent", GetFlagId::user_agent},
+    {"--header", GetFlagId::header},
+}};
+
+inline constexpr std::array<ProbeFlagName, 4> kProbeFlagNames = {{
+    {"-h", ProbeFlagId::help},
+    {"--help", ProbeFlagId::help},
+    {"--user-agent", ProbeFlagId::user_agent},
+    {"--header", ProbeFlagId::header},
+}};
+
+[[nodiscard]] constexpr std::optional<GetFlagId> lookup_get_flag(std::string_view arg) {
+    for (const GetFlagName& candidate : kGetFlagNames) {
+        if (candidate.spelling == arg) {
+            return candidate.id;
+        }
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] constexpr std::optional<ProbeFlagId> lookup_probe_flag(std::string_view arg) {
+    for (const ProbeFlagName& candidate : kProbeFlagNames) {
+        if (candidate.spelling == arg) {
+            return candidate.id;
+        }
+    }
+    return std::nullopt;
+}
 
 inline constexpr std::array<FlagHelp, 9> kGetFlags = {{
     {"-o, --output <file>", "Destination path (UTF-8)"},
