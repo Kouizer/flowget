@@ -197,3 +197,9 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
 - **2026-12-11 — Hayatta kalan mutant eşdeğer olabilir:** Başarıda motor sidecar'ı zaten siliyor;
   nihai `forget_sidecar` satırı testle ayrılamaz. Mutantı yakalatmak için testi zorlama; hangi
   mevcut yolun satırı gereksiz kıldığını kanıtla. Kontrol: mutasyon (c) "eşdeğer" olarak belgelendi.
+- **2026-12-11 — Biçim yalnız pre-commit'te denetleniyor:** Windows build ve `check_linux.ps1`
+  clang-format koşmaz; temiz görünen commit'i hook yeniden biçimlendirebilir. `git add -A` sonrası
+  pre-commit iki kez koşulmadan "bitti" deme. Kontrol: `c84368b` biçim commit'i, iki temiz koşu.
+- **2026-12-11 — Elle `cl` derlemesi köke `.obj` bırakır:** Çalışma dizini repo köküyse nesne
+  dosyaları `build/` yerine köke düşer ve `git add -A` onları sahneleyebilir. `/Fo:build\...`
+  kullan veya `build\` içinden derle. Kontrol: commit öncesi `git status` içinde `.obj/.pdb` yok.

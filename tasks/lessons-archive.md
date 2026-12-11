@@ -957,3 +957,17 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   "(c) #8 düşmeli" beklentisi gerçekleşmedi; sahte bir test yeşili üretilmedi.
 - Tekrarını önleyen kontrol: bir mutant hayatta kalırsa önce hangi mevcut yolun satırı gereksiz
   kıldığı yazılır; testi mutasyonu yakalasın diye zorlamak yerine eşdeğerlik kanıtlanır.
+
+### 2026-12-11 — S8c commit'leri clang-format temiz değildi; deneme derlemesi köke `.obj` bıraktı
+
+- Belirti: S8c kod commit'lerinden sonra `py -m pre_commit run --all-files` 6 dosyayı yeniden
+  biçimlendirdi; ayrıca `git add -A` repo kökündeki 7 `.obj/.pdb` dosyasını sahneledi (raporda
+  "large file" kontrolünden geçecekti).
+- Kök neden: Windows build ve `check_linux.ps1` clang-format çalıştırmıyor; biçim yalnız pre-commit
+  aşamasında denetleniyor. Tek kullanımlık `cl` ölçüm derlemesi `build/` çalışma dizini yerine repo
+  kökünden çağrıldığı için nesne dosyaları köke düştü.
+- Düzeltme: artıklar silindi (`git rm --cached` + dosya silme), biçim ayrı commit'lendi
+  (`c84368b`); kirli ağaçta iki kez pre-commit koşuldu ve ikisi de 8/8 geçti.
+- Tekrarını önleyen kontrol: kod commit'inden önce `git add -A` sonrası pre-commit mutlaka koşulur;
+  elle `cl` çağrılarında `/Fo:build\...` verilir veya çalışma dizini `build\` yapılır; `git status`
+  içinde `.obj/.pdb` görünürse commit'lenmez.

@@ -35,6 +35,8 @@
 | 3 | CLI `get --sha256`, yardım, çıkış 3 | `fe82706` |
 | — | Linux'un bulduğu kullanılmayan test yardımcıları | `e6d2174`, `8ade4d6` |
 | — | clang-tidy baseline düzeltmesi (karmaşıklık + genişleme) | `4d0da2f` |
+| — | pre-commit clang-format farkları (biçim only) | `c84368b` |
+| — | Kapanış dokümanları (bu dosya, todo, dersler) | `f6ad456` |
 
 ## 3. Kanıt
 
@@ -59,7 +61,7 @@
 | Yeni entegrasyon 30× Windows | 30/30 |
 | Yeni süreç 30× Windows | 30/30 |
 | Linux tekrarları (ASan/TSan) | ASan: birim 50/50, entegrasyon 30/30, süreç 30/30; TSan: entegrasyon 20/20, süreç 20/20; **flake 0** |
-| pre-commit (temiz ağaçta iki kez) | TBD |
+| pre-commit (temiz ağaçta iki kez) | **İki koşu da 8/8 Passed** (`build/precommit_s8c_2.log`, `3.log`); ilk koşu `.obj/.pdb` artıklarını ve biçim farklarını yakaladı, ikisi de düzeltildi |
 | `build/windows-x64/tests/tmp` | Kesilen kırmızı/mutasyon koşularından **23 dosya / 143.657.278 bayt** kaldı; temizlendikten sonra tam `ctest` sonrası **0 dosya / 0 bayt**. Nihai tam `ctest` sonrası yine **0 dosya / 0 bayt**; depo kökü `tmp\` yok. |
 | Doğrulama maliyeti (bilgi) | 256 MiB (268.435.456 bayt) dosyada yalnız `verify_file_sha256`: medyan **187,1 ms** (5 koşu, 185,2–189,0 ms) → **~1,43 GB/s**. Debug preset + `/Od` döngü, OpenSSL optimize; `build/s8c_verify_bench.log`. |
 
@@ -94,6 +96,10 @@ Tüm mutasyonlar geri alındı; her birinden sonra `git diff --stat` boştu. (c)
   sınıfına düşer). Bu, doğrudan core kullanıcısı için ek güvenliktir; CLI zaten normalize eder.
 - Linux kapısı iki gerçek sorun buldu: kullanılmayan test yardımcıları (yalnız Clang) ve clang-tidy
   baseline aşımı. İkisi de kök nedenden düzeltildi; baseline yükseltilmedi.
+- Biçim kapısı commit sonrasında yakaladı: Windows build ve `check_linux.ps1` clang-format
+  koşmadığı için ilk S8c kod commit'leri biçim farkı taşıyordu; ayrı `c84368b` ile düzeltildi.
+  Ölçüm derlemesinin köke bıraktığı `.obj/.pdb` artıkları commit'lenmeden silindi (ilk pre-commit
+  koşusu yakaladı).
 - Ev WAN koşusu kullanıcıdadır; S8c'yi bloklamaz.
 
 ## 5. Sıradaki adım
