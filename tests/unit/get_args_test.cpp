@@ -131,9 +131,13 @@ TEST(GetArgs, DoubleDashIsUnknown) {
 }
 
 TEST(GetArgs, MissingValueIsReportedForEveryValueFlag) {
-    for (const std::string& flag :
-         {"-o", "--output", "--connections", "--rate-limit", "--user-agent", "--header",
-          "--sha256"}) {
+    for (const std::string& flag : {"-o",
+                                    "--output",
+                                    "--connections",
+                                    "--rate-limit",
+                                    "--user-agent",
+                                    "--header",
+                                    "--sha256"}) {
         const GetParseResult result = parse_get_args(get_argv({"url", flag}));
         EXPECT_FALSE(result.ok) << flag;
         EXPECT_EQ(result.error, "missing value after " + flag) << flag;

@@ -1,5 +1,4 @@
 #include <flowget/hash_verifier.h>
-
 #include <flowget/storage.h>
 
 #include <algorithm>
@@ -155,7 +154,8 @@ VerifyResult verify_file_sha256(const std::string& path_utf8,
     FileOffset size = 0;
     const StorageResult sized = storage->size(size);
     if (!sized.ok()) {
-        return io_failure("cannot query the size of \"" + path_utf8 + "\": " + storage_reason(sized));
+        return io_failure("cannot query the size of \"" + path_utf8 +
+                          "\": " + storage_reason(sized));
     }
     if (size < 0) {
         return io_failure("\"" + path_utf8 + "\" has an invalid size");

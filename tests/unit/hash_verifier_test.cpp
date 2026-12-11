@@ -22,10 +22,10 @@ namespace {
 using flowget::HashVerifier;
 using flowget::normalize_sha256_hex;
 using flowget::Sha256;
+using flowget::verify_file_sha256;
 using flowget::VerifyOutcome;
 using flowget::VerifyResult;
 using flowget::VerifyStatus;
-using flowget::verify_file_sha256;
 using flowget::test::TempDir;
 
 constexpr const char* kEmptyDigest =
@@ -102,8 +102,7 @@ TEST(HashVerifier, ChunkingDoesNotChangeTheDigest) {
 }
 
 TEST(HashVerifier, NormalizeAcceptsBothCasesAndRejectsGarbage) {
-    const std::string upper =
-        "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD";
+    const std::string upper = "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD";
     EXPECT_EQ(normalize_sha256_hex(upper), std::string{kAbcDigest});
 
     // Exactly 63/65 digits, surrounding whitespace, a prefix, and a non-hex letter.
@@ -155,8 +154,8 @@ TEST(HashVerifier, VerifyFileHonoursCancelAndMissingFile) {
     EXPECT_EQ(bytes_read, 0);
 
     cancel = false;
-    result = verify_file_sha256(to_utf8(temp.path() / "missing.bin"), digest_of(payload), nullptr,
-                                &bytes_read);
+    result = verify_file_sha256(
+        to_utf8(temp.path() / "missing.bin"), digest_of(payload), nullptr, &bytes_read);
     EXPECT_EQ(result.status, VerifyStatus::io);
     EXPECT_FALSE(result.message.empty());
 }
@@ -165,15 +164,13 @@ TEST(HashVerifier, VerifyFileWorksWithNonAsciiPath) {
     // Turkish, CJK and an emoji in one name: on Windows a narrow std::string path would be
     // interpreted in the ANSI code page and open a different file (S3 decision).
     const TempDir temp;
-    const std::filesystem::path path =
-        temp.path() / from_utf8("ölçü-\u6d4b\u8bd5-\U0001F4E5.bin");
+    const std::filesystem::path path = temp.path() / from_utf8("ölçü-\u6d4b\u8bd5-\U0001F4E5.bin");
     const std::string payload = "non-ascii path payload";
     write_file(path, payload);
 
     const std::string expected = digest_of(payload);
     std::int64_t bytes_read = 0;
-    const VerifyResult result =
-        verify_file_sha256(to_utf8(path), expected, nullptr, &bytes_read);
+    const VerifyResult result = verify_file_sha256(to_utf8(path), expected, nullptr, &bytes_read);
     EXPECT_EQ(result.status, VerifyStatus::match);
     EXPECT_EQ(result.actual_hex, expected);
     EXPECT_EQ(bytes_read, static_cast<std::int64_t>(payload.size()));

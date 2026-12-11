@@ -133,8 +133,7 @@ ResumeState complete_state(const std::string& url, std::int64_t total) {
     state.etag = kEtag;
     state.last_modified = kLastModified;
     const std::int64_t half = total / 2;
-    state.segments = {ResumeSegment{0, half, half},
-                      ResumeSegment{half, total, total - half}};
+    state.segments = {ResumeSegment{0, half, half}, ResumeSegment{half, total, total - half}};
     return state;
 }
 
@@ -150,8 +149,7 @@ ResumeState partial_state(const std::string& url, std::int64_t total, std::int64
 }
 
 void write_sidecar(const std::string& output_path, const ResumeState& state) {
-    write_file(flowget::resume_sidecar_path(output_path),
-               flowget::serialize_resume_state(state));
+    write_file(flowget::resume_sidecar_path(output_path), flowget::serialize_resume_state(state));
 }
 
 bool sidecar_exists(const std::string& output_path) {
@@ -164,8 +162,7 @@ TEST(HashIntegration, CorrectHashPassesOnSingleStreamAndSegmented) {
 
     for (const int connections : {1, 8}) {
         SCOPED_TRACE(connections == 1 ? "single stream" : "segmented");
-        HttpTestServer server(
-            [&payload](const Request&) { return ranged_response(payload); });
+        HttpTestServer server([&payload](const Request&) { return ranged_response(payload); });
 
         const TempDir temp;
         DownloadOptions options;
@@ -263,7 +260,8 @@ TEST(HashIntegration, AlreadyCompleteOutputIsVerifiedToo) {
     Downloader downloader{client};
 
     // A complete sidecar is verified without any network request.
-    write_sidecar(output_path, complete_state(options.url, static_cast<std::int64_t>(payload.size())));
+    write_sidecar(output_path,
+                  complete_state(options.url, static_cast<std::int64_t>(payload.size())));
     DownloadSummary summary = downloader.download(options);
     EXPECT_TRUE(summary.ok()) << flowget::describe_error(summary);
     EXPECT_TRUE(summary.checksum_verified);
@@ -273,7 +271,8 @@ TEST(HashIntegration, AlreadyCompleteOutputIsVerifiedToo) {
     // Corrupt one byte but keep the size and the completed sidecar: the first verification fails,
     // and because the output counts as resumed, the gate deletes both and restarts from zero once.
     corrupt_byte(output_path, static_cast<std::int64_t>(payload.size() / 2));
-    write_sidecar(output_path, complete_state(options.url, static_cast<std::int64_t>(payload.size())));
+    write_sidecar(output_path,
+                  complete_state(options.url, static_cast<std::int64_t>(payload.size())));
     summary = downloader.download(options);
     EXPECT_TRUE(summary.ok()) << flowget::describe_error(summary);
     EXPECT_TRUE(summary.checksum_verified);
@@ -285,9 +284,8 @@ TEST(HashIntegration, AlreadyCompleteOutputIsVerifiedToo) {
 TEST(HashIntegration, ResumeWithCorruptedPrefixRecoversFromZero) {
     const std::string payload = make_payload(kPayloadSize);
     const std::string expected = hash_of(payload);
-    HttpTestServer server([&payload](const Request&) {
-        return ranged_response(payload, 8 * kMiB);
-    });
+    HttpTestServer server(
+        [&payload](const Request&) { return ranged_response(payload, 8 * kMiB); });
 
     const TempDir temp;
     const std::string output_path = to_utf8(temp.path() / "resume.bin");
@@ -303,7 +301,8 @@ TEST(HashIntegration, ResumeWithCorruptedPrefixRecoversFromZero) {
     // Cancel the first run after it has written something: a partial file plus its sidecar remain.
     std::atomic<bool> cancel{false};
     const DownloadSummary partial = downloader.download(
-        options, [&cancel](const DownloadProgress& progress) {
+        options,
+        [&cancel](const DownloadProgress& progress) {
             if (progress.bytes_written > 0) {
                 cancel.store(true, std::memory_order_relaxed);
             }
@@ -351,7 +350,8 @@ TEST(HashIntegration, TamperedSidecarWithGrownDoneIsCaught) {
     // The sidecar claims the whole first half is done while the file has a corrupt byte there, so
     // the engine skips that range and keeps the damage. Structural validation passes; only the
     // hash gate can see it.
-    ResumeState state = partial_state("", static_cast<std::int64_t>(payload.size()),
+    ResumeState state = partial_state("",
+                                      static_cast<std::int64_t>(payload.size()),
                                       static_cast<std::int64_t>(payload.size() / 2));
     state.url = server.url("/tampered.bin");
     write_sidecar(output_path, state);
@@ -393,8 +393,10 @@ TEST(HashIntegration, SecondMismatchIsFinal) {
     options.expected_sha256 = expected;
 
     // A resumable sidecar (first half done, second half missing) makes the first attempt a resume.
-    write_sidecar(output_path, partial_state(options.url, static_cast<std::int64_t>(good.size()),
-                                             static_cast<std::int64_t>(good.size() / 2)));
+    write_sidecar(output_path,
+                  partial_state(options.url,
+                                static_cast<std::int64_t>(good.size()),
+                                static_cast<std::int64_t>(good.size() / 2)));
 
     HttpClient client;
     Downloader downloader{client};

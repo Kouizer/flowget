@@ -14,13 +14,13 @@
 namespace {
 
 using flowget::test::CompletedRun;
+using flowget::test::hash_of_payload;
 using flowget::test::HttpTestServer;
+using flowget::test::make_payload;
 using flowget::test::Request;
 using flowget::test::Response;
 using flowget::test::run_to_completion;
 using flowget::test::TempDir;
-using flowget::test::hash_of_payload;
-using flowget::test::make_payload;
 using flowget::test::to_utf8;
 
 constexpr std::size_t kPayloadSize = 2U * 1024U * 1024U;
@@ -72,10 +72,10 @@ TEST(ProcessHash, InvalidHashExitsWithTwoWithoutARequest) {
 
     const TempDir temp;
     const std::string output_path = to_utf8(temp.path() / "invalid.bin");
-    const CompletedRun run = run_to_completion(
-        {"get", server.url("/invalid.bin"), "-o", output_path, "--sha256", "zz"},
-        temp.path(),
-        "invalid");
+    const CompletedRun run =
+        run_to_completion({"get", server.url("/invalid.bin"), "-o", output_path, "--sha256", "zz"},
+                          temp.path(),
+                          "invalid");
     ASSERT_TRUE(run.exited);
     EXPECT_EQ(run.exit_code, 2) << run.err;
     EXPECT_EQ(server.request_count(), 0U);

@@ -420,7 +420,8 @@ DownloadSummary download_verified(HttpClient& client,
     const std::optional<std::string> expected = normalize_sha256_hex(options.expected_sha256);
     if (!expected.has_value()) {
         // A caller bug, caught before any request. HttpError::invalid_url is the existing channel
-        // that classify() maps onto ErrorCode::invalid_argument; the message wins in describe_error.
+        // that classify() maps onto ErrorCode::invalid_argument; the message wins in
+        // describe_error.
         return failure(HttpError::invalid_url,
                        "the expected SHA-256 must be exactly 64 hexadecimal characters",
                        0);
@@ -512,10 +513,11 @@ DownloadSummary download_verified(HttpClient& client,
 DownloadSummary Downloader::download(const DownloadOptions& options,
                                      const ProgressCallback& on_progress,
                                      const std::atomic<bool>* cancel) {
-    return detail::guard_entry([&] { return download_verified(client_, options, on_progress, cancel); },
-                               [](bool out_of_memory, const std::string& detail) {
-                                   return detail::download_failure(out_of_memory, detail);
-                               });
+    return detail::guard_entry(
+        [&] { return download_verified(client_, options, on_progress, cancel); },
+        [](bool out_of_memory, const std::string& detail) {
+            return detail::download_failure(out_of_memory, detail);
+        });
 }
 
 } // namespace flowget
