@@ -87,15 +87,6 @@ void write_file(const std::string& utf8_path, std::string_view contents) {
     file.write(contents.data(), static_cast<std::streamsize>(contents.size()));
 }
 
-void preallocate_file(const std::string& utf8_path, std::int64_t size) {
-    {
-        std::ofstream file{from_utf8(utf8_path), std::ios::binary | std::ios::trunc};
-    }
-    std::error_code error;
-    std::filesystem::resize_file(from_utf8(utf8_path), static_cast<std::uintmax_t>(size), error);
-    ASSERT_FALSE(error) << error.message();
-}
-
 void write_at(const std::string& utf8_path, std::int64_t offset, std::string_view bytes) {
     std::fstream file{from_utf8(utf8_path), std::ios::binary | std::ios::in | std::ios::out};
     ASSERT_TRUE(file) << "cannot open " << utf8_path;
