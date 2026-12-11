@@ -48,21 +48,25 @@
   (`EXPECT_EQ` büyük gövdeleri yazdırdığı için üç test çok yavaş; kanıt yine de alındı.)
 - Süreç: `ProcessHash.*` **3/5 düştü**; geçersiz biçim ve `probe` reddi zaten çıkış 2 verdiği için
   geçti.
-- Loglar: `build/s8c_step1_red_{unit,int,proc}.log` (önceki oturumun `build/s8c_red_*.log`).
+- Loglar: `build/s8c_step1_red_unit.log`, `build/s8c_step1_red_proc.log` ve
+  `build/s8c_step1_red_int.log.gz` (ham hâli 567,4 MiB; 3,7× sıkıştırıldı, açılıp boyutu
+  doğrulandı). Önceki oturumun yinelenen `build/s8c_red_integration.log` dosyası (283,7 MiB)
+  silindi; toplam **699,6 MiB** yer açıldı.
 
 ### 3.2 Yeşil kapılar
 
 | Kapı | Sonuç |
 |---|---|
-| Windows build + tam `ctest` | **3/3 passed** (0,60 / 190,92 / 42,64 s; toplam 234,17 s) |
+| Windows build + tam `ctest` | **3/3 passed** (0,62 / 191,64 / 41,07 s; toplam 233,33 s; nihai ağaç) |
 | Linux `check_linux.ps1` | **PASSED 22,7 dk** (linux-x64, asan, tsan 3/3) |
 | clang-tidy | **3 finding / 33 dosya; baseline 3 → OK** (düzeltmeden sonra yeniden koşuldu) |
 | Yeni birim 50× Windows | 50/50 |
 | Yeni entegrasyon 30× Windows | 30/30 |
 | Yeni süreç 30× Windows | 30/30 |
 | Linux tekrarları (ASan/TSan) | ASan: birim 50/50, entegrasyon 30/30, süreç 30/30; TSan: entegrasyon 20/20, süreç 20/20; **flake 0** |
-| pre-commit (temiz ağaçta iki kez) | **İki koşu da 8/8 Passed** (`build/precommit_s8c_2.log`, `3.log`); ilk koşu `.obj/.pdb` artıklarını ve biçim farklarını yakaladı, ikisi de düzeltildi |
-| `build/windows-x64/tests/tmp` | Kesilen kırmızı/mutasyon koşularından **23 dosya / 143.657.278 bayt** kaldı; temizlendikten sonra tam `ctest` sonrası **0 dosya / 0 bayt**. Nihai tam `ctest` sonrası yine **0 dosya / 0 bayt**; depo kökü `tmp\` yok. |
+| pre-commit (temiz ağaçta iki kez) | **İki koşu da 8/8 Passed** (nihai ağaçta `build/precommit_s8c_4.log`, `5.log`); ilk koşu (`1.log`) 6 dosyada biçim farkı ve kökte 7 `.obj/.pdb` artığı yakaladı, ikisi de düzeltildi |
+| `build/windows-x64/tests/tmp` | Tam `ctest` sonrası **0 dosya / 0 bayt**. Kesilen kırmızı/mutasyon koşularından kalan **23 dosya / 143.657.278 bayt** temizlendi. |
+| Depo kökü `tmp\` | Doğrudan (ctest dışından) koşulan başarısız-önce/mutasyon testlerinden **25 dosya / 277.873.864 bayt** kaldı; `TempDir` başarısız testin dizinini bilerek koruyor (`tests/support/temp_dir.cpp:48-53`). Temizlendi. `ctest` kendi çalışma dizininde (`build/windows-x64/tests`) koştuğu için kökte kalıntı **oluşturmadı**; sonrasında kök `tmp\` yok. |
 | Doğrulama maliyeti (bilgi) | 256 MiB (268.435.456 bayt) dosyada yalnız `verify_file_sha256`: medyan **187,1 ms** (5 koşu, 185,2–189,0 ms) → **~1,43 GB/s**. Debug preset + `/Od` döngü, OpenSSL optimize; `build/s8c_verify_bench.log`. |
 
 ### 3.3 Mutasyonlar
@@ -100,6 +104,13 @@ Tüm mutasyonlar geri alındı; her birinden sonra `git diff --stat` boştu. (c)
   koşmadığı için ilk S8c kod commit'leri biçim farkı taşıyordu; ayrı `c84368b` ile düzeltildi.
   Ölçüm derlemesinin köke bıraktığı `.obj/.pdb` artıkları commit'lenmeden silindi (ilk pre-commit
   koşusu yakaladı).
+- **Kök `tmp\` kalıntısı hata değil, tasarım:** `TempDir` yalnız başarısız testin dizinini korur;
+  doğrudan koşulan kırmızı/mutasyon testleri bu yüzden 25 dosya bıraktı. `ctest` başarılı olduğu ve
+  kendi çalışma dizininde koştuğu için kökte kalıntı üretmedi. Dizin temizlendi, `ctest` sonrası
+  `build/windows-x64/tests/tmp` 0 bayt.
+- **Log temizliği:** ham kırmızı entegrasyon logu 567,4 MiB idi; gzip (3,7×, 151,6 MiB) sonrası
+  açılıp boyutu doğrulandı ve yalnız sıkıştırılmış hâli bırakıldı. Önceki oturumun yinelenen
+  283,7 MiB'lık logu silindi; toplam **699,6 MiB** yer açıldı (C: boş alan 197,27 → 197,95 GB).
 - Ev WAN koşusu kullanıcıdadır; S8c'yi bloklamaz.
 
 ## 5. Sıradaki adım
