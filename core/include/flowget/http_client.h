@@ -8,6 +8,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace flowget {
@@ -60,6 +61,9 @@ struct HttpRequest {
     std::string user_agent = "FlowGet/0.1.0";
     // Extra request headers, e.g. "referer", "cookie", "authorization".
     std::map<std::string, std::string> headers;
+    // Proxy override (S8d). Unset keeps libcurl's environment behaviour; an empty string disables
+    // proxying even when http_proxy/https_proxy are set.
+    std::optional<std::string> proxy;
     bool follow_redirects = true;
     // Hard limit for the whole transfer, redirects included. 0 keeps the transport defaults
     // (connect timeout + the stall guard). Used by probing, where a stalled server must not block.

@@ -10,6 +10,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace flowget {
@@ -55,6 +56,10 @@ struct DownloadOptions {
     // must already be normalised (64 lowercase hex digits); Downloader rejects anything else with
     // `invalid_argument` before issuing a request.
     std::string expected_sha256;
+    // Proxy URL (S8d). Unset keeps libcurl's environment behaviour (http_proxy, https_proxy,
+    // NO_PROXY); an empty string explicitly disables proxying, even when those variables are set.
+    // The optional is deliberate: a plain std::string cannot tell "no flag" from "--proxy \"\"".
+    std::optional<std::string> proxy;
     // Called once right before the post-download hash check starts. It exists so the CLI can print
     // its "verifying" line at the right moment; the verification itself stays in core (one code
     // path for single-stream, segmented and already-complete outputs).

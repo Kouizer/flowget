@@ -59,6 +59,19 @@ bool parse_header(ProbeParser& parser, std::string_view arg) {
     return true;
 }
 
+// S8d step 1: registered spellings with inert handlers (see get_args.cpp).
+bool parse_inert_value(ProbeParser& parser, std::string_view arg) {
+    std::string ignored;
+    if (!parser.next_value(ignored)) {
+        return fail(parser, missing_value(arg), false);
+    }
+    return true;
+}
+
+bool parse_inert_switch(ProbeParser& /*parser*/) {
+    return true;
+}
+
 bool parse_help(ProbeParser& parser) {
     parser.result.ok = true;
     parser.result.help = true;
@@ -73,6 +86,12 @@ bool apply_probe_flag(ProbeParser& parser, ProbeFlagId id, std::string_view arg)
         return parse_user_agent(parser, arg);
     case ProbeFlagId::header:
         return parse_header(parser, arg);
+    case ProbeFlagId::referer:
+    case ProbeFlagId::cookie:
+    case ProbeFlagId::proxy:
+        return parse_inert_value(parser, arg);
+    case ProbeFlagId::verbose:
+        return parse_inert_switch(parser);
     }
     return false; // unreachable: the switch covers every ProbeFlagId value
 }

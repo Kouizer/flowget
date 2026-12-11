@@ -30,12 +30,20 @@ enum class GetFlagId {
     sha256,
     user_agent,
     header,
+    referer,
+    cookie,
+    proxy,
+    verbose,
 };
 
 enum class ProbeFlagId {
     help,
     user_agent,
     header,
+    referer,
+    cookie,
+    proxy,
+    verbose,
 };
 
 struct GetFlagName {
@@ -48,7 +56,7 @@ struct ProbeFlagName {
     ProbeFlagId id;
 };
 
-inline constexpr std::array<GetFlagName, 11> kGetFlagNames = {{
+inline constexpr std::array<GetFlagName, 15> kGetFlagNames = {{
     {"-h", GetFlagId::help},
     {"--help", GetFlagId::help},
     {"-o", GetFlagId::output},
@@ -60,13 +68,21 @@ inline constexpr std::array<GetFlagName, 11> kGetFlagNames = {{
     {"--sha256", GetFlagId::sha256},
     {"--user-agent", GetFlagId::user_agent},
     {"--header", GetFlagId::header},
+    {"--referer", GetFlagId::referer},
+    {"--cookie", GetFlagId::cookie},
+    {"--proxy", GetFlagId::proxy},
+    {"--verbose", GetFlagId::verbose},
 }};
 
-inline constexpr std::array<ProbeFlagName, 4> kProbeFlagNames = {{
+inline constexpr std::array<ProbeFlagName, 8> kProbeFlagNames = {{
     {"-h", ProbeFlagId::help},
     {"--help", ProbeFlagId::help},
     {"--user-agent", ProbeFlagId::user_agent},
     {"--header", ProbeFlagId::header},
+    {"--referer", ProbeFlagId::referer},
+    {"--cookie", ProbeFlagId::cookie},
+    {"--proxy", ProbeFlagId::proxy},
+    {"--verbose", ProbeFlagId::verbose},
 }};
 
 [[nodiscard]] constexpr std::optional<GetFlagId> lookup_get_flag(std::string_view arg) {

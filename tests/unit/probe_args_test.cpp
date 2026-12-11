@@ -91,4 +91,36 @@ TEST(ProbeArgs, AFlagCanSwallowTheNextFlagAsItsValue) {
     EXPECT_EQ(result.args.options.user_agent, "--header");
 }
 
+TEST(ProbeArgs, AcceptsNetworkFlagsButRejectsDownloadOnlyFlags) {
+    const ProbeParseResult accepted = parse_probe_args(probe_argv({"https://example.test/f.bin",
+                                                                   "--referer",
+                                                                   "https://ref.example/",
+                                                                   "--cookie",
+                                                                   "a=b",
+                                                                   "--proxy",
+                                                                   "http://127.0.0.1:8080",
+                                                                   "--verbose"}));
+    ASSERT_TRUE(accepted.ok) << accepted.error;
+    EXPECT_EQ(accepted.args.options.headers.at("Referer"), "https://ref.example/");
+    EXPECT_EQ(accepted.args.options.headers.at("Cookie"), "a=b");
+    ASSERT_TRUE(accepted.args.options.proxy.has_value());
+    EXPECT_EQ(*accepted.args.options.proxy, "http://127.0.0.1:8080");
+    EXPECT_TRUE(accepted.args.verbose);
+
+    for (const std::string& flag : {"--rate-limit", "--sha256", "--no-dynamic-split"}) {
+        const ProbeParseResult result =
+            parse_probe_args(probe_argv({"https://example.test/a", flag}));
+        EXPECT_FALSE(result.ok) << flag;
+        EXPECT_EQ(result.error, "unknown option " + flag) << flag;
+    }
+}
+
+TEST(ProbeArgs, MissingValueForEveryNetworkFlag) {
+    for (const std::string& flag : {"--referer", "--cookie", "--proxy"}) {
+        const ProbeParseResult result = parse_probe_args(probe_argv({"url", flag}));
+        EXPECT_FALSE(result.ok) << flag;
+        EXPECT_EQ(result.error, "missing value after " + flag) << flag;
+    }
+}
+
 } // namespace

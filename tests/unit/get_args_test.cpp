@@ -4,8 +4,13 @@
 
 #include "get_args.h"
 
+#include <algorithm>
+#include <cctype>
 #include <initializer_list>
+#include <map>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -14,6 +19,27 @@ namespace {
 
 using flowget::cli::GetParseResult;
 using flowget::cli::parse_get_args;
+
+std::string lowercase(std::string_view text) {
+    std::string result{text};
+    std::transform(result.begin(), result.end(), result.begin(), [](unsigned char character) {
+        return static_cast<char>(std::tolower(character));
+    });
+    return result;
+}
+
+// Case-insensitive view of the parsed header map, so the test can assert "one Referer" without
+// pinning the spelling the user happened to type last.
+std::vector<std::pair<std::string, std::string>>
+headers_named(const std::map<std::string, std::string>& headers, std::string_view name) {
+    std::vector<std::pair<std::string, std::string>> matches;
+    for (const auto& [key, value] : headers) {
+        if (lowercase(key) == lowercase(name)) {
+            matches.emplace_back(key, value);
+        }
+    }
+    return matches;
+}
 
 std::vector<std::string> get_argv(std::initializer_list<std::string> tail) {
     std::vector<std::string> args{"flowget-cli", "get"};
@@ -200,6 +226,75 @@ TEST(GetArgs, HelpAfterTheOutputFlagIsStillAValue) {
     ASSERT_TRUE(result.ok) << result.error;
     EXPECT_FALSE(result.help);
     EXPECT_EQ(result.args.options.output_path, "--help");
+}
+
+TEST(GetArgs, HeaderNamesAreCaseInsensitive) {
+    // --header "referer: a" then --referer b: one header, the later value wins.
+    const GetParseResult first =
+        parse_get_args(get_argv({"url", "-o", "x", "--header", "referer: a", "--referer", "b"}));
+    ASSERT_TRUE(first.ok) << first.error;
+    const auto first_matches = headers_named(first.args.options.headers, "referer");
+    ASSERT_EQ(first_matches.size(), 1U);
+    EXPECT_EQ(first_matches.front().second, "b");
+
+    // Reverse order: --referer b then --header "REFERER: c". Still one header, "c" wins.
+    const GetParseResult second =
+        parse_get_args(get_argv({"url", "-o", "x", "--referer", "b", "--header", "REFERER: c"}));
+    ASSERT_TRUE(second.ok) << second.error;
+    const auto second_matches = headers_named(second.args.options.headers, "referer");
+    ASSERT_EQ(second_matches.size(), 1U);
+    EXPECT_EQ(second_matches.front().second, "c");
+}
+
+TEST(GetArgs, RefererAndCookieBecomeHeaders) {
+    const GetParseResult result = parse_get_args(
+        get_argv({"url", "-o", "x", "--referer", "https://ref.example/", "--cookie", "a=b; c=d"}));
+    ASSERT_TRUE(result.ok) << result.error;
+    EXPECT_EQ(result.args.options.headers.at("Referer"), "https://ref.example/");
+    EXPECT_EQ(result.args.options.headers.at("Cookie"), "a=b; c=d");
+}
+
+TEST(GetArgs, ProxySchemesAcceptedAndRejected) {
+    const std::vector<std::string> accepted = {"http://127.0.0.1:8080",
+                                               "https://proxy.example:8443",
+                                               "socks5://127.0.0.1:1080",
+                                               "socks5h://proxy.example:1080",
+                                               "socks4://127.0.0.1:1080",
+                                               "socks4a://proxy.example:1080"};
+    for (const std::string& proxy : accepted) {
+        const GetParseResult result =
+            parse_get_args(get_argv({"url", "-o", "x", "--proxy", proxy}));
+        ASSERT_TRUE(result.ok) << proxy << ": " << result.error;
+        ASSERT_TRUE(result.args.options.proxy.has_value()) << proxy;
+        EXPECT_EQ(*result.args.options.proxy, proxy) << proxy;
+    }
+
+    for (const std::string& proxy : {"127.0.0.1:8080", "ftp://proxy.example:21", "://bad"}) {
+        const GetParseResult result =
+            parse_get_args(get_argv({"url", "-o", "x", "--proxy", proxy}));
+        EXPECT_FALSE(result.ok) << proxy;
+        EXPECT_NE(result.error.find("--proxy"), std::string::npos) << proxy;
+    }
+
+    // An explicit empty value is meaningful: it disables proxying (environment included).
+    const GetParseResult empty = parse_get_args(get_argv({"url", "-o", "x", "--proxy", ""}));
+    ASSERT_TRUE(empty.ok) << empty.error;
+    ASSERT_TRUE(empty.args.options.proxy.has_value());
+    EXPECT_TRUE(empty.args.options.proxy->empty());
+
+    // No flag leaves the optional unset, so libcurl's environment variables still apply.
+    const GetParseResult unset = parse_get_args(get_argv({"url", "-o", "x"}));
+    ASSERT_TRUE(unset.ok) << unset.error;
+    EXPECT_FALSE(unset.args.options.proxy.has_value());
+}
+
+TEST(GetArgs, MissingValueForEveryNetworkFlag) {
+    for (const std::string& flag : {"--referer", "--cookie", "--proxy"}) {
+        const GetParseResult result = parse_get_args(get_argv({"url", flag}));
+        EXPECT_FALSE(result.ok) << flag;
+        EXPECT_EQ(result.error, "missing value after " + flag) << flag;
+        EXPECT_FALSE(result.show_usage) << flag;
+    }
 }
 
 } // namespace

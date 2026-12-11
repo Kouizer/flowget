@@ -11,6 +11,8 @@ namespace flowget::cli {
 struct GetArgs {
     std::string url;
     flowget::DownloadOptions options;
+    // stderr diagnostics requested with --verbose (S8d).
+    bool verbose = false;
 };
 
 // Result of parsing `flowget-cli get ...`. On failure `error` holds the user-facing message and

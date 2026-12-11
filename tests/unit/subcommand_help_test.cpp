@@ -118,3 +118,20 @@ TEST(SubcommandHelp, ProbeHelpTableMatchesTheParser) {
         }
     }
 }
+
+// S8d: every spelling the parsers accept must appear in the matching help text. The parse table is
+// the authoritative list, so a flag can no longer be added to the parser without documenting it.
+TEST(SubcommandHelp, HelpListsEveryFlag) {
+    const std::string get_text = flowget::cli::get_help_text("flowget-cli");
+    for (const flowget::cli::GetFlagName& flag : flowget::cli::kGetFlagNames) {
+        EXPECT_NE(get_text.find(flag.spelling), std::string::npos)
+            << "get help is missing " << flag.spelling;
+    }
+    EXPECT_NE(get_text.find("http_proxy"), std::string::npos) << "proxy environment note missing";
+
+    const std::string probe_text = flowget::cli::probe_help_text("flowget-cli");
+    for (const flowget::cli::ProbeFlagName& flag : flowget::cli::kProbeFlagNames) {
+        EXPECT_NE(probe_text.find(flag.spelling), std::string::npos)
+            << "probe help is missing " << flag.spelling;
+    }
+}

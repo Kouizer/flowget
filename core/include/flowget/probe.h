@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 
 namespace flowget {
@@ -30,6 +31,8 @@ struct ProbeOptions {
     std::string url;
     std::string user_agent = "FlowGet/0.1.0";
     std::map<std::string, std::string> headers;
+    // Same tri-state as DownloadOptions::proxy (S8d): unset = environment, empty = no proxy.
+    std::optional<std::string> proxy;
     // The optional HEAD request only enriches metadata (it is the cheapest way to learn the size of
     // a server that answers ranges but omits Content-Range). 0 disables it; a rejected
     // (403/405/501), stalled or otherwise failed HEAD is skipped silently, because the ranged GET

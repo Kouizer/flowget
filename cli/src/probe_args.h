@@ -11,6 +11,8 @@ namespace flowget::cli {
 struct ProbeArgs {
     std::string url;
     flowget::ProbeOptions options;
+    // stderr diagnostics requested with --verbose (S8d).
+    bool verbose = false;
 };
 
 // Same contract as GetParseResult: parse failures are usage errors (exit code 2), and `show_usage`

@@ -14,6 +14,7 @@ add_library(
     src/hash_verifier.cpp
     src/download.cpp
     src/error.cpp
+    src/secret_mask.cpp
     src/single_stream_download.cpp
     src/segmented_download.cpp
     src/downloader.cpp

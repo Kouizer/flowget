@@ -137,6 +137,20 @@ bool parse_switch(GetParser& parser, std::string_view arg) {
         arg, parser.result.args.options.resume, parser.result.args.options.dynamic_split);
 }
 
+// S8d step 1: the flag spellings are registered, but the handlers are intentionally inert so the
+// new tests fail until step 2 wires the behaviour.
+bool parse_inert_value(GetParser& parser, std::string_view arg) {
+    std::string ignored;
+    if (!parser.next_value(ignored)) {
+        return fail(parser, missing_value(arg), false);
+    }
+    return true;
+}
+
+bool parse_inert_switch(GetParser& /*parser*/) {
+    return true;
+}
+
 bool parse_help(GetParser& parser) {
     // `-o --help` is still an output file named "--help": the value handler consumes the token
     // before this one would see it.
@@ -164,6 +178,12 @@ bool apply_get_flag(GetParser& parser, GetFlagId id, std::string_view arg) {
         return parse_user_agent(parser, arg);
     case GetFlagId::header:
         return parse_header(parser, arg);
+    case GetFlagId::referer:
+    case GetFlagId::cookie:
+    case GetFlagId::proxy:
+        return parse_inert_value(parser, arg);
+    case GetFlagId::verbose:
+        return parse_inert_switch(parser);
     }
     return false; // unreachable: the switch covers every GetFlagId value
 }
