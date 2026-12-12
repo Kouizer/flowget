@@ -55,12 +55,24 @@ std::string_view trim(std::string_view text);
 
 std::string header_value(const std::map<std::string, std::string>& headers, std::string_view name);
 
-// Copies `headers` into a curl_slist. An empty input yields an engaged but null list. std::nullopt
-// means a memory allocation failed and the caller must report HttpError::internal.
+// Copies `headers` into a curl_slist, skipping Proxy-Authorization: that credential belongs to the
+// proxy, not to the origin (make_proxy_header_list). An empty input yields an engaged but null
+// list. std::nullopt means a memory allocation failed and the caller must report
+// HttpError::internal.
 std::optional<HeaderList> make_header_list(const std::map<std::string, std::string>& headers);
+
+// The Proxy-Authorization entries of `headers`, for CURLOPT_PROXYHEADER. Empty input yields an
+// engaged but null list. Kept apart because libcurl strips Authorization and Cookie on a cross-host
+// redirect but forwards Proxy-Authorization verbatim, which would leak the proxy credential to the
+// redirect target (S8d D2).
+std::optional<HeaderList> make_proxy_header_list(const std::map<std::string, std::string>& headers);
 
 // Applies every setting FlowGet transfers share (timeouts, identity encoding, user agent, 256 KiB
 // buffer, ...). Returns false when the request itself is invalid, e.g. a negative range.
+//
+// `proxy_headers` may be null; when it is not, the list is handed to CURLOPT_PROXYHEADER so its
+// contents only travel to a proxy. `request.proxy` keeps libcurl's environment behaviour when unset
+// and disables proxying (environment included) when engaged as an empty string.
 //
 // A ranged request is pinned to HTTP/1.1 and opens a fresh connection: HTTP/2 multiplexing would
 // put several segments on one TCP connection, where head-of-line blocking and a shared congestion
@@ -69,7 +81,8 @@ std::optional<HeaderList> make_header_list(const std::map<std::string, std::stri
 bool configure_easy(CURL* handle,
                     const HttpRequest& request,
                     char* error_buffer,
-                    curl_slist* outgoing_headers);
+                    curl_slist* outgoing_headers,
+                    curl_slist* proxy_headers);
 
 } // namespace flowget::detail
 

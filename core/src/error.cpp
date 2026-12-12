@@ -2,6 +2,7 @@
 #include <flowget/error.h>
 #include <flowget/http_client.h>
 #include <flowget/probe.h>
+#include <flowget/secret_mask.h>
 
 #include <string>
 
@@ -117,17 +118,22 @@ ErrorCode classify(const ProbeResult& result) {
 std::string describe_error(const DownloadSummary& summary) {
     // Exactly the pre-S8b CLI wording: the summary's own message wins, then the HTTP detail, then
     // the stable error name.
+    std::string message;
     if (!summary.message.empty()) {
-        return summary.message;
+        message = summary.message;
+    } else if (!summary.http.message.empty()) {
+        message = summary.http.message;
+    } else {
+        message = http_error_name(summary.http.error);
     }
-    if (!summary.http.message.empty()) {
-        return summary.http.message;
-    }
-    return http_error_name(summary.http.error);
+    // One gate for every surfaced failure: a URL carrying userinfo must not leak its password
+    // through an error line (S8d D3).
+    return mask_urls_in_text(message);
 }
 
 std::string describe_error(const ProbeResult& result) {
-    return result.message.empty() ? http_error_name(result.error) : result.message;
+    return mask_urls_in_text(result.message.empty() ? http_error_name(result.error)
+                                                    : result.message);
 }
 
 } // namespace flowget

@@ -458,6 +458,7 @@ std::unique_ptr<Transfer> start_transfer(CURLM* multi,
                                          IStorage& storage,
                                          std::int64_t total,
                                          curl_slist* outgoing_headers,
+                                         curl_slist* proxy_headers,
                                          ProgressState& progress_state,
                                          std::map<CURL*, Transfer*>& by_handle,
                                          std::size_t task_index,
@@ -483,6 +484,7 @@ std::unique_ptr<Transfer> start_transfer(CURLM* multi,
     // serves the representation (signed CDN URLs differ from the user's original URL).
     request.url = probe.effective_url.empty() ? options.url : probe.effective_url;
     request.user_agent = options.user_agent;
+    request.proxy = options.proxy;
     request.stall_timeout = options.retry.stall_timeout;
     // Same limiter rules as the single stream: HTTP/1.1 pin (HTTP/2 pause can buffer 10 MB per
     // stream) and a receive buffer no larger than the bucket (S6c P1).
@@ -493,8 +495,11 @@ std::unique_ptr<Transfer> start_transfer(CURLM* multi,
     }
     request.range_start = transfer->segment.offset;
     request.range_length = transfer->segment.length;
-    if (!configure_easy(
-            transfer->easy.get(), request, transfer->error_buffer.data(), outgoing_headers)) {
+    if (!configure_easy(transfer->easy.get(),
+                        request,
+                        transfer->error_buffer.data(),
+                        outgoing_headers,
+                        proxy_headers)) {
         return nullptr;
     }
     CURL* handle = transfer->easy.get();
@@ -653,6 +658,8 @@ struct Session {
     CURLM* multi = nullptr;
     IStorage* storage = nullptr;
     curl_slist* headers = nullptr;
+    // Proxy-Authorization travels through CURLOPT_PROXYHEADER only (S8d D2).
+    curl_slist* proxy_headers = nullptr;
     ConnectionBudget* budget = nullptr;
 
     std::int64_t total = 0;
@@ -868,6 +875,7 @@ struct Session {
                                            *storage,
                                            total,
                                            headers,
+                                           proxy_headers,
                                            progress_state,
                                            by_handle,
                                            index,
@@ -1360,7 +1368,8 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
 
     // One list shared by every easy handle; it must outlive all transfers.
     const std::optional<HeaderList> outgoing_headers = make_header_list(request_headers);
-    if (!outgoing_headers.has_value()) {
+    const std::optional<HeaderList> proxy_headers = make_proxy_header_list(request_headers);
+    if (!outgoing_headers.has_value() || !proxy_headers.has_value()) {
         summary.http.error = HttpError::internal;
         summary.message = "failed to build request headers";
         return outcome;
@@ -1382,6 +1391,7 @@ SegmentedOutcome run_segmented(const DownloadOptions& options,
     session.multi = multi.get();
     session.storage = storage.get();
     session.headers = outgoing_headers->get();
+    session.proxy_headers = proxy_headers->get();
     session.budget = &budget;
     session.split_policy = settings.split_policy;
     session.total = total;

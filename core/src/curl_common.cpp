@@ -78,20 +78,52 @@ std::string header_value(const std::map<std::string, std::string>& headers, std:
     return iterator == headers.end() ? std::string{} : iterator->second;
 }
 
+namespace {
+
+bool append_header(HeaderList& list, const std::string& name, const std::string& value) {
+    std::string line{name};
+    line.append(": ").append(value);
+    // curl_slist_append takes ownership only on success; release first so a failed append frees
+    // whatever was already built instead of leaking it.
+    curl_slist* head = list.release();
+    curl_slist* appended = curl_slist_append(head, line.c_str());
+    if (appended == nullptr) {
+        list.reset(head);
+        return false;
+    }
+    list.reset(appended);
+    return true;
+}
+
+bool is_proxy_authorization(std::string_view name) {
+    return lowercase(name) == "proxy-authorization";
+}
+
+} // namespace
+
 std::optional<HeaderList> make_header_list(const std::map<std::string, std::string>& headers) {
     HeaderList list;
     for (const auto& [name, value] : headers) {
-        std::string line{name};
-        line.append(": ").append(value);
-        // curl_slist_append takes ownership only on success; release first so a failed append frees
-        // whatever was already built instead of leaking it.
-        curl_slist* head = list.release();
-        curl_slist* appended = curl_slist_append(head, line.c_str());
-        if (appended == nullptr) {
-            list.reset(head);
+        if (is_proxy_authorization(name)) {
+            continue;
+        }
+        if (!append_header(list, name, value)) {
             return std::nullopt;
         }
-        list.reset(appended);
+    }
+    return list;
+}
+
+std::optional<HeaderList>
+make_proxy_header_list(const std::map<std::string, std::string>& headers) {
+    HeaderList list;
+    for (const auto& [name, value] : headers) {
+        if (!is_proxy_authorization(name)) {
+            continue;
+        }
+        if (!append_header(list, name, value)) {
+            return std::nullopt;
+        }
     }
     return list;
 }
@@ -99,7 +131,8 @@ std::optional<HeaderList> make_header_list(const std::map<std::string, std::stri
 bool configure_easy(CURL* handle,
                     const HttpRequest& request,
                     char* error_buffer,
-                    curl_slist* outgoing_headers) {
+                    curl_slist* outgoing_headers,
+                    curl_slist* proxy_headers) {
     const bool ranged = request.range_start >= 0 || request.range_length >= 0;
     if (ranged) {
         const bool open_ended = request.range_start >= 0 && request.range_length == -1;
@@ -131,6 +164,11 @@ bool configure_easy(CURL* handle,
     // transfer from its timeout, which cannot distinguish throttling from a dead peer. The engine's
     // StallGuard covers "no byte at all arrived" instead (S6c P2).
     curl_easy_setopt(handle, CURLOPT_USERAGENT, request.user_agent.c_str());
+    if (request.proxy.has_value()) {
+        // An engaged empty string is libcurl's "use no proxy", which also overrides http_proxy,
+        // https_proxy and NO_PROXY for this handle (S8d D1).
+        curl_easy_setopt(handle, CURLOPT_PROXY, request.proxy->c_str());
+    }
     curl_easy_setopt(handle, CURLOPT_ERRORBUFFER, error_buffer);
     const std::size_t buffer_size =
         request.receive_buffer_size > 0 ? request.receive_buffer_size : kReceiveBufferSize;
@@ -143,6 +181,12 @@ bool configure_easy(CURL* handle,
     }
     if (outgoing_headers != nullptr) {
         curl_easy_setopt(handle, CURLOPT_HTTPHEADER, outgoing_headers);
+    }
+    if (proxy_headers != nullptr) {
+        // The proxy credential list must never be appended to an origin request: libcurl's redirect
+        // stripping covers Authorization and Cookie, but not Proxy-Authorization (S8d D2).
+        curl_easy_setopt(handle, CURLOPT_PROXYHEADER, proxy_headers);
+        curl_easy_setopt(handle, CURLOPT_HEADEROPT, CURLHEADER_SEPARATE);
     }
 
     if (ranged) {

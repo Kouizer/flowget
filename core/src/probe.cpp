@@ -29,6 +29,7 @@ HttpRequest make_request(const ProbeOptions& options, HttpMethod method) {
     request.method = method;
     request.user_agent = options.user_agent;
     request.headers = options.headers;
+    request.proxy = options.proxy;
     return request;
 }
 

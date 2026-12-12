@@ -347,7 +347,9 @@ public:
 
         std::optional<detail::HeaderList> outgoing_headers =
             detail::make_header_list(request.headers);
-        if (!outgoing_headers.has_value()) {
+        std::optional<detail::HeaderList> proxy_headers =
+            detail::make_proxy_header_list(request.headers);
+        if (!outgoing_headers.has_value() || !proxy_headers.has_value()) {
             result.error = HttpError::internal;
             result.message = "failed to build request headers";
             return result;
@@ -355,8 +357,11 @@ public:
 
         std::array<char, CURL_ERROR_SIZE> error_buffer{};
         CURL* handle = easy.get();
-        if (!detail::configure_easy(
-                handle, request, error_buffer.data(), outgoing_headers->get())) {
+        if (!detail::configure_easy(handle,
+                                    request,
+                                    error_buffer.data(),
+                                    outgoing_headers->get(),
+                                    proxy_headers->get())) {
             result.error = HttpError::internal;
             result.message = "invalid byte range";
             return result;

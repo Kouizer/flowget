@@ -373,6 +373,7 @@ HttpRequest build_request(const DownloadOptions& options,
     request.url = options.url;
     request.user_agent = options.user_agent;
     request.headers = options.headers;
+    request.proxy = options.proxy;
     request.stall_timeout = options.retry.stall_timeout;
     // A rate-limited body is pinned to HTTP/1.1: an HTTP/2 pause can buffer up to 10 MB per stream
     // and would defeat throttling (S6 plan §9.3). The smaller receive buffer keeps one callback
