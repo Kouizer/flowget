@@ -525,3 +525,47 @@ için kanıt olarak **kullanılamaz**: (1) o koşu Release ikilisi henüz yokken
 (2) `wan.ps1` satırı yerel ayarla biçimlendirdiği için `wall_ms` ondalık virgülle yazılmış ve CSV
 sütunları kaymış (`4733,487,104857600,…`). Kök neden: PowerShell `-f` operatörünün `double`
 biçimlendirmesinde kültür kullanması. Düzeltme ve yeni WAN koşusu ayrı görev (S8 listesi).
+
+### S8e ön kayıt — RSS ve sessiz makine yeniden ölçümleri (2026-12-12, ölçümden ÖNCE)
+
+Bu bölüm `build/sonraki.md` S8e Adım 1 uyarınca **hiçbir veri toplanmadan** yazıldı ve commit'lendi.
+Eşikler sonuç görüldükten sonra değiştirilmez; değişirse gerekçesiyle ayrı satır olarak yazılır.
+S7e'de "belirsiz" kalan L8 limiter yükü ve checkpoint ek yükü ile yeni RSS soruları burada kapanır.
+
+**Tasarım kuralları (S7e'den farklı, gerekçeli):**
+
+- **L8 ve CHK** için sabit tasarım: 3 tur × 60 çift = **180 çift**; diğer senaryolar (RETRY-L,
+  HASH-T, RSS-1/2/3) tabloda yazan tek turluk sabit örneklemle koşulur. Tur sayısı veriye bakılarak
+  değiştirilmez (isteğe bağlı durdurma yok). Karar, 3 turun **havuzlanmış** 180 çiftinin oran
+  medyanı + %95 bootstrap GA'sına (10.000, sabit tohum) göre verilir. Tur bazlı değerler de raporlanır
+  (kayma görmek için). `ab.py`'nin adaptif tur mantığı kullanılmaz: aynı komut üç kez `--rounds 1`
+  ve ayrı `--scenario` adlarıyla (`S8E_<ad>_R1..R3`) koşulur; `pool.py` ile birleştirilir. Bu, S7e'deki
+  "havuzlama yalnız keşif" kuralından bilinçli bir sapmadır: S7e'de turlar gürültülü makinedeydi ve tur
+  sayısı veriye göre belirleniyordu; burada sayı **önceden sabit** ve makine sessiz.
+- Her tur öncesi ve sonrası 30 sn boşta CPU ölçülür; **%10'u aşarsa o tur atılmaz, tekrar edilir**
+  (iki deneme de kayda girer, nedeni yazılır).
+- Release ikili (`windows-x64-release`). Debug ikiliyle ölçüm yapılmaz. Ölçüm sırasında derleme, WSL,
+  pre-commit, başka test yok.
+- Her koşuda `exit=0`, tam boyut, kaynak SHA-256 doğrulanır; uyuşmazlık = senaryo durur (veri atılmaz).
+- Taban ikilileri: `build/perf/base/` altında varsa SHA-256'sı kayda yazılır. Yoksa ayrı git
+  worktree'de (ASCII yol) aynı araç zinciriyle Release derlenir; derlenemezse satır "yeniden
+  üretilemedi" olarak kapanır, Debug tabanla karışık ölçüm yapılmaz. Derleme ölçümden ÖNCE biter.
+
+**Ölçütler:**
+
+| # | Ölçüm | Metrik | "Karşılandı" | Diğer sonuçlar |
+|---|---|---|---|---|
+| L8 | HEAD vs HEAD `--rate-limit 4G`, **512 MiB**, 8 bağlantı, 180 çift | CPU döngü | GA üst ≤ **1,02** → "hedef karşılandı" | GA alt > 1,02 → "hedef AŞILDI" (DUR); aksi → "belirsiz (180 çiftte de)" |
+| CHK | `d23ea1f` vs HEAD, **1024 MiB**, 8 bağlantı, 180 çift; komut satırı S7e CHK ile **aynı** | duvar (CPU ikincil) | GA [0,95; 1,05] içinde → "ölçülebilir yavaşlama yok" | dışında → "fark var (+x% [GA])"; yön tek yönlü değilse "belirsiz" |
+| RETRY-L | kopmasız vs ilk veri yanıtı **64 MiB**'ta kesilip `Range` ile devam eden sunucu, **128 MiB**, `--rates 128M`, 1 bağlantı, 60 çift (tek tur) | ikincil `(B−A) − 500 ms` | GA 0'ı içeriyor → "sabit maliyet ayrışmadı" | GA tamamen > 0 → "sabit maliyet var: +x ms [GA]"; tamamen < 0 → rapor et, yorum yazma |
+| HASH-T | HEAD vs HEAD `--sha256 <doğru özet>`, **512 MiB**, 8 bağlantı, 60 çift | duvar farkı `B − A` (ms) | S8c'ye göre beklenen ≈ 374 ms (187,1 ms/256 MiB × 2): medyan fark **[187; 560] ms** → "beklenen büyüklükte" | dışında → "beklenenden farklı: x ms" (neden araştır: önbellek, antivirüs) |
+| RSS-1 | HEAD, 8 bağlantı, **64 / 256 / 1024 MiB**, boyut başına 7 koşu, sınırsız hız | tepe çalışma kümesi (MiB) | medyan(1024) ≤ **1,25 ×** medyan(64) → "bellek dosya boyutundan bağımsız (sınırlı)" | aksi → "boyutla büyüyor" (DUR, bulguyu raporla) |
+| RSS-2 | HEAD, 256 MiB, bağlantı **1 / 8 / 16 / 64**, seviye başına 7 koşu | tepe çalışma kümesi | bilgi: seviye medyanları + doğrusal eğim (MiB/bağlantı) | eğim > **4 MiB/bağlantı** → "araştır" notu (kod değiştirme, todo'ya yaz) |
+| RSS-3 | HEAD vs HEAD `--sha256`, 512 MiB, 8 bağlantı, 20 çift | tepe çalışma kümesi, oran B/A medyan + GA | GA üst ≤ **1,10** → "hash doğrulaması ek tepe bellek getirmiyor" | üst > 1,10 → "ek bellek var: +x MiB" (araştır) |
+
+**RSS notları:** metrik **PeakWorkingSetSize**; ikincil **PeakPagefileUsage** (özel/commit). Sistem
+dosya önbelleği (page cache) işlem çalışma kümesine girmez; bu yüzden hash okuması "sıcak önbellek"
+nedeniyle bellek göstermeyebilir — bu bir sınırlama olarak raporlanır.
+
+**Beklenen çıktılar.** Ham CSV'ler `build/perf/out/S8E_*.csv` (commit edilmez); L8/CHK için
+`S8E_{L8,CHK}_R1..R3`, havuzlanmış sonuç `pool.py` ile. Kararlar ön kayıtlı tabloya göre etiketlenir.
