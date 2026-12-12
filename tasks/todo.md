@@ -382,6 +382,36 @@ L8/checkpoint/retry ölçümleri; S8f = M1 kapanışı. Ev WAN koşusu kullanıc
 - [ ] Retry sabit maliyeti 16 MiB'te page cache'e takılabilir; büyük gövdeli/`fsync`'li koşu (isteğe
       bağlı doğrulama). (S8e)
 
+## S8d — ağ bayrakları + maskeleme (DEVAM EDİYOR, 2026-12-12)
+
+Plan: `build/sonraki.md` (geçici; kapanışta arşive taşınır).
+
+- [x] **Adım 0 — tablo-güdümlü ayrıştırıcı** (`7eaaa92`): `parse_get_args` küçük işleyicilere
+      bölündü, bayrak tablosu ayrıştırmayı da yönetiyor; S8a'nın 24 ayrıştırıcı testi değişmeden
+      geçti.
+- [x] **Adım 1 — önce kırmızı testler** (`0f2f139`): 9 birim + 3 entegrasyon + 3 süreç testi
+      eklendi; kod yokken gerçekten kırmızıydı (`build/s8d_step1_red_*`).
+- [x] **Adım 2 — çekirdek + CLI** (bu adımın iki commit'i): `--referer/--cookie/--proxy/--verbose`;
+      `DownloadOptions::proxy` → `HttpRequest::proxy` → `CURLOPT_PROXY` (probe + segment + tek akış);
+      `secret_mask` (duyarlı başlık, URL userinfo, serbest metin) ve `describe_error` maskelemesi.
+      Kanıt: Windows build exit 0; `ctest` 3/3 — 234,66 s (238 birim + 179 entegrasyon + 28 süreç);
+      Linux üç preset **PASSED** (20,6 dk), clang-tidy **2 ≤ baseline 3**; Adım 1'in 9+3+3
+      kırmızısı yeşil; clang-format temiz. Yol boyunca iki gerçek sorun kökten düzeltildi:
+      Clang-only `-Wmissing-field-initializers` + tidy baseline aşımı (`std::span` + explicit
+      kurucu, `std::ranges::any_of`) ve TSan'da hash testinin segment sırası varsayımı
+      (`lessons.md`, 2026-12-12).
+- [ ] **Adım 3 — mutasyon kanıtları** (a–f).
+- [ ] **Adım 4 — kapılar/kapanış**: Linux üç preset + tidy, tekrarlar, pre-commit, README, arşiv.
+
+- **D2 (ölçüldü):** çapraz-host yönlendirmede libcurl `Cookie`/`Authorization` başlıklarını
+  düşürüyor; `Proxy-Authorization` origin listesinden ayrılıp `CURLOPT_PROXYHEADER` +
+  `CURLHEADER_SEPARATE` ile yalnız proxy'ye veriliyor. `CrossHostRedirectDoesNotLeakSecrets` bunu
+  kilitliyor. HTTPS-CONNECT **doğrulanmadı** (yerelde test edilemez).
+- **D3 bulgusu (açık):** sidecar `state.url = options.url` ile URL'yi **ham** yazıyor
+  (`resume_state.cpp`); yani userinfo/parola ve sorgu token'ları diskte kalıyor. Öneri: sidecar'a
+  `mask_url_userinfo` uygula ve "URL değişti mi" karşılaştırmasını iki tarafta maskeli yap; sorgu
+  dizesi ayrı karar. Plan gereği **kod değiştirilmedi**.
+
 ## M2–M7 özet
 
 Tam metin: [roadmap-M2-M7.md](archive/roadmap-M2-M7.md).

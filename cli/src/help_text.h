@@ -103,7 +103,7 @@ inline constexpr std::array<ProbeFlagName, 8> kProbeFlagNames = {{
     return std::nullopt;
 }
 
-inline constexpr std::array<FlagHelp, 9> kGetFlags = {{
+inline constexpr std::array<FlagHelp, 13> kGetFlags = {{
     {"-o, --output <file>", "Destination path (UTF-8)"},
     {"--connections <n>",
      "Concurrent connections, 1-64 (default: 8); 1 skips probing and downloads over "
@@ -115,15 +115,29 @@ inline constexpr std::array<FlagHelp, 9> kGetFlags = {{
      "e.g. 512K, 2M); 0 means unlimited (default)"},
     {"--user-agent <ua>", "User-Agent header (default: FlowGet/0.1.0)"},
     {"--header \"Name: v\"", "Extra request header; repeatable"},
+    {"--referer <url>", "Referer request header; same as --header \"Referer: <url>\""},
+    {"--cookie <data>", "Cookie request header, e.g. \"a=b; c=d\" (no cookie jar)"},
+    {"--proxy <url>",
+     "Proxy for every request: http, https, socks4(a) or socks5(h); an empty value disables "
+     "proxying. Without it http_proxy, https_proxy and NO_PROXY apply"},
+    {"--verbose",
+     "Print the resolved options, request header names (secret values masked) and the summary "
+     "to stderr"},
     {"--sha256 <hex>",
      "Verify the finished file against this SHA-256 (64 hex digits); a mismatch exits with "
      "code 3"},
     {"-h, --help", "Print this help and exit"},
 }};
 
-inline constexpr std::array<FlagHelp, 3> kProbeFlags = {{
+inline constexpr std::array<FlagHelp, 7> kProbeFlags = {{
     {"--user-agent <ua>", "User-Agent header (default: FlowGet/0.1.0)"},
     {"--header \"Name: v\"", "Extra request header; repeatable"},
+    {"--referer <url>", "Referer request header; same as --header \"Referer: <url>\""},
+    {"--cookie <data>", "Cookie request header, e.g. \"a=b; c=d\" (no cookie jar)"},
+    {"--proxy <url>",
+     "Proxy for every request: http, https, socks4(a) or socks5(h); an empty value disables "
+     "proxying. Without it http_proxy, https_proxy and NO_PROXY apply"},
+    {"--verbose", "Print the resolved options and request header names (secrets masked) to stderr"},
     {"-h, --help", "Print this help and exit"},
 }};
 

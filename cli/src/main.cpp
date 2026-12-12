@@ -5,6 +5,7 @@
 #include <flowget/flowget.h>
 #include <flowget/http_client.h>
 #include <flowget/probe.h>
+#include <flowget/secret_mask.h>
 #include <flowget/segment_planner.h>
 
 #include "console_cancel.h"
@@ -13,11 +14,14 @@
 #include "help_text.h"
 #include "probe_args.h"
 
+#include <chrono>
 #include <cinttypes>
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -76,10 +80,80 @@ void print_progress(const flowget::DownloadProgress& progress) {
     std::fflush(stderr);
 }
 
+// --verbose never prints a secret: the sensitive header names are masked through the same core
+// helper the error path uses, and libcurl's own CURLOPT_VERBOSE stays off (S8d D3).
+std::string masked_header_value(std::string_view name, std::string_view value) {
+    return flowget::is_sensitive_header(name) ? std::string{"***"} : std::string{value};
+}
+
+void print_request_headers(const std::map<std::string, std::string>& headers) {
+    std::fprintf(stderr, "verbose: request headers\n");
+    if (headers.empty()) {
+        std::fprintf(stderr, "  (none)\n");
+        return;
+    }
+    for (const auto& [name, value] : headers) {
+        const std::string masked = masked_header_value(name, value);
+        std::fprintf(stderr, "  %s: %s\n", name.c_str(), masked.c_str());
+    }
+}
+
+const char* proxy_mode(const std::optional<std::string>& proxy) {
+    if (!proxy.has_value()) {
+        return "environment";
+    }
+    return proxy->empty() ? "disabled" : "configured";
+}
+
+void print_get_options(const flowget::DownloadOptions& options) {
+    std::fprintf(stderr,
+                 "verbose: connections=%d resume=%s dynamic_split=%s rate_limit=%s sha256=%s "
+                 "proxy=%s\n",
+                 options.connections,
+                 options.resume ? "on" : "off",
+                 options.dynamic_split ? "on" : "off",
+                 options.rate_limiter && !options.rate_limiter->unlimited() ? "on" : "off",
+                 options.expected_sha256.empty() ? "off" : "on",
+                 proxy_mode(options.proxy));
+    print_request_headers(options.headers);
+}
+
+void print_probe_options(const flowget::ProbeOptions& options) {
+    std::fprintf(stderr, "verbose: proxy=%s\n", proxy_mode(options.proxy));
+    print_request_headers(options.headers);
+}
+
+void print_download_summary(const flowget::DownloadSummary& summary,
+                            std::chrono::steady_clock::duration elapsed) {
+    const double seconds = std::chrono::duration<double>(elapsed).count();
+    std::fprintf(stderr,
+                 "verbose: summary connections=%d resumed=%s resumed_from=%" PRId64
+                 " fallback=%s bytes=%" PRId64 " duration=%.2fs\n",
+                 summary.connections,
+                 summary.resumed ? "yes" : "no",
+                 summary.resumed_from_bytes,
+                 summary.fallback ? "yes" : "no",
+                 summary.bytes_written,
+                 seconds);
+    if (!summary.resume_note.empty()) {
+        std::fprintf(stderr,
+                     "verbose: resume_note: %s\n",
+                     flowget::mask_urls_in_text(summary.resume_note).c_str());
+    }
+    if (!summary.fallback_reason.empty()) {
+        std::fprintf(stderr,
+                     "verbose: fallback_reason: %s\n",
+                     flowget::mask_urls_in_text(summary.fallback_reason).c_str());
+    }
+}
+
 // Runs one download with Ctrl+C wired to the engine's cancel token and reports the result. Returns
 // the process exit code: 0 on success, 130 when the user interrupted (shell convention), 1 for any
 // other failure.
-int download_with_cancel(const flowget::DownloadOptions& options) {
+int download_with_cancel(const flowget::DownloadOptions& options, bool verbose) {
+    if (verbose) {
+        print_get_options(options);
+    }
     flowget::HttpClient client;
     flowget::Downloader downloader{client};
 
@@ -93,12 +167,17 @@ int download_with_cancel(const flowget::DownloadOptions& options) {
                          "warning: cannot install the Ctrl+C handler; an interrupt will not be "
                          "resumable\n");
         }
+        const auto started = std::chrono::steady_clock::now();
         summary = downloader.download(
             options,
             [](const flowget::DownloadProgress& progress) { print_progress(progress); },
             &flowget::cli::ConsoleCancelHandler::token());
+        const auto elapsed = std::chrono::steady_clock::now() - started;
+        std::fprintf(stderr, "\n");
+        if (verbose) {
+            print_download_summary(summary, elapsed);
+        }
     }
-    std::fprintf(stderr, "\n");
 
     if (!summary.ok()) {
         const flowget::ErrorCode code = flowget::classify(summary);
@@ -140,6 +219,7 @@ int run_get(const std::vector<std::string>& args) {
 
     flowget::DownloadOptions options = std::move(parsed.args.options);
     options.url = std::move(parsed.args.url);
+    const bool verbose = parsed.args.verbose;
     // The engine reports the durable byte count once, before the first data request. A fresh
     // download reports 0 and stays silent; a resumed one tells the user what it is keeping.
     options.on_resume = [](std::int64_t bytes) {
@@ -157,7 +237,7 @@ int run_get(const std::vector<std::string>& args) {
         };
     }
 
-    return download_with_cancel(options);
+    return download_with_cancel(options, verbose);
 }
 
 void print_optional(std::string_view label, const std::string& value) {
@@ -182,6 +262,9 @@ int run_probe(const std::vector<std::string>& args) {
 
     flowget::ProbeOptions options = std::move(parsed.args.options);
     options.url = std::move(parsed.args.url);
+    if (parsed.args.verbose) {
+        print_probe_options(options);
+    }
 
     flowget::HttpClient client;
     const flowget::ProbeResult result = flowget::probe(client, options);
@@ -191,7 +274,8 @@ int run_probe(const std::vector<std::string>& args) {
         return flowget::cli::exit_code_for(flowget::classify(result));
     }
 
-    std::printf("url: %s\n", result.effective_url.c_str());
+    // The effective URL can carry userinfo (the request URL did); mask it like every other output.
+    std::printf("url: %s\n", flowget::mask_url_userinfo(result.effective_url).c_str());
     std::printf("status: %ld\n", result.status);
     std::printf("range_support: %s\n", flowget::range_support_name(result.range_support));
     if (result.content_length >= 0) {

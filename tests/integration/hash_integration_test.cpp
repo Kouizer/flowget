@@ -14,6 +14,7 @@
 #include "support/http_test_server.h"
 #include "support/temp_dir.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -320,8 +321,14 @@ TEST(HashIntegration, ResumeWithCorruptedPrefixRecoversFromZero) {
 
     // Corrupt a byte inside the region the sidecar trusts. The resume therefore preserves a wrong
     // prefix and the first verification must fail; only then may the gate restart from zero.
-    const ResumeSegment& durable = loaded.state.segments.front();
-    ASSERT_GT(durable.done, 0);
+    // The cancel can land before the first segment has written anything, so pick any segment with
+    // durable progress instead of assuming the front one (TSan exposed this; S8d).
+    const auto durable_it =
+        std::find_if(loaded.state.segments.begin(),
+                     loaded.state.segments.end(),
+                     [](const ResumeSegment& segment) { return segment.done > 0; });
+    ASSERT_NE(durable_it, loaded.state.segments.end());
+    const ResumeSegment& durable = *durable_it;
     corrupt_byte(output_path, durable.start + durable.done / 2);
 
     const std::size_t requests_before = server.request_count();

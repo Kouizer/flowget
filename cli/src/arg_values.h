@@ -2,6 +2,7 @@
 #define FLOWGET_CLI_ARG_VALUES_H
 
 #include <cctype>
+#include <cstddef>
 #include <map>
 #include <string>
 #include <string_view>
@@ -22,6 +23,38 @@ inline std::string_view trim(std::string_view text) {
     return text;
 }
 
+// HTTP header names are case-insensitive. `--header "referer: a"` and `--referer b` are the same
+// header, so the later value replaces the earlier one instead of adding a second map entry. The
+// caller's spelling is preserved for what goes on the wire (S8d D1).
+inline bool header_name_equals(std::string_view left, std::string_view right) {
+    if (left.size() != right.size()) {
+        return false;
+    }
+    for (std::size_t index = 0; index < left.size(); ++index) {
+        const auto as_unsigned = [](char character) {
+            return static_cast<unsigned char>(character);
+        };
+        if (std::tolower(as_unsigned(left[index])) != std::tolower(as_unsigned(right[index]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Stores `name: value`, removing every earlier spelling of the same header first.
+inline void set_header(std::map<std::string, std::string>& headers,
+                       std::string_view name,
+                       std::string_view value) {
+    for (auto iterator = headers.begin(); iterator != headers.end();) {
+        if (header_name_equals(iterator->first, name)) {
+            iterator = headers.erase(iterator);
+        } else {
+            ++iterator;
+        }
+    }
+    headers.emplace(std::string{name}, std::string{value});
+}
+
 // Accepts `Name: value` (the space is optional, like an HTTP header) and stores the trimmed value.
 // Returns false when there is no colon or the name is empty; the map is left untouched then.
 inline bool add_header(std::map<std::string, std::string>& headers, std::string_view header) {
@@ -33,7 +66,7 @@ inline bool add_header(std::map<std::string, std::string>& headers, std::string_
     if (name.empty()) {
         return false;
     }
-    headers[std::string{name}] = std::string{trim(header.substr(colon + 1))};
+    set_header(headers, name, trim(header.substr(colon + 1)));
     return true;
 }
 

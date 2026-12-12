@@ -203,3 +203,14 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
 - **2026-12-11 — Elle `cl` derlemesi köke `.obj` bırakır:** Çalışma dizini repo köküyse nesne
   dosyaları `build/` yerine köke düşer ve `git add -A` onları sahneleyebilir. `/Fo:build\...`
   kullan veya `build\` içinden derle. Kontrol: commit öncesi `git status` içinde `.obj/.pdb` yok.
+- **2026-12-12 — Kısmi aggregate init yalnız Clang'de `-Wmissing-field-initializers` verdi:**
+  `Parser p{args}` MSVC'de sessiz, Clang'de `-Werror`. Referans üyeyi `std::span` yapıp explicit
+  kurucu eklemek hem bu uyarıyı hem tidy'nin ref-üye/redundant-init bulgularını kökten kapatır.
+  Kontrol: commit öncesi `check_linux.ps1`; yalnız MSVC yeşili yetmez.
+- **2026-12-12 — Yeni ayrıştırıcı yapıları clang-tidy baseline'ını aştı (7 > 3):**
+  Referans veri üyesi (`avoid-const-or-ref-data-members`), uyarıyı susturmak için eklenen `url{}`
+  (`redundant-member-init`) ve elle yazılmış arama döngüsü (`use-anyofallof`) yeni bulgu getirdi.
+  Baseline yükseltilmez. Kontrol: `std::span` + explicit ctor, `std::ranges::any_of`; `EXCEEDED` yok.
+- **2026-12-12 — Hash entegrasyon testi ilk segmentin ilerlediğini varsaydı (TSan flake):**
+  İptal, ilk segment hiç yazmadan gelebilir; `bytes_done() > 0` başka segmentten olabilir. Testte
+  `done > 0` olan ilk segmenti seç. Kontrol: `linux-x64-tsan` + Adım 4 tekrarları (30×/20×).

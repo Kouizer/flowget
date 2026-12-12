@@ -971,3 +971,43 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: kod commit'inden önce `git add -A` sonrası pre-commit mutlaka koşulur;
   elle `cl` çağrılarında `/Fo:build\...` verilir veya çalışma dizini `build\` yapılır; `git status`
   içinde `.obj/.pdb` görünürse commit'lenmez.
+
+### 2026-12-12 — Aggregate init yalnız Clang'de `-Wmissing-field-initializers` ile kırıldı
+
+- Belirti: Windows build (`/W4 /WX`) yeşildi; `check_linux.ps1` `GetParser parser{args};` ve
+  `ProbeParser parser{args};` satırlarında `error: missing field 'result'/'url' initializer
+  [-Werror,-Wmissing-field-initializers]` ile durdu.
+- Kök neden: `GetParser`/`ProbeParser` aggregate; `{args}` yalnız ilk alanı başlatıyor. Clang
+  `-Wextra` varsayılan üye başlatıcısı olmayan `result` ve `url` alanları için uyarıyor; MSVC `/W4`
+  uyarmıyor. Hata, S8d Adım 0 refaktöründe eklendi ve yalnız MSVC ile doğrulandığı için görüldü.
+- Düzeltme: önce alanlara varsayılan üye başlatıcısı eklendi; tidy `url{}`ü gereksiz bulunca nihai
+  çözüm referans üyeyi `std::span`'e çevirip explicit kurucu eklemek oldu (bkz. aşağıdaki tidy
+  kaydı). Windows build exit 0; `check_linux.ps1` yeniden koşuldu.
+- Tekrarını önleyen kontrol: referans/ilk alan dışındaki alanları `{}` ile başlat; her kod
+  commit'inden önce `check_linux.ps1` koş, yalnız MSVC yeşili yetmez (2026-12-11 dersinin devamı).
+
+### 2026-12-12 — Yeni ayrıştırıcı yapıları clang-tidy baseline'ını aştı (7 > 3)
+
+- Belirti: `check_linux.ps1` build/test geçti ama clang-tidy
+  `7 finding(s); baseline 3 -> EXCEEDED by 4` dedi. Yeni bulgular: `get_args.cpp`/`probe_args.cpp`
+  `cppcoreguidelines-avoid-const-or-ref-data-members` (2), `readability-redundant-member-init` (2),
+  `core/src/secret_mask.cpp` `readability-use-anyofallof` (1).
+- Kök neden: ayrıştırıcı yapıları `const std::vector<std::string>&` üye tutuyordu; Clang'ın
+  `-Wmissing-field-initializers` uyarısını susturmak için eklenen `std::string url{}` tidy'de
+  gereksiz sayıldı; duyarlı başlık araması elle yazılmış döngüydü.
+- Düzeltme: üye `std::span<const std::string>` + explicit kurucu (uyarıyı ve iki tidy bulgusunu
+  kökten kapatır, `url{}` kaldırıldı); arama `std::ranges::any_of` oldu. Baseline yükseltilmedi.
+- Tekrarını önleyen kontrol: yeni yapı üyeleri referans yerine değer/`std::span`; döngü yerine
+  `std::ranges` algoritmaları; `check_linux` çıktısında `EXCEEDED` görülmemeli.
+
+### 2026-12-12 — Hash entegrasyon testi ilk segmentin ilerlediğini varsaydı (TSan flake)
+
+- Belirti: `linux-x64-tsan` altında `HashIntegration.ResumeWithCorruptedPrefixRecoversFromZero`
+  düştü: `Expected: (durable.done) > (0), actual: 0 vs 0`. Windows'ta ve diğer iki preset'te geçmişti.
+- Kök neden: test `segments.front()` üzerinden "sidecar'ın güvendiği aralığı" seçiyordu; iptal ilk
+  segment hiç yazmadan gelebilir ve `bytes_done() > 0` başka bir segmentten gelebilir. TSan'ın
+  zamanlaması varsayımı ortaya çıkardı; üretim kodu doğruydu.
+- Düzeltme: `std::find_if` ile `done > 0` olan ilk segment seçildi; bozulan bayt o segmentin güvenilen
+  bölgesine yazılıyor. Amaç (resume doğrulaması başarısız → tek sıfırdan deneme) aynı kaldı.
+- Tekrarını önleyen kontrol: çok segmentli testlerde "ilerleme var" iddiası segment sırasına
+  bağlanmaz; Adım 4'te TSan 20× ve Windows/ASan 30× tekrarları koşulur.

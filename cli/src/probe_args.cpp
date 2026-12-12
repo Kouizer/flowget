@@ -2,9 +2,11 @@
 
 #include "arg_values.h"
 #include "help_text.h"
+#include "proxy_arg.h"
 
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,8 +19,11 @@ namespace {
 // Same shape as the get parser: the table maps a spelling to an id, and one small handler per id
 // keeps parse_probe_args a lookup + dispatch loop (S8d step 0).
 struct ProbeParser {
-    const std::vector<std::string>& args;
-    ProbeParseResult result;
+    explicit ProbeParser(std::span<const std::string> argv) : args(argv) {}
+
+    // Same shape and same clang-tidy/Clang reasons as GetParser (see get_args.cpp).
+    std::span<const std::string> args;
+    ProbeParseResult result{};
     std::string url;
     std::size_t index = 2;
 
@@ -59,16 +64,41 @@ bool parse_header(ProbeParser& parser, std::string_view arg) {
     return true;
 }
 
-// S8d step 1: registered spellings with inert handlers (see get_args.cpp).
-bool parse_inert_value(ProbeParser& parser, std::string_view arg) {
-    std::string ignored;
-    if (!parser.next_value(ignored)) {
+bool parse_referer(ProbeParser& parser, std::string_view arg) {
+    std::string value;
+    if (!parser.next_value(value)) {
         return fail(parser, missing_value(arg), false);
     }
+    set_header(parser.result.args.options.headers, "Referer", value);
     return true;
 }
 
-bool parse_inert_switch(ProbeParser& /*parser*/) {
+bool parse_cookie(ProbeParser& parser, std::string_view arg) {
+    std::string value;
+    if (!parser.next_value(value)) {
+        return fail(parser, missing_value(arg), false);
+    }
+    set_header(parser.result.args.options.headers, "Cookie", value);
+    return true;
+}
+
+bool parse_proxy(ProbeParser& parser, std::string_view arg) {
+    std::string value;
+    if (!parser.next_value(value)) {
+        return fail(parser, missing_value(arg), false);
+    }
+    if (!is_valid_proxy_url(value)) {
+        return fail(parser,
+                    "--proxy expects http://, https://, socks5://, socks5h://, socks4:// or "
+                    "socks4a:// followed by the proxy host, or \"\" to disable proxying",
+                    false);
+    }
+    parser.result.args.options.proxy = std::move(value);
+    return true;
+}
+
+bool parse_verbose(ProbeParser& parser) {
+    parser.result.args.verbose = true;
     return true;
 }
 
@@ -87,11 +117,13 @@ bool apply_probe_flag(ProbeParser& parser, ProbeFlagId id, std::string_view arg)
     case ProbeFlagId::header:
         return parse_header(parser, arg);
     case ProbeFlagId::referer:
+        return parse_referer(parser, arg);
     case ProbeFlagId::cookie:
+        return parse_cookie(parser, arg);
     case ProbeFlagId::proxy:
-        return parse_inert_value(parser, arg);
+        return parse_proxy(parser, arg);
     case ProbeFlagId::verbose:
-        return parse_inert_switch(parser);
+        return parse_verbose(parser);
     }
     return false; // unreachable: the switch covers every ProbeFlagId value
 }

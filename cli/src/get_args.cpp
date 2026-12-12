@@ -6,6 +6,7 @@
 #include "arg_values.h"
 #include "get_switch_arg.h"
 #include "help_text.h"
+#include "proxy_arg.h"
 #include "rate_limit_arg.h"
 
 #include <charconv>
@@ -13,6 +14,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -39,8 +41,13 @@ bool parse_connections(std::string_view text, int& out) {
 // Mutable state shared by the small per-flag handlers. Keeping it out of parse_get_args is what
 // keeps that function a plain lookup + dispatch loop (S8d step 0).
 struct GetParser {
-    const std::vector<std::string>& args;
-    GetParseResult result;
+    explicit GetParser(std::span<const std::string> argv) : args(argv) {}
+
+    // A span instead of a reference member: clang-tidy rejects const/ref data members
+    // (cppcoreguidelines-avoid-const-or-ref-data-members) and the explicit constructor also keeps
+    // Clang's -Wmissing-field-initializers quiet without a redundant `url{}` initializer (S8d).
+    std::span<const std::string> args;
+    GetParseResult result{};
     std::string url;
     std::size_t index = 2;
 
@@ -130,25 +137,51 @@ bool parse_header(GetParser& parser, std::string_view arg) {
     return true;
 }
 
+// --referer and --cookie write the same map entries as --header, so the case-insensitive replace in
+// set_header makes the last spelling win (S8d D1).
+bool parse_referer(GetParser& parser, std::string_view arg) {
+    std::string value;
+    if (!parser.next_value(value)) {
+        return fail(parser, missing_value(arg), false);
+    }
+    set_header(parser.result.args.options.headers, "Referer", value);
+    return true;
+}
+
+bool parse_cookie(GetParser& parser, std::string_view arg) {
+    std::string value;
+    if (!parser.next_value(value)) {
+        return fail(parser, missing_value(arg), false);
+    }
+    set_header(parser.result.args.options.headers, "Cookie", value);
+    return true;
+}
+
+bool parse_proxy(GetParser& parser, std::string_view arg) {
+    std::string value;
+    if (!parser.next_value(value)) {
+        return fail(parser, missing_value(arg), false);
+    }
+    if (!is_valid_proxy_url(value)) {
+        return fail(parser,
+                    "--proxy expects http://, https://, socks5://, socks5h://, socks4:// or "
+                    "socks4a:// followed by the proxy host, or \"\" to disable proxying",
+                    false);
+    }
+    parser.result.args.options.proxy = std::move(value);
+    return true;
+}
+
+bool parse_verbose(GetParser& parser) {
+    parser.result.args.verbose = true;
+    return true;
+}
+
 bool parse_switch(GetParser& parser, std::string_view arg) {
     // apply_get_switch is the single place that knows the valueless spellings; the table has
     // already proven `arg` is one of them.
     return apply_get_switch(
         arg, parser.result.args.options.resume, parser.result.args.options.dynamic_split);
-}
-
-// S8d step 1: the flag spellings are registered, but the handlers are intentionally inert so the
-// new tests fail until step 2 wires the behaviour.
-bool parse_inert_value(GetParser& parser, std::string_view arg) {
-    std::string ignored;
-    if (!parser.next_value(ignored)) {
-        return fail(parser, missing_value(arg), false);
-    }
-    return true;
-}
-
-bool parse_inert_switch(GetParser& /*parser*/) {
-    return true;
 }
 
 bool parse_help(GetParser& parser) {
@@ -179,11 +212,13 @@ bool apply_get_flag(GetParser& parser, GetFlagId id, std::string_view arg) {
     case GetFlagId::header:
         return parse_header(parser, arg);
     case GetFlagId::referer:
+        return parse_referer(parser, arg);
     case GetFlagId::cookie:
+        return parse_cookie(parser, arg);
     case GetFlagId::proxy:
-        return parse_inert_value(parser, arg);
+        return parse_proxy(parser, arg);
     case GetFlagId::verbose:
-        return parse_inert_switch(parser);
+        return parse_verbose(parser);
     }
     return false; // unreachable: the switch covers every GetFlagId value
 }
