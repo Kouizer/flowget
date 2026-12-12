@@ -219,3 +219,8 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
   libcurl hata metni URL'yi değil yalnız host'u yazıyor ("Could not resolve host"). Kontrol: bir
   testin gerçekten hedef satırı çalıştırdığını mutasyonla doğrula; mutant sağ kalırsa ya testi
   güçlendir ya da kanıt boşluğunu yaz (sahte yeşil üretme).
+- **2026-12-12 — Süreç testi DNS'e bağlıydı; TSan'da 120 s asıldı:**
+  `ErrorMessagesMaskUrlUserinfo` `gecersiz.invalid` adını çözüyordu; TSan preset'inde DNS yanıtı
+  gelmeyince çocuk süreç zaman aşımına düştü. Testin amacı çıktı metni olduğu için kapalı yerel
+  porta (`127.0.0.1:1`) çevrildi: hızlı "connection refused", ağ/DNS'ten bağımsız. Kontrol: süreç
+  testlerinde dış DNS kullanma; yerel, kapalı port veya test sunucusu kullan.

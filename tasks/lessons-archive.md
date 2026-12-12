@@ -1025,3 +1025,16 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: her mutantın hangi testi düşürdüğü gerçekten görülür; mutant sağ
   kalırsa ya test güçlendirilir ya da "bu test bu satırı kanıtlamıyor" boşluğu yazılır — sahte yeşil
   üretilmez.
+
+### 2026-12-12 — Süreç testi dış DNS'e bağlıydı; TSan'da 120 s asıldı
+
+- Belirti: `linux-x64-tsan` altında `ProcessNetwork.ErrorMessagesMaskUrlUserinfo` 120 s'de düştü:
+  `the CLI did not exit within 120 s` (`build/s8d4_check_linux.log`). Aynı test Windows'ta ve diğer
+  iki Linux preset'inde geçmişti.
+- Kök neden: test `https://kullanici:parola@gecersiz.invalid/x` ile hata üretiyordu; `.invalid`
+  çözümü TSan çalışma zamanı altında yanıtlanmadı ve çocuk süreç zaman aşımına kadar bekledi.
+  Üretim hatası değil; testin ağ/DNS ortamına bağımlılığı.
+- Düzeltme: URL `http://kullanici:parola@127.0.0.1:1/x` oldu — kapalı yerel port hızlı
+  "connection refused" üretir, dış ağ yok. Testin amacı (çıktıda parola geçmemesi) değişmedi.
+- Tekrarını önleyen kontrol: süreç testlerinde dış DNS/host adı kullanma; yerel test sunucusu veya
+  kapalı yerel port kullan; tekrar koşularında (Adım 4) TSan'da aynı test yeşil kalmalı.

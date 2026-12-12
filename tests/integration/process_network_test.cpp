@@ -202,12 +202,12 @@ TEST(ProcessNetwork, ProbeWithNetworkFlags) {
 
 TEST(ProcessNetwork, ErrorMessagesMaskUrlUserinfo) {
     const TempDir temp;
-    const CompletedRun run = run_to_completion({"get",
-                                                "https://kullanici:parola@gecersiz.invalid/x",
-                                                "-o",
-                                                to_utf8(temp.path() / "fail.bin")},
-                                               temp.path(),
-                                               "mask");
+    // A closed local port fails fast with "connection refused". A hostname lookup made this test
+    // hang for the full child timeout under TSan; the assertion only cares about the printed text.
+    const CompletedRun run = run_to_completion(
+        {"get", "http://kullanici:parola@127.0.0.1:1/x", "-o", to_utf8(temp.path() / "fail.bin")},
+        temp.path(),
+        "mask");
     ASSERT_TRUE(run.exited);
     EXPECT_EQ(run.exit_code, 1) << run.err;
     EXPECT_EQ(run.out.find("parola"), std::string::npos) << run.out;
