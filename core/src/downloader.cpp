@@ -30,6 +30,7 @@ namespace {
 using detail::file_size_or_unknown;
 using detail::forget_sidecar;
 using detail::forget_sidecar_after_success;
+using detail::resume_url_matches;
 using detail::SegmentTask;
 using detail::validators_match;
 
@@ -113,9 +114,10 @@ bool all_segments_done(const ResumeState& state) {
 std::string resume_mismatch(const ResumeState& state,
                             const ProbeResult& probe,
                             const DownloadOptions& options) {
-    // The sidecar records the user's original URL, not the effective one: signed CDN targets change
-    // between runs while the representation stays identical (tasks/todo.md S5 decision 6).
-    if (state.url != options.url) {
+    // The sidecar records the user's original URL (userinfo masked), not the effective one: signed
+    // CDN targets change between runs while the representation stays identical (tasks/todo.md S5
+    // decision 6). Masking both sides keeps pre-S8d raw-URL sidecars resumable (S8d 2b).
+    if (!resume_url_matches(state.url, options.url)) {
         return "the URL changed";
     }
     if (state.total_bytes != probe.content_length) {

@@ -400,17 +400,29 @@ Plan: `build/sonraki.md` (geçici; kapanışta arşive taşınır).
       Clang-only `-Wmissing-field-initializers` + tidy baseline aşımı (`std::span` + explicit
       kurucu, `std::ranges::any_of`) ve TSan'da hash testinin segment sırası varsayımı
       (`lessons.md`, 2026-12-12).
+- [x] **Adım 2b — sidecar'da URL parolası saklanmasın**: sidecar `state.url` artık
+      `mask_url_userinfo(options.url)`; "URL değişti mi" karşılaştırması iki tarafta maskeli
+      (`resume_url_matches`), böylece S8d öncesi ham-URL sidecar'ları da resume ediyor.
+      Test: `SidecarMasksTheUrlPasswordAndStillResumes` (parola sidecar'da yok, resume çalışıyor),
+      `LegacySidecarWithRawUrlStillResumes` (eski ham sidecar uyumu). Mutasyon: maskeleme yazımı
+      kaldırıldı → ilk test düştü (log `build/log_m_2b_test.txt`), geri alındı.
+      Ayrıca `ProxyAuthorizationHeaderReachesTheProxy`: `--header "Proxy-Authorization: ..."` +
+      `--proxy` ile başlığın proxy'ye **ulaştığı** kanıtlandı (önce yalnız sızmadığı test ediliyordu).
+      Commit: `fix(core): do not store URL credentials in the resume sidecar`.
 - [ ] **Adım 3 — mutasyon kanıtları** (a–f).
 - [ ] **Adım 4 — kapılar/kapanış**: Linux üç preset + tidy, tekrarlar, pre-commit, README, arşiv.
 
 - **D2 (ölçüldü):** çapraz-host yönlendirmede libcurl `Cookie`/`Authorization` başlıklarını
   düşürüyor; `Proxy-Authorization` origin listesinden ayrılıp `CURLOPT_PROXYHEADER` +
   `CURLHEADER_SEPARATE` ile yalnız proxy'ye veriliyor. `CrossHostRedirectDoesNotLeakSecrets` bunu
-  kilitliyor. HTTPS-CONNECT **doğrulanmadı** (yerelde test edilemez).
-- **D3 bulgusu (açık):** sidecar `state.url = options.url` ile URL'yi **ham** yazıyor
-  (`resume_state.cpp`); yani userinfo/parola ve sorgu token'ları diskte kalıyor. Öneri: sidecar'a
-  `mask_url_userinfo` uygula ve "URL değişti mi" karşılaştırmasını iki tarafta maskeli yap; sorgu
-  dizesi ayrı karar. Plan gereği **kod değiştirilmedi**.
+  kilitliyor. Yalnız **düz HTTP proxy** ölçüldü; HTTPS-CONNECT ve gerçek kurumsal proxy
+  **doğrulanmadı** (README "Known limits" + bu listede açık).
+- **D3 bulgusu (kapandı, Adım 2b):** sidecar artık userinfo'yu maskeli yazıyor; eski ham-URL
+  sidecar'lar maskeli karşılaştırma sayesinde resume oluyor. **Açık kalan:** sorgu dizesindeki
+  token'lar sidecar'da ve M2 kuyruk DB'sinde ham saklanacak; M2 başında ADR ile karar verilecek.
+- [ ] Sidecar ve M2 kuyruk DB'sinde URL sorgu token'ları ham saklanıyor; M2 başında ADR ile karar
+      ver. (S8d Adım 2b'den devir)
+- [ ] HTTPS-CONNECT proxy ve gerçek kurumsal proxy doğrulanmadı; destek iddia edilmiyor. (S8d/S8e)
 
 ## M2–M7 özet
 

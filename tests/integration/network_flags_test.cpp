@@ -286,6 +286,36 @@ TEST(NetworkFlags, EmptyProxyDisablesEnvironmentProxy) {
     }
 }
 
+TEST(NetworkFlags, ProxyAuthorizationHeaderReachesTheProxy) {
+    const std::string payload = make_payload(512U * 1024U);
+    const TempDir temp;
+    RequestLog log;
+    // Same trick as ProxyIsUsedForProbeAndSegments: the target host cannot resolve, so the bytes
+    // can only arrive through the proxy.
+    HttpTestServer proxy([&](const Request& request) {
+        log.record(request);
+        return ranged_response(payload);
+    });
+
+    DownloadOptions options;
+    options.url = "http://flowget-proxy.invalid:9/proxy-auth.bin";
+    options.output_path = to_utf8(temp.path() / "proxy-auth.bin");
+    options.connections = 1;
+    options.proxy = proxy.url();
+    // S8d D2 sent this entry through CURLOPT_PROXYHEADER; this test proves it actually arrives.
+    options.headers = {{"Proxy-Authorization", "Basic cHJveHktc2VjcmV0"}};
+
+    const DownloadSummary summary = download_with(options);
+    ASSERT_TRUE(summary.ok()) << flowget::describe_error(summary);
+
+    const std::vector<Request> requests = log.snapshot();
+    ASSERT_FALSE(requests.empty());
+    for (const Request& request : requests) {
+        EXPECT_TRUE(has_header(request, "proxy-authorization", "Basic cHJveHktc2VjcmV0"))
+            << request.target;
+    }
+}
+
 TEST(NetworkFlags, CrossHostRedirectDoesNotLeakSecrets) {
     const std::string payload = make_payload(64U * 1024U);
     const TempDir temp;

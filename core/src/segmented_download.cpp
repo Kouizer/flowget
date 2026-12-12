@@ -5,6 +5,7 @@
 #include <flowget/rate_limiter.h>
 #include <flowget/resume_state.h>
 #include <flowget/retry_policy.h>
+#include <flowget/secret_mask.h>
 #include <flowget/storage.h>
 
 #include "curl_common.h"
@@ -432,7 +433,8 @@ ResumeState build_checkpoint_state(const DownloadOptions& options,
     ResumeState state;
     // The sidecar identifies the user's request, not the CDN hop it resolved to: signed redirect
     // targets change between runs while the representation stays the same (tasks/todo.md S5).
-    state.url = options.url;
+    // Credentials in userinfo are masked so a password never lands in the sidecar (S8d 2b).
+    state.url = mask_url_userinfo(options.url);
     state.total_bytes = total;
     state.etag = probe.etag;
     state.last_modified = probe.last_modified;

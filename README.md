@@ -137,6 +137,15 @@ cost.
 > at home with `scripts/perf/wan.ps1` (see [`docs/perf-wan.md`](docs/perf-wan.md)); no real-network
 > speedup is claimed before that.
 
+## Known limits
+
+- Proxy support is verified only against a local **plain-HTTP proxy** (absolute-form request line).
+  HTTPS over a proxy (CONNECT) and real corporate proxies are **not verified**; no such support is
+  claimed yet.
+- The resume sidecar stores the request URL with the userinfo masked, but query-string tokens are
+  still stored as-is; moving them into a decided, encrypted form is an M2 item (see
+  [`tasks/todo.md`](tasks/todo.md)).
+
 ## Documentation
 
 - [Architecture review and technology decisions](docs/architecture-review.md)

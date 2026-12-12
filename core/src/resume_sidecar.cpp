@@ -1,5 +1,7 @@
 #include "resume_sidecar.h"
 
+#include <flowget/secret_mask.h>
+
 #include "download_util.h"
 #include "file_replace.h"
 
@@ -17,6 +19,10 @@
 #endif
 
 namespace flowget::detail {
+
+bool resume_url_matches(std::string_view stored_url, std::string_view requested_url) {
+    return mask_url_userinfo(stored_url) == mask_url_userinfo(requested_url);
+}
 
 LoadedSidecar load_sidecar(const std::string& sidecar_path) {
     LoadedSidecar loaded;

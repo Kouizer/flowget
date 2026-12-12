@@ -1,7 +1,9 @@
 #include <flowget/download.h>
 #include <flowget/downloader.h>
+#include <flowget/error.h>
 #include <flowget/http_client.h>
 #include <flowget/resume_state.h>
+#include <flowget/secret_mask.h>
 #include <flowget/storage.h>
 
 #include "file_replace.h"
@@ -773,6 +775,80 @@ TEST_F(ResumeDownload, AChangedRepresentationCostsOneReplanThenASingleStream) {
         << summary.resume_note;
     // The resumed attempt and the fresh plan both get a 200; only then does the single stream run.
     EXPECT_GE(rejected.load(), 2);
+    EXPECT_EQ(read_file(options.output_path), payload);
+    EXPECT_FALSE(file_exists(flowget::resume_sidecar_path(options.output_path)));
+}
+
+namespace {
+
+// "scheme://host/path" -> "scheme://user:password@host/path".
+std::string with_userinfo(std::string url, std::string_view userinfo) {
+    const std::size_t scheme_end = url.find("://");
+    EXPECT_NE(scheme_end, std::string::npos);
+    url.insert(scheme_end + 3, std::string{userinfo} + "@");
+    return url;
+}
+
+} // namespace
+
+TEST_F(ResumeDownload, SidecarMasksTheUrlPasswordAndStillResumes) {
+    const std::string payload = make_payload(kPayloadSize);
+    HttpTestServer server([&payload](const Request&) {
+        Response response = ranged_response(payload);
+        response.throttle_bytes_per_second = 2 * kMiB;
+        return response;
+    });
+
+    DownloadOptions options = make_options(server, temp_dir_.path(), "secret.bin");
+    options.url = with_userinfo(options.url, "alice:hunter2");
+
+    cancel_first_run(options, static_cast<std::int64_t>(payload.size()));
+    const std::string sidecar_text = read_sidecar(options.output_path);
+    // S8d step 2b: credentials in the request URL must never reach the sidecar on disk.
+    EXPECT_EQ(sidecar_text.find("hunter2"), std::string::npos) << sidecar_text;
+    EXPECT_EQ(sidecar_text.find("alice"), std::string::npos) << sidecar_text;
+    EXPECT_NE(sidecar_text.find("***@"), std::string::npos) << sidecar_text;
+
+    const ResumeParseResult parsed = parse_resume_state(sidecar_text);
+    ASSERT_TRUE(parsed.ok()) << parsed.error;
+    EXPECT_EQ(parsed.state.url, flowget::mask_url_userinfo(options.url));
+
+    // The masked sidecar still identifies the same request, so resume must work.
+    HttpClient client;
+    Downloader downloader{client};
+    const DownloadSummary summary = downloader.download(options);
+    ASSERT_TRUE(summary.ok()) << flowget::describe_error(summary);
+    EXPECT_TRUE(summary.resumed);
+    EXPECT_EQ(read_file(options.output_path), payload);
+    EXPECT_FALSE(file_exists(flowget::resume_sidecar_path(options.output_path)));
+}
+
+TEST_F(ResumeDownload, LegacySidecarWithRawUrlStillResumes) {
+    const std::string payload = make_payload(kPayloadSize);
+    HttpTestServer server([&payload](const Request&) {
+        Response response = ranged_response(payload);
+        response.throttle_bytes_per_second = 2 * kMiB;
+        return response;
+    });
+
+    DownloadOptions options = make_options(server, temp_dir_.path(), "legacy.bin");
+    options.url = with_userinfo(options.url, "alice:hunter2");
+
+    cancel_first_run(options, static_cast<std::int64_t>(payload.size()));
+    // Rewrite the sidecar into the pre-2b shape: the raw URL with userinfo on disk.
+    std::string legacy = read_sidecar(options.output_path);
+    const std::string masked = flowget::mask_url_userinfo(options.url);
+    const std::size_t position = legacy.find(masked);
+    ASSERT_NE(position, std::string::npos) << legacy;
+    legacy.replace(position, masked.size(), options.url);
+    ASSERT_NE(legacy.find("hunter2"), std::string::npos);
+    write_sidecar(options.output_path, legacy);
+
+    HttpClient client;
+    Downloader downloader{client};
+    const DownloadSummary summary = downloader.download(options);
+    ASSERT_TRUE(summary.ok()) << flowget::describe_error(summary);
+    EXPECT_TRUE(summary.resumed) << summary.resume_note;
     EXPECT_EQ(read_file(options.output_path), payload);
     EXPECT_FALSE(file_exists(flowget::resume_sidecar_path(options.output_path)));
 }

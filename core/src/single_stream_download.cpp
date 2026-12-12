@@ -1,5 +1,6 @@
 #include <flowget/http_range.h>
 #include <flowget/resume_state.h>
+#include <flowget/secret_mask.h>
 #include <flowget/single_stream_download.h>
 #include <flowget/storage.h>
 
@@ -47,7 +48,9 @@ ResumeState single_stream_state(const DownloadOptions& options,
                                 const std::string& last_modified,
                                 std::int64_t done) {
     ResumeState state;
-    state.url = options.url;
+    // The sidecar must not persist URL credentials: a password in userinfo would otherwise sit on
+    // disk. The URL still identifies the request because only the userinfo is replaced (S8d 2b).
+    state.url = mask_url_userinfo(options.url);
     state.total_bytes = total;
     state.etag = etag;
     state.last_modified = last_modified;
@@ -59,7 +62,9 @@ ResumeState single_stream_state(const DownloadOptions& options,
 // Everything here is provable without a network request: the file size is the preallocated length,
 // so `done` (not the file size) stays the only trusted progress value.
 std::string resume_mismatch(const ResumeState& state, const DownloadOptions& options) {
-    if (state.url != options.url) {
+    // Sidecars may hold a raw URL (written before S8d 2b) or the masked form; comparing both sides
+    // masked keeps old checkpoints resumable without ever trusting a password for identity.
+    if (!detail::resume_url_matches(state.url, options.url)) {
         return "the URL changed";
     }
     if (state.total_bytes <= 0) {

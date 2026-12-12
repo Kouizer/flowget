@@ -23,6 +23,11 @@ struct LoadedSidecar {
 // safe reaction is the same in both cases.
 LoadedSidecar load_sidecar(const std::string& sidecar_path);
 
+// The sidecar stores the request URL with its userinfo masked (mask_url_userinfo), so a password
+// never reaches the disk. Both sides are masked before comparing: sidecars written before S8d hold
+// the raw URL and must still resume (S8d step 2b).
+bool resume_url_matches(std::string_view stored_url, std::string_view requested_url);
+
 bool file_exists(const std::string& utf8_path);
 
 // -1 means "missing or unreadable", which every resume decision treats the same way: start fresh.
