@@ -45,7 +45,7 @@
 | S6d | CLI `--rate-limit` + süreç testleri | **TAMAMLANDI** | [S6d.md](archive/S6d.md) |
 | S6e | limiter yükü ölçümü, sıcak yol A/B, TSan kapanışı | **TAMAMLANDI** | [S6e.md](archive/S6e.md) |
 | S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | **TAMAMLANDI** | [S7a.md](archive/S7a.md) · [S7b.md](archive/S7b.md) · [S7c.md](archive/S7c.md) · [S7d.md](archive/S7d.md) · [S7e.md](archive/S7e.md) · [S7-plan.md](S7-plan.md) |
-| S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS (S8a–S8f) | S8a–S8c tamamlandı; S8d–S8f açık | [S8a.md](archive/S8a.md) · [S8b.md](archive/S8b.md) · [S8c.md](archive/S8c.md) · [S8-plan.md](S8-plan.md) |
+| S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS (S8a–S8f) | S8a–S8d tamamlandı; S8e–S8f açık | [S8a.md](archive/S8a.md) · [S8b.md](archive/S8b.md) · [S8c.md](archive/S8c.md) · [S8d.md](archive/S8d.md) · [S8-plan.md](S8-plan.md) |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
 | M2–M7 | Kuyruk, UI, eklenti, medya, Android, sürüm | | [roadmap-M2-M7.md](archive/roadmap-M2-M7.md) |
 
@@ -258,8 +258,8 @@ temiz. Tam tablo, sapmalar: [S7e.md](archive/S7e.md); ölçümler: [measurements
 
 1. **S8** — `HashVerifier` + hata modeli + CLI bayrakları + RSS; dilimler: S8a (plan + borç
    temizliği), S8b (hata modeli), S8c (`HashVerifier` + `--sha256`), S8d (kalan bayraklar +
-   maskeleme), S8e (RSS + yeniden ölçümler), S8f (M1 kapanışı). **S8a–S8c tamamlandı; sıradaki
-   S8d.** Ayrıntı ve kararlar: [S8-plan.md](S8-plan.md).
+   maskeleme), S8e (RSS + yeniden ölçümler), S8f (M1 kapanışı). **S8a–S8d tamamlandı; sıradaki
+   S8e.** Ayrıntı ve kararlar: [S8-plan.md](S8-plan.md).
 2. **M1 kapanış kararı** — L8 limiter ve checkpoint ek yükü için yeni ölçüm turu ya da kullanıcı
    kararıyla "kabul edilebilir belirsizlik" (S7e M1 tablosu, iv); S8e'de ele alınır.
 
@@ -382,9 +382,10 @@ L8/checkpoint/retry ölçümleri; S8f = M1 kapanışı. Ev WAN koşusu kullanıc
 - [ ] Retry sabit maliyeti 16 MiB'te page cache'e takılabilir; büyük gövdeli/`fsync`'li koşu (isteğe
       bağlı doğrulama). (S8e)
 
-## S8d — ağ bayrakları + maskeleme (DEVAM EDİYOR, 2026-12-12)
+## S8d — ağ bayrakları + maskeleme + sidecar 2b (TAMAMLANDI 2026-12-12)
 
-Plan: `build/sonraki.md` (geçici; kapanışta arşive taşınır).
+Kararlar, mutasyonlar, D2 ölçümü, `--resume` gerekçesi ve açık riskler:
+[S8d.md](archive/S8d.md).
 
 - [x] **Adım 0 — tablo-güdümlü ayrıştırıcı** (`7eaaa92`): `parse_get_args` küçük işleyicilere
       bölündü, bayrak tablosu ayrıştırmayı da yönetiyor; S8a'nın 24 ayrıştırıcı testi değişmeden
@@ -423,7 +424,11 @@ Plan: `build/sonraki.md` (geçici; kapanışta arşive taşınır).
       ("Could not resolve host"). Mutantı `SecretMask.DescribeErrorMasksUrlUserinfo` yakaladı
       (`s8d_mut_d_unit.log`); süreç testi yalnız "hiçbir çıktıda parola yok" genel kapısı olarak
       kalıyor. Sahte yeşil üretilmedi; kanıt boşluğu arşive yazıldı.
-- [ ] **Adım 4 — kapılar/kapanış**: Linux üç preset + tidy, tekrarlar, pre-commit, README, arşiv.
+- [x] **Adım 4 — kapılar/kapanış**: Windows `ctest` 3/3 — **224,96 s** (238 birim + 182
+      entegrasyon + 28 süreç); Linux üç preset **PASSED** (20,8 dk), clang-tidy **2 ≤ 3**;
+      tekrarlar 50× birim (Windows+ASan), 30× Windows/ASan ve 20× TSan entegrasyon+süreç —
+      **0 flake** (`build/s8d4_repeats*.log`); pre-commit iki kez temiz; README bayrak listesi +
+      "Known limits"; `tmp/` artıkları temizlendi (~0). Detay: [S8d.md](archive/S8d.md).
 
 - **D2 (ölçüldü):** çapraz-host yönlendirmede libcurl `Cookie`/`Authorization` başlıklarını
   düşürüyor; `Proxy-Authorization` origin listesinden ayrılıp `CURLOPT_PROXYHEADER` +
