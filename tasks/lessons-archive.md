@@ -1011,3 +1011,17 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   bölgesine yazılıyor. Amaç (resume doğrulaması başarısız → tek sıfırdan deneme) aynı kaldı.
 - Tekrarını önleyen kontrol: çok segmentli testlerde "ilerleme var" iddiası segment sırasına
   bağlanmaz; Adım 4'te TSan 20× ve Windows/ASan 30× tekrarları koşulur.
+
+### 2026-12-12 — Süreç testi maskeyi değil çıktı metnini ölçtü (mutant hayatta kaldı)
+
+- Belirti: Adım 3 mutasyonu (d) — `describe_error` içindeki `mask_urls_in_text` çağrısı kaldırıldı —
+  `ProcessNetwork.ErrorMessagesMaskUrlUserinfo` yine **geçti**; mutant sağ kaldı.
+- Kök neden: test yalnız "çıktıda `parola` geçmiyor" diyor. Bu URL'de libcurl hatası
+  `Could not resolve host: gecersiz.invalid` üretiyor; hata metni URL'yi hiç içermiyor, dolayısıyla
+  maskeleme satırı çalışmasa da çıktı temiz kalıyor. Test yeşil ama hedef kodu kanıtlamıyor.
+- Düzeltme: Mutasyon, kapıyı doğrudan çalıştıran birim testi
+  `SecretMask.DescribeErrorMasksUrlUserinfo` ile yakalandı (`build/s8d_mut_d_unit.log`). Süreç testi
+  genel "sızıntı yok" kapısı olarak korundu; maskeleme kapısının kanıtı birim testtedir.
+- Tekrarını önleyen kontrol: her mutantın hangi testi düşürdüğü gerçekten görülür; mutant sağ
+  kalırsa ya test güçlendirilir ya da "bu test bu satırı kanıtlamıyor" boşluğu yazılır — sahte yeşil
+  üretilmez.

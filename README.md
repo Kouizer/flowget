@@ -90,6 +90,10 @@ ctest --preset windows-x64
 `--rate-limit` takes bytes per second with an optional `K`, `M` or `G` suffix (1024-based, so `512K`
 is 512 KiB/s); `0` means unlimited, which is the default.
 
+Network flags: `--referer <url>`, `--cookie <text>`, `--proxy <url>` (`--proxy ""` disables proxying,
+environment included) and `--verbose`; sensitive header values and URL credentials are printed as
+`***`.
+
 Formatting and hygiene checks use the pinned versions in `.pre-commit-config.yaml`:
 
 ```powershell

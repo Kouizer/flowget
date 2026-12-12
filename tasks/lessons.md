@@ -214,3 +214,8 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
 - **2026-12-12 — Hash entegrasyon testi ilk segmentin ilerlediğini varsaydı (TSan flake):**
   İptal, ilk segment hiç yazmadan gelebilir; `bytes_done() > 0` başka segmentten olabilir. Testte
   `done > 0` olan ilk segmenti seç. Kontrol: `linux-x64-tsan` + Adım 4 tekrarları (30×/20×).
+- **2026-12-12 — Süreç testi mask maskesini değil, metni ölçtü (mutant hayatta kaldı):**
+  `describe_error` maskelemesi kaldırıldığında `ErrorMessagesMaskUrlUserinfo` yine geçti; çünkü
+  libcurl hata metni URL'yi değil yalnız host'u yazıyor ("Could not resolve host"). Kontrol: bir
+  testin gerçekten hedef satırı çalıştırdığını mutasyonla doğrula; mutant sağ kalırsa ya testi
+  güçlendir ya da kanıt boşluğunu yaz (sahte yeşil üretme).

@@ -409,7 +409,20 @@ Plan: `build/sonraki.md` (geçici; kapanışta arşive taşınır).
       Ayrıca `ProxyAuthorizationHeaderReachesTheProxy`: `--header "Proxy-Authorization: ..."` +
       `--proxy` ile başlığın proxy'ye **ulaştığı** kanıtlandı (önce yalnız sızmadığı test ediliyordu).
       Commit: `fix(core): do not store URL credentials in the resume sidecar`.
-- [ ] **Adım 3 — mutasyon kanıtları** (a–f).
+- [x] **Adım 3 — mutasyon kanıtları** (her mutant uygulandı, hedef test kırmızı, geri alındı;
+      `git diff --stat` her seferinde boş):
+      (a) probe'dan `request.proxy` kaldırıldı → `NetworkFlags.ProxyIsUsedForProbeAndSegments`
+      düştü (`build/s8d_mut_a.log`); (b) `header_name_equals` harf duyarlı →
+      `GetArgs.HeaderNamesAreCaseInsensitive` düştü (`s8d_mut_b.log`); (c) `cookie` duyarlı
+      listeden çıkarıldı → `ProcessNetwork.VerboseMasksSecrets` düştü (`s8d_mut_c.log`);
+      (e) proxy URL'si `--verbose`'a düz yazıldı → `ProcessNetwork.ProxyCredentialsAreSentAndNeverPrinted`
+      düştü (`s8d_mut_e.log`); (f) probe'da `--proxy` ayrıştırması kaldırıldı →
+      `ProcessNetwork.ProbeWithNetworkFlags` düştü (`s8d_mut_f.log`).
+      **Sapma (d):** `describe_error` maskelemesi kaldırıldığında süreç testi #14
+      (`ErrorMessagesMaskUrlUserinfo`) **geçti**, çünkü mevcut hata metinleri URL içermiyor
+      ("Could not resolve host"). Mutantı `SecretMask.DescribeErrorMasksUrlUserinfo` yakaladı
+      (`s8d_mut_d_unit.log`); süreç testi yalnız "hiçbir çıktıda parola yok" genel kapısı olarak
+      kalıyor. Sahte yeşil üretilmedi; kanıt boşluğu arşive yazıldı.
 - [ ] **Adım 4 — kapılar/kapanış**: Linux üç preset + tidy, tekrarlar, pre-commit, README, arşiv.
 
 - **D2 (ölçüldü):** çapraz-host yönlendirmede libcurl `Cookie`/`Authorization` başlıklarını
