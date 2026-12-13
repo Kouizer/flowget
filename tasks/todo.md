@@ -4,7 +4,9 @@
 > (2026-11-28), S6a–S6e tamamlandı ve S6 kapandı (2026-12-03); S7 tamamlandı (S7a–S7e,
 > 2026-12-08)**; **S8a tamamlandı (2026-12-09,
 > [S8a.md](archive/S8a.md)), S8b tamamlandı (2026-12-10, [S8b.md](archive/S8b.md)),
-> S8c tamamlandı (2026-12-11, [S8c.md](archive/S8c.md))**. Ayrıntı:
+> S8c tamamlandı (2026-12-11, [S8c.md](archive/S8c.md)), S8d tamamlandı (2026-12-12,
+> [S8d.md](archive/S8d.md)), S8e tamamlandı (2026-12-13, [S8e.md](archive/S8e.md)); sıradaki S8f**.
+> Ayrıntı:
 > [S6-plan.md](S6-plan.md), [S7-plan.md](S7-plan.md),
 > kapanışlar: [S6e.md](archive/S6e.md), [S7a.md](archive/S7a.md), [S7b.md](archive/S7b.md),
 > [S7c.md](archive/S7c.md), [S7d.md](archive/S7d.md), [S7e.md](archive/S7e.md).
@@ -45,7 +47,7 @@
 | S6d | CLI `--rate-limit` + süreç testleri | **TAMAMLANDI** | [S6d.md](archive/S6d.md) |
 | S6e | limiter yükü ölçümü, sıcak yol A/B, TSan kapanışı | **TAMAMLANDI** | [S6e.md](archive/S6e.md) |
 | S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | **TAMAMLANDI** | [S7a.md](archive/S7a.md) · [S7b.md](archive/S7b.md) · [S7c.md](archive/S7c.md) · [S7d.md](archive/S7d.md) · [S7e.md](archive/S7e.md) · [S7-plan.md](S7-plan.md) |
-| S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS (S8a–S8f) | S8a–S8d tamamlandı; S8e–S8f açık | [S8a.md](archive/S8a.md) · [S8b.md](archive/S8b.md) · [S8c.md](archive/S8c.md) · [S8d.md](archive/S8d.md) · [S8-plan.md](S8-plan.md) |
+| S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS (S8a–S8f) | S8a–S8e tamamlandı; S8f açık | [S8a.md](archive/S8a.md) · [S8b.md](archive/S8b.md) · [S8c.md](archive/S8c.md) · [S8d.md](archive/S8d.md) · [S8e.md](archive/S8e.md) · [S8-plan.md](S8-plan.md) |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
 | M2–M7 | Kuyruk, UI, eklenti, medya, Android, sürüm | | [roadmap-M2-M7.md](archive/roadmap-M2-M7.md) |
 
@@ -254,14 +256,28 @@ M1 tablosu: (i)(ii)(iii) karşılandı, (iv) kısmi — L8 ve checkpoint açık.
 3/3 (202,76 s), Linux üç preset **PASSED** (18,0 dk, clang-tidy 4 = baseline), pre-commit iki kez
 temiz. Tam tablo, sapmalar: [S7e.md](archive/S7e.md); ölçümler: [measurements.md](measurements.md).
 
+## S8e — RSS ölçümü + sessiz makine yeniden ölçümleri (TAMAMLANDI 2026-12-13)
+
+Release, loopback, eşleştirilmiş A/B; ön kayıt `186fee3`. Ölçüm düzeneğine `peak_ws_mib` /
+`peak_commit_mib` eklendi (`daeef8a`); tepe bellek süreç bittikten sonra elde tutulan handle'dan
+okunuyor. Sonuçlar: **RSS-1** 64/256/1024 MiB → medyan 8,7/8,6/8,7 MiB, oran 1,000 → dosya
+boyutundan bağımsız; **RSS-2** 1→64 bağlantı 8,3–8,8 MiB, eğim +0,01 MiB/bağlantı; **RSS-3** hash
+tepe belleği +1,4 MiB (oran 1,1665) — kök neden `HashVerifier`'ın 1 MiB okuma tamponu, O(1);
+**L8** 180 çift havuzlanmış CPU **1,0069 [0,9894; 1,0158]** → hedef karşılandı; **CHK** 1024 MiB /
+180 çift duvarı **1,0389 [0,9224; 1,1107]** → belirsiz (ikincil CPU +%2,7); **HASH-T** medyan fark
+391,69 ms → beklenen büyüklükte; **RETRY-L** `(B−A)−500 ms` = −98,58 ms (yorum yok). Kapılar:
+Release `ctest` 3/3 (185,33 s), `--selftest` PASS, pre-commit iki kez temiz, `git diff --stat BASE --
+core cli tests` boş. Tam tablo: [measurements.md](measurements.md); kapanış: [S8e.md](archive/S8e.md).
+
 ## Sıradaki adımlar
 
 1. **S8** — `HashVerifier` + hata modeli + CLI bayrakları + RSS; dilimler: S8a (plan + borç
    temizliği), S8b (hata modeli), S8c (`HashVerifier` + `--sha256`), S8d (kalan bayraklar +
-   maskeleme), S8e (RSS + yeniden ölçümler), S8f (M1 kapanışı). **S8a–S8d tamamlandı; sıradaki
-   S8e.** Ayrıntı ve kararlar: [S8-plan.md](S8-plan.md).
-2. **M1 kapanış kararı** — L8 limiter ve checkpoint ek yükü için yeni ölçüm turu ya da kullanıcı
-   kararıyla "kabul edilebilir belirsizlik" (S7e M1 tablosu, iv); S8e'de ele alınır.
+   maskeleme), S8e (RSS + yeniden ölçümler), S8f (M1 kapanışı). **S8a–S8e tamamlandı; sıradaki
+   S8f.** Ayrıntı ve kararlar: [S8-plan.md](S8-plan.md).
+2. **M1 kapanış kararı** — L8 kapandı (hedef karşılandı); checkpoint ek yükü 1 GiB/180 çiftte de
+   **belirsiz** (duvar GA bandı dışında, ikincil CPU +%2,7). S8f bu belirsizliği "kabul edilebilir"
+   diye mi kapatacağına karar verecek.
 
 ## S6b1 — sınıflandırma + `retry_after` + probe/tek akış retry (TAMAMLANDI 2026-11-30)
 
@@ -376,11 +392,18 @@ L8/checkpoint/retry ölçümleri; S8f = M1 kapanışı. Ev WAN koşusu kullanıc
       `F3`, zaman damgası `yyyy-MM-ddTHH:mm:ss`; satırlar `-join ","`. 10 MiB/10 çift yerel koşu
       varsayılan ve zorlanmış `tr-TR` kültüründe 21 satır × 11 alan, tüm `wall_ms` noktalı.
       Ev WAN koşusu hâlâ kullanıcıda.
-- [ ] L8 limiter yükü **belirsiz** (nokta +%2–5, GA üstü >1,02): daha büyük örneklem ve limiter
-      sıcak yolu (pause/mutex) incelemesi. (S8e)
+- [x] L8 limiter yükü **belirsiz** (nokta +%2–5, GA üstü >1,02): daha büyük örneklem ve limiter
+      sıcak yolu (pause/mutex) incelemesi. (S8e) → 512 MiB, 8 bağlantı, 3×60 çift (180) havuzlanmış
+      CPU **1,0069 [0,9894; 1,0158]**, GA üstü ≤ 1,02 → **hedef karşılandı**. Adım 5 sıcak yol
+      incelemesi: maliyet beklenen düzeyde. Kanıt: [S8e.md](archive/S8e.md), measurements.md.
 - [ ] Checkpoint ek yükü **belirsiz** (S7e CHK): ≥512 MiB dosya veya daha çok çiftle yeniden ölç. (S8e)
-- [ ] Retry sabit maliyeti 16 MiB'te page cache'e takılabilir; büyük gövdeli/`fsync`'li koşu (isteğe
-      bağlı doğrulama). (S8e)
+      → 1024 MiB, 8 bağlantı, 3×60 çift (180) duvar **1,0389 [0,9224; 1,1107]**; tur yönleri
+      +%3,0 / −%0,9 / +%8,0 → ön kayıtlı etiket yine **belirsiz**. İkincil CPU havuzlanmış
+      **1,0266 [1,0053; 1,0529]** (gözlem, karar metriği değil). M1 kapanışı (S8f) karar verecek.
+- [x] Retry sabit maliyeti 16 MiB'te page cache'e takılabilir; büyük gövdeli/`fsync`'li koşu (isteğe
+      bağlı doğrulama). (S8e) → 128 MiB gövde, 64 MiB'ta kesme + `Range`, 128M, 1 bağlantı, 60 çift:
+      `(B−A) − 500 ms` = **−98,58 ms [−124,11; −58,11]** (GA tamamen < 0). Ön kayıt "rapor et,
+      yorum yazma" dediği için yorum yok; pozitif sabit maliyet görülmedi.
 
 ## S8d — ağ bayrakları + maskeleme + sidecar 2b (TAMAMLANDI 2026-12-12)
 

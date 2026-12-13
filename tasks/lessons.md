@@ -224,3 +224,9 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
   gelmeyince çocuk süreç zaman aşımına düştü. Testin amacı çıktı metni olduğu için kapalı yerel
   porta (`127.0.0.1:1`) çevrildi: hızlı "connection refused", ağ/DNS'ten bağımsız. Kontrol: süreç
   testlerinde dış DNS kullanma; yerel, kapalı port veya test sunucusu kullan.
+- **2026-12-13 — Ölçüm sürücüsü yerel stderr'i sonlandırıcı hata saydı; senaryo ve geçici klasör
+  yarım kaldı:** `ErrorActionPreference='Stop'` iken `py ab.py ... 2>&1` çağrısı, ab.py'nin stderr
+  ilerleme satırlarını `NativeCommandError` olarak yükseltir; süreç kesilince `finally` temizliği
+  çalışmaz. Yerel çağrıyı `Continue` politikasıyla sar, exit'i `$LASTEXITCODE`'tan oku ve duruşta
+  `build/perf/flowget-ab-*` artıklarını kontrol et. Kontrol: çok senaryolu sürücü koşusunda her
+  senaryo `exit=0` yazar; sürücü logunda eksik `=== name exit` satırı = yarım koşu.

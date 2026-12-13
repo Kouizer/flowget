@@ -569,3 +569,78 @@ nedeniyle bellek göstermeyebilir — bu bir sınırlama olarak raporlanır.
 
 **Beklenen çıktılar.** Ham CSV'ler `build/perf/out/S8E_*.csv` (commit edilmez); L8/CHK için
 `S8E_{L8,CHK}_R1..R3`, havuzlanmış sonuç `pool.py` ile. Kararlar ön kayıtlı tabloya göre etiketlenir.
+
+### S8e ölçüm sonuçları (2026-12-13, Windows, **Release**, loopback)
+
+**Ortam ve düzen.** Tüm ölçümler `windows-x64-release` ikilileriyle, loopback range sunucusuna karşı,
+eşleştirilmiş A/B ve çift başına rastgele sırayla koşuldu. Ölçüm sırasında derleme, WSL, pre-commit ve
+başka test çalışmadı. Ölçüm penceresi **13:15–15:16** (2 sa 01 dk) + `RSS1_64` tekrarı ≈ 2 sa 03 dk.
+Ürün kodu değişmedi (HEAD `daeef8a`; `95aeb0a`'dan beri yalnız `tasks/` ve `scripts/perf/`).
+
+| İkili | Kaynak | SHA-256 (kısa) |
+|---|---|---|
+| HEAD Release | `daeef8a` | `F55FC365…F097E3` |
+| Checkpoint öncesi taban | `d23ea1f` | `77C8B339…9863786` |
+
+**Geçerlilik.** Tüm 13 koşuda `exit=0`, tam boyut ve kaynak SHA-256 doğrulandı; hash/boyut/exit
+nedeniyle **atılan koşu yok**. Tur öncesi/sonrası 30 sn boşta CPU bütün ölçüm turlarında **%1,4–5,3**
+(yalnız `S8E_RSS1_64` 1. tekrarı tur **sonrası %10,6** → kural gereği tekrar edildi: `S8E_RSS1_64_R2`
+%4,6'nın altında; iki deneme de kayıtta, karar tekrar turundan). Disk boş alanı başlangıç
+**204,19 GB** → bitiş **204,09 GB** (CSV/log ≈ 90 KB). Tamamlanan her senaryo kendi geçici iş
+klasörünü sildi (0 dosya); sürücü betiğinin ilk denemesi PowerShell'de yerel stderr nedeniyle
+kesildiğinde kalan 134,2 MB'lık klasör elle silindi — o denemeden ölçüm satırı alınmadı.
+
+| Senaryo | A vs B | Metrik | Sonuç | Karar |
+|---|---|---|---|---|
+| L8 | HEAD vs HEAD `--rate-limit 4G`, 512 MiB, 8 bağlantı, 3×60 çift | CPU döngü | havuzlanmış **1,0069 [0,9894; 1,0158]** (tur: 1,0093 / 1,0073 / 1,0022) | **hedef karşılandı** (GA üst ≤ 1,02) |
+| CHK | `d23ea1f` vs HEAD, 1024 MiB, 8 bağlantı, 3×60 çift | duvar (CPU ikincil) | havuzlanmış **1,0389 [0,9224; 1,1107]**; tur: 1,0304 [0,7439; 1,2016], 0,9910 [0,8263; 1,2268], 1,0800 [0,7674; 1,4935]; CPU 1,0266 [1,0053; 1,0529] | **belirsiz** (bant dışı; yön tek yönlü değil: +%3,0 / −%0,9 / +%8,0) |
+| RETRY-L | kopmasız vs 64 MiB'ta kesilip `Range` ile devam eden, 128 MiB @128M, 1 bağlantı, 60 çift | `(B−A) − 500 ms` | **−98,58 ms [−124,11; −58,11]** (A 1.029,07 ms, B 1.431,79 ms; istek 1 → 2) | GA tamamen < 0 → **rapor edildi, yorum yok** (ön kayıt kuralı) |
+| HASH-T | HEAD vs HEAD `--sha256`, 512 MiB, 8 bağlantı, 60 çift | duvar farkı `B − A` | **391,69 ms [75,92; 1.340,24]** (A 1.219,36 ms, B 1.668,35 ms) | **beklenen büyüklükte** (medyan [187; 560] içinde; GA geniş) |
+| RSS-1 | HEAD, 8 bağlantı, 64 / 256 / 1024 MiB, 7 koşu | tepe çalışma kümesi | **8,7 / 8,6 / 8,7 MiB**, oran **1,000** (≤ 1,25) | **bellek dosya boyutundan bağımsız (sınırlı)** |
+| RSS-2 | HEAD, 256 MiB, 1 / 8 / 16 / 64 bağlantı, 7 koşu | tepe çalışma kümesi | **8,3 / 8,7 / 8,5 / 8,8 MiB**, eğim **+0,01 MiB/bağlantı** | bilgi; eğim ≤ 4 → araştırma notu yok |
+| RSS-3 | HEAD vs HEAD `--sha256`, 512 MiB, 8 bağlantı, 20 çift | tepe çalışma kümesi | A 8,7 MiB, B 10,1 MiB; oran **1,1665 [1,1657; 1,1676]** | **ek bellek var: +1,4 MiB** (üst > 1,10) |
+
+**Ayrıntılar.**
+
+- **L8 (limiter yükü):** 180 çiftin havuzlanmış CPU oranı 1,0069, GA üstü 1,0158 ile ön kayıtlı 1,02
+  tavanının altında → **hedef karşılandı**. Tur bazında R1 ve R3 tek başına "belirsiz" kaldı
+  (GA üstü 1,0451 / 1,0327), R2 tek başına karşıladı (1,0192); karar ön kayıtlı kural gereği
+  havuzlanmış 180 çiftten verildi. Duvar oranı bilgi olarak 0,9924 [0,9049; 1,0998]. S7e'nin "L8
+  belirsiz" hükmü bu ölçümle kapandı; limiter yükü bu tasarımda ayrıştırılamayacak kadar küçük.
+- **CHK (checkpoint ek yükü):** Duvar oranı üç turda +%3,0 / −%0,9 / +%8,0; havuzlanmış GA
+  [0,9224; 1,1107] bandı içine oturmadı ve yön tek yönlü değil → ön kayıtlı etiket **belirsiz**.
+  Ham duvar ortalamaları 1,85–1,92 (medyan ≈1,0) yani dağılımın ağır kuyruğu var: 1 GiB dosyalarda
+  tek tek çiftler 20×'e varan sapmalar gösteriyor (sistem dosya önbelleği/Defender; bu dilimde
+  ayrıştırılmadı). **İkincil CPU** ise tutarlı: havuzlanmış 1,0266 [1,0053; 1,0529], yani checkpoint
+  işi CPU'da +%2,7 mertebesinde görünüyor; bu bir karar metriği değil, gözlemdir.
+- **RETRY-L:** Ön kayıt "GA tamamen < 0 → rapor et, yorum yazma" diyor; sonuç −98,58 ms
+  [−124,11; −58,11]. S7e'nin −71,9 ms'lik negatif sapması 128 MiB/64 MiB kesme ile tekrarlandı.
+- **HASH-T:** Beklenen ≈374 ms (S8c: 187,1 ms/256 MiB × 2); medyan fark 391,69 ms ön kayıtlı
+  [187; 560] bandında → "beklenen büyüklükte". GA [75,92; 1.340,24] çok geniş: duvar metriği 512 MiB
+  dosyalarda aynı ağır kuyruktan etkileniyor, bu yüzden 392 ms dar bir üst sınır değil, nokta tahmini.
+- **RSS-1/2:** Tepe çalışma kümesi 64 MiB ile 1024 MiB arasında **8,6–8,7 MiB**'de sabit; 1→64
+  bağlantı arasında **8,3–8,8 MiB** (eğim +0,01 MiB/bağlantı). İkincil `PeakPagefileUsage` (commit)
+  düz indirmede medyan **1,9 MiB**. Yani indirme yolu dosya boyutunu veya bağlantı sayısını belleğe
+  taşımıyor; tamponlar sabit.
+- **RSS-3 (hash doğrulaması):** `--sha256` tepe çalışma kümesini 8,7 → 10,1 MiB'ye çıkarıyor
+  (+1,4 MiB, oran 1,1665); commit 1,9 → 2,4 MiB. Kök neden bulundu: `core/src/hash_verifier.cpp`
+  `kVerifyBlockSize = 1 MiB` boyutunda tek bir okuma tamponu ayırıyor (`std::vector<std::byte>`),
+  kalan ~0,4 MiB ayırıcı/sayfa yükü. Maliyet dosya boyutundan bağımsız (O(1)), sızıntı değil; ürün
+  kodu bu dilimde değiştirilmedi. Not (M2 soak): aynı anda kaç doğrulamanın koştuğuna bakılmalı.
+
+**Sınırlamalar.**
+
+- **Page cache:** Ölçülen `PeakWorkingSetSize` yalnız sürecin çalışma kümesidir; sistem dosya
+  önbelleği bu sayaca girmez. Bu yüzden RSS ölçümü "dosya ne kadar bellek tutuyor" sorusunu yanıtlar,
+  "hash okuması ne kadar I/O belleği kullanıyor" sorusunu yanıtlamaz. Hash sonrası okuma sıcak
+  önbellekten gelebilir; RSS-3'te görülen fark bu nedenle yalnız süreç tarafındaki tampondur.
+- **Loopback + tek makine:** Tüm ölçümler 127.0.0.1 range sunucusuna karşı; WAN, gerçek ağ gecikmesi
+  ve farklı disk tipleri kapsanmadı. Duvar metriklerinin ağır kuyruğu tek makinenin dosya sistemi ve
+  antivirüs davranışından ayrıştırılamadı.
+- **CPU sayacı:** Windows `QueryProcessCycleTime`, döngü cinsinden; kuantum sorunu yok ama oranlar
+  yine de tek makineye özgü.
+
+**Ham veri (commit edilmez).** `build/perf/out/S8E_{RSS1_64,RSS1_64_R2,RSS1_256,RSS1_1024,RSS2,
+RSS3,HASHT,RETRYL,L8_R1..R3,CHK_R1..R3,SMOKE,PLUMB*}.csv` + `.meta.txt`; komut satırları ve çıktılar
+`build/s8e_run_*.log`, `build/s8e_driver.log`. Duman/plumbing CSV'leri (`SMOKE`, `PLUMB*`) karara
+girmez.

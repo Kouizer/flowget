@@ -1038,3 +1038,23 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   "connection refused" üretir, dış ağ yok. Testin amacı (çıktıda parola geçmemesi) değişmedi.
 - Tekrarını önleyen kontrol: süreç testlerinde dış DNS/host adı kullanma; yerel test sunucusu veya
   kapalı yerel port kullan; tekrar koşularında (Adım 4) TSan'da aynı test yeşil kalmalı.
+
+### 2026-12-13 — Ölçüm sürücüsü yerel stderr'i sonlandırıcı hata saydı; senaryo ve geçici klasör yarım kaldı
+
+- Belirti: `build/s8e_measure.ps1` (Release ölçüm sürücüsü) ilk senaryoda `RSS1_64` exit=1 ile durdu;
+  `$ErrorActionPreference='Stop'` altında `py scripts\perf\ab.py ... > log 2>&1` çağrısı
+  `NativeCommandError` üretti. ab.py ilerleme ve `noise:` satırlarını **stderr**'e yazıyor. Kesilen
+  koşu `build/perf/flowget-ab-*` altında 134,2 MB geçici dosya bıraktı; sürücü sonraki senaryolara
+  geçmedi.
+- Kök neden: PowerShell 5.1 yerel bir programın stderr satırını, `ErrorActionPreference='Stop'` iken
+  sonlandırıcı hata olarak yükseltir (`2>&1` bunu değiştirmez). Ölçüm betiği stderr'i hata değil
+  telemetri olarak kullanıyor; niyet ile varsayılan politika çelişti. Süreç kill edildiği için
+  `finally`/`_remove_work` çalışmadı.
+- Düzeltme: yalnız yerel çağrı süresince `$ErrorActionPreference='Continue'`; gerçek başarısızlık
+  `$LASTEXITCODE` ile yakalanıp `throw` ediliyor. Yarım CSV/log silindi, senaryo baştan koşturuldu;
+  kalan geçici klasör elle temizlendi. Ön kayıt kuralı gereği `RSS1_64`'ün %10,6 boşta CPU'lu turu
+  zaten tekrar edilecekti.
+- Tekrarını önleyen kontrol: çok senaryolu ölçüm sürücülerinde yerel komut çağrısını `Continue`
+  politikasıyla sar ve exit kodunu komuttan oku; sürücü durursa `build/perf/flowget-ab-*` artıklarını
+  kontrol et. Ders, 2026-12-08 kaydının (PowerShell stderr'i "hata" sayar) sürücü düzeyindeki
+  genişlemesidir.
