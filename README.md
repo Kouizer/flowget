@@ -6,10 +6,10 @@ FlowGet uses multiple parallel HTTP range requests, dynamically rebalances segme
 downloads across restarts. A browser extension sends links and media streams straight to the app,
 and the desktop build can hand supported sites to [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 
-> **Status: M1 in progress.** Dependencies are pinned in `vcpkg.json`. Segmented downloads,
-> single-stream resume, retry/backoff, client-side rate limiting and the dynamic splitter are
-> implemented; hash verification is next. See [`tasks/todo.md`](tasks/todo.md) for the live
-> milestone plan.
+> **Status: M1 complete (2026-12-13).** Dependencies are pinned in `vcpkg.json`. Segmented
+> downloads, single-stream resume, retry/backoff, client-side rate limiting, the dynamic splitter,
+> SHA-256 verification and the documented error model are implemented. The queue/UI work starts with
+> M2; see [`tasks/todo.md`](tasks/todo.md) for the live milestone plan.
 >
 > **Resume is on by default.** A download stores its durable progress in `<file>.flowget` next to
 > the output and continues from there after a crash, Ctrl+C or a restart; `--no-resume` discards that
@@ -94,6 +94,19 @@ Network flags: `--referer <url>`, `--cookie <text>`, `--proxy <url>` (`--proxy "
 environment included) and `--verbose`; sensitive header values and URL credentials are printed as
 `***`.
 
+Other `get` options (see `flowget-cli get --help`):
+
+| Flag | Meaning |
+|---|---|
+| `--connections <n>` | Concurrent connections, 1–64 (default 8); 1 skips probing and downloads over a single stream |
+| `--no-resume` | Ignore a `.flowget` sidecar and download from zero |
+| `--no-dynamic-split` | Disable dynamic segment splitting (debugging/A-B only) |
+| `--sha256 <hex>` | Verify the finished file against this SHA-256; a mismatch exits with code 3 and keeps the file for inspection |
+| `-h, --help` | Print the full option list and exit 0 |
+
+Exit codes: `0` success, `1` download failed (network, HTTP, disk or internal), `2` usage error,
+`3` checksum mismatch (file kept), `130` interrupted (Ctrl+C; rerun the same command to continue).
+
 Formatting and hygiene checks use the pinned versions in `.pre-commit-config.yaml`:
 
 ```powershell
@@ -135,6 +148,19 @@ Dynamic splitting A/B (32 MiB, 8 connections, one straggler request 10× slower)
 splitting off vs 5.62 s with the default, a matched-pair ratio of **0.556** over 30 pairs. In the
 homogeneous case (all connections equal) the ratio was 1.0005, so splitting showed no measurable
 cost.
+
+**Memory.** Peak working set was **8.7 MiB**, and it did not grow with the payload: 8.7 / 8.6 /
+8.7 MiB for 64 / 256 / 1024 MiB files. Across 1 → 64 connections it stayed at 8.3–8.8 MiB (fitted
+slope +0.01 MiB per connection). `--sha256` adds **1.4 MiB** (8.7 → 10.1 MiB) for its fixed 1 MiB
+read buffer. These are process working-set numbers, so the system file cache is not included.
+
+**Hash verification cost.** `--sha256` re-reads the finished file once: the median wall-time
+difference was **391.69 ms for 512 MiB** on this machine (≈0.8 s of CPU per GiB, warm cache). On a
+slower network the download dominates that cost.
+
+**Cumulative overhead.** Checkpointing, retry and the rate limiter together measured about **+3%
+CPU** on loopback (checkpoint comparison: 1.0266 [1.0053; 1.0529] over 180 pairs). The source was
+not isolated and the stack has not been measured on a real network.
 
 > All rows are **local loopback with synthetic per-connection throttling**, not a real network, and
 > they come from a single machine; absolute times are machine-specific. A WAN comparison must be run
