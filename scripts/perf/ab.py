@@ -10,6 +10,15 @@ CPU metric: Windows `QueryProcessCycleTime` (cycles). `GetProcessTimes` has a 15
 which was too coarse for a ~300 ms client CPU time (S6e). On POSIX the rusage user+kernel seconds
 are recorded instead and the unit is printed.
 
+Memory metric (S8e): the last two CSV columns are `peak_ws_mib` (PeakWorkingSetSize) and
+`peak_commit_mib` (PeakPagefileUsage, i.e. peak commit) read with `K32GetProcessMemoryInfo` and
+`PROCESS_MEMORY_COUNTERS_EX`. The read happens **after** the child exited, on the still-open Popen
+handle: Windows keeps the process object alive while a handle is open, so the lifetime peak counters
+are final and readable (`WorkingSetSize` is already 0, the peaks are not). This was verified on this
+machine before the harness used it, so no sampling loop is needed and no last-millisecond allocation
+is missed. On POSIX the memory columns are left empty (the measurement target is Windows); pool.py
+still reads the older CSVs that lack these columns.
+
 Raw rows go to build/perf/out/<scenario>.csv (not committed). Run this on a quiet machine, with no
 builds or other WSL work in parallel. Every run verifies exit code 0, the exact byte size and the
 source SHA-256; a mismatch aborts the scenario (a wrong hash never becomes a data point).
@@ -21,6 +30,10 @@ Examples:
         --criterion scaling --scenario HA --a <cli> --b <cli>
     py scripts\\perf\\ab.py --a <cli> --b <cli> --a-args "--no-dynamic-split" --size-mib 32 \\
         --rates 400K,4M,4M,4M,4M,4M,4M,4M --criterion split-gain --check-split --scenario HB
+    py scripts\\perf\\ab.py --a <cli> --b <cli> --b-args "--sha256 {SHA256}" --size-mib 512 \\
+        --pairs 20 --criterion rss --scenario RSS3
+    py scripts\\perf\\ab.py --b <cli> --levels 1,8,16,64 --runs 7 --size-mib 256 \\
+        --criterion rss --scenario RSS2
 
 The pre-registered criteria for S7d live in tasks/measurements.md. `--rates` is applied to data
 requests in arrival order: a single value throttles every request, a list is consumed in order and
@@ -67,6 +80,8 @@ SPLIT_RATIO_CI_HIGH = 0.75
 NO_HARM_LOW = 0.95
 NO_HARM_HIGH = 1.05
 SCALING_TARGET = 4.0
+RSS_RATIO_TARGET = 1.10
+RSS_SLOPE_LIMIT = 4.0
 BOOTSTRAP_ITERATIONS = 10_000
 MIB = 1024 * 1024
 CSV_FIELDS = [
@@ -83,6 +98,8 @@ CSV_FIELDS = [
     "bytes",
     "requests",
     "sha256_ok",
+    "peak_ws_mib",
+    "peak_commit_mib",
 ]
 
 
@@ -255,14 +272,65 @@ def _windows_cpu_cycles(process: subprocess.Popen[bytes]) -> float:
     return float(cycles.value)
 
 
+class PROCESS_MEMORY_COUNTERS_EX(ctypes.Structure):
+    """psapi.h `PROCESS_MEMORY_COUNTERS_EX`; the EX addition is `PrivateUsage`."""
+
+    _fields_ = [
+        ("cb", ctypes.c_ulong),
+        ("PageFaultCount", ctypes.c_ulong),
+        ("PeakWorkingSetSize", ctypes.c_size_t),
+        ("WorkingSetSize", ctypes.c_size_t),
+        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+        ("PagefileUsage", ctypes.c_size_t),
+        ("PeakPagefileUsage", ctypes.c_size_t),
+        ("PrivateUsage", ctypes.c_size_t),
+    ]
+
+
+def _windows_peak_memory(process: subprocess.Popen[bytes]) -> tuple[float, float]:
+    """Peak working set and peak commit (pagefile) of the exited child, in MiB.
+
+    The Popen handle keeps the Windows process object alive after `wait()`, so the kernel's
+    lifetime peak counters stay readable once the child has exited. Verified on this machine
+    before the harness relied on it: `K32GetProcessMemoryInfo` returned 1 after exit,
+    `PeakWorkingSetSize` 138.7 MiB for a helper that touched 128 MiB, while `WorkingSetSize`
+    was already 0. Because the peaks are cumulative and final after exit, no sampling loop is
+    needed and no last-millisecond allocation can be missed.
+    """
+    from ctypes import wintypes
+
+    psapi = ctypes.WinDLL("psapi", use_last_error=True)
+    get_info = getattr(psapi, "K32GetProcessMemoryInfo", None)
+    if get_info is None:  # pre-Windows 7 export name; kept for completeness
+        get_info = psapi.GetProcessMemoryInfo
+    get_info.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(PROCESS_MEMORY_COUNTERS_EX),
+        wintypes.DWORD,
+    ]
+    get_info.restype = wintypes.BOOL
+    counters = PROCESS_MEMORY_COUNTERS_EX()
+    counters.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS_EX)
+    if not get_info(
+        wintypes.HANDLE(process._handle),  # noqa: SLF001 - handle stays open after wait()
+        ctypes.byref(counters),
+        counters.cb,
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return counters.PeakWorkingSetSize / MIB, counters.PeakPagefileUsage / MIB
+
+
 def _cpu_unit() -> str:
     return "cycles" if os.name == "nt" else "cpu_us"
 
 
 def _run_and_measure(
     command: list[str], timeout: float | None, stderr_path: Path
-) -> tuple[int, float, float]:
-    """Returns (exit code, wall ms, client CPU: cycles on Windows, microseconds on POSIX)."""
+) -> tuple[int, float, float, float | None, float | None]:
+    """Returns (exit code, wall ms, client CPU, peak WS MiB, peak commit MiB)."""
     usage_before = None
     if os.name != "nt":
         import resource
@@ -284,7 +352,8 @@ def _run_and_measure(
             raise RuntimeError(f"run timed out after {timeout} s: {' '.join(command)}") from None
         wall_ms = (time.perf_counter() - started) * 1000.0
     if os.name == "nt":
-        return process.returncode, wall_ms, _windows_cpu_cycles(process)
+        peak_ws, peak_commit = _windows_peak_memory(process)
+        return process.returncode, wall_ms, _windows_cpu_cycles(process), peak_ws, peak_commit
 
     import resource
 
@@ -293,7 +362,7 @@ def _run_and_measure(
         (usage_after.ru_utime - usage_before.ru_utime)
         + (usage_after.ru_stime - usage_before.ru_stime)
     ) * 1_000_000.0
-    return process.returncode, wall_ms, cpu_us
+    return process.returncode, wall_ms, cpu_us, None, None
 
 
 def _file_sha256(path: Path) -> str:
@@ -334,8 +403,8 @@ def run_once(
     connections: int,
     timeout: float | None,
     drop_after: int = 0,
-) -> tuple[float, float, int]:
-    """Returns (wall ms, client CPU, data request count) after verifying the output file."""
+) -> tuple[float, float, int, float | None, float | None]:
+    """Returns (wall ms, client CPU, data requests, peak WS MiB, peak commit MiB)."""
     if drop_after > 0:
         separator = "&" if "?" in url else "?"
         url = f"{url}{separator}drop={drop_after}"
@@ -353,7 +422,9 @@ def run_once(
             pass
     command = [cli, "get", url, "-o", str(output), "--connections", str(connections)]
     command.extend(extra_args)
-    exit_code, wall_ms, cpu = _run_and_measure(command, timeout, stderr_path)
+    exit_code, wall_ms, cpu, peak_ws, peak_commit = _run_and_measure(
+        command, timeout, stderr_path
+    )
     if exit_code != 0:
         tail = stderr_path.read_text("utf-8", errors="replace")[-2000:].replace("\r", "\n")
         raise RuntimeError(
@@ -363,7 +434,7 @@ def run_once(
     requests = RangeHandler.data_request_count(_run_path(url))
     if requests <= 0:
         raise RuntimeError(f"the server counted no data requests for {url}")
-    return wall_ms, cpu, requests
+    return wall_ms, cpu, requests, peak_ws, peak_commit
 
 
 def bootstrap_ratio_ci(
@@ -415,11 +486,10 @@ def write_raw_rows(
     side: str,
     connections: int,
     split: bool,
-    wall_ms: float,
-    cpu: float,
+    measurement: tuple[float, float, int, float | None, float | None],
     byte_count: int,
-    requests: int,
 ) -> None:
+    wall_ms, cpu, requests, peak_ws_mib, peak_commit_mib = measurement
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     path = OUT_DIR / f"{scenario}.csv"
     new_file = not path.exists()
@@ -442,6 +512,8 @@ def write_raw_rows(
                 byte_count,
                 requests,
                 1,
+                "" if peak_ws_mib is None else f"{peak_ws_mib:.1f}",
+                "" if peak_commit_mib is None else f"{peak_commit_mib:.1f}",
             ]
         )
 
@@ -546,6 +618,32 @@ def scaling_verdict(
     return median, low, high, label
 
 
+def rss_ratio_verdict(ratios: list[float]) -> tuple[float, float, float, str]:
+    """RSS-3: B/A peak working set ratio; the pre-registered upper bound is 1.10."""
+    median = statistics.median(ratios)
+    low, high = bootstrap_ratio_ci(ratios)
+    if high <= RSS_RATIO_TARGET:
+        return median, low, high, "hash doğrulaması ek tepe bellek getirmiyor"
+    return median, low, high, f"ek bellek var (+{(median - 1.0) * 100.0:.1f}% oran)"
+
+
+def rss_level_verdict(level_medians: dict[int, float]) -> tuple[float | None, str]:
+    """RSS-2: least-squares slope of the peak WS median over the connection count (MiB/connection)."""
+    if len(level_medians) < 2:
+        return None, "tek seviye (eğim hesaplanmaz)"
+    xs = list(level_medians)
+    ys = [level_medians[level] for level in xs]
+    mean_x = statistics.fmean(xs)
+    mean_y = statistics.fmean(ys)
+    variance = sum((x - mean_x) ** 2 for x in xs)
+    if variance == 0.0:
+        return None, "seviyeler aynı (eğim hesaplanmaz)"
+    slope = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys)) / variance
+    if slope > RSS_SLOPE_LIMIT:
+        return slope, f"araştır (eğim > {RSS_SLOPE_LIMIT:g} MiB/bağlantı)"
+    return slope, "bilgi (eğim sınırın altında)"
+
+
 def run_ab_round(
     args: argparse.Namespace,
     base_url: str,
@@ -553,14 +651,13 @@ def run_ab_round(
     expected_size: int,
     expected_sha256: str,
     round_index: int,
-) -> tuple[list[float], list[float], list[float], list[float], list[float], list[float]]:
+) -> tuple[
+    list[tuple[float, float, int, float | None, float | None]],
+    list[tuple[float, float, int, float | None, float | None]],
+]:
     rng = random.Random(0x5E6E + round_index)
-    a_wall: list[float] = []
-    a_cpu: list[float] = []
-    a_requests: list[float] = []
-    b_wall: list[float] = []
-    b_cpu: list[float] = []
-    b_requests: list[float] = []
+    a_samples: list[tuple[float, float, int, float | None, float | None]] = []
+    b_samples: list[tuple[float, float, int, float | None, float | None]] = []
     for warmup_index in range(WARMUP):
         for side, cli, extra, split in (
             ("a", args.a, args.a_args, args.a_split),
@@ -623,12 +720,8 @@ def run_ab_round(
                 args.connections,
                 args.timeout,
             )
-        a_wall.append(a_measurement[0])
-        a_cpu.append(a_measurement[1])
-        a_requests.append(float(a_measurement[2]))
-        b_wall.append(b_measurement[0])
-        b_cpu.append(b_measurement[1])
-        b_requests.append(float(b_measurement[2]))
+        a_samples.append(a_measurement)
+        b_samples.append(b_measurement)
         for side, split, measurement in (
             ("A", args.a_split, a_measurement),
             ("B", args.b_split, b_measurement),
@@ -641,14 +734,12 @@ def run_ab_round(
                 side,
                 args.connections,
                 split,
-                measurement[0],
-                measurement[1],
+                measurement,
                 expected_size,
-                measurement[2],
             )
         print(f"\r  pair {pair + 1}/{args.pairs}", end="", file=sys.stderr, flush=True)
     print("", file=sys.stderr)
-    return a_wall, a_cpu, b_wall, b_cpu, a_requests, b_requests
+    return a_samples, b_samples
 
 
 def run_ab(args: argparse.Namespace, base_url: str, work: Path, payload_size: int, sha: str) -> int:
@@ -659,35 +750,81 @@ def run_ab(args: argparse.Namespace, base_url: str, work: Path, payload_size: in
             args.scenario,
             f"round={round_index + 1} busy_before={busy_before}%",
         )
-        a_wall, a_cpu, b_wall, b_cpu, a_requests, b_requests = run_ab_round(
+        a_samples, b_samples = run_ab_round(
             args, base_url, work, payload_size, sha, round_index
         )
         busy_after = sample_busy_percent(args.noise_seconds)
         log_meta(args.scenario, f"round={round_index + 1} busy_after={busy_after}%")
 
+        a_wall = [sample[0] for sample in a_samples]
+        a_cpu = [sample[1] for sample in a_samples]
+        b_wall = [sample[0] for sample in b_samples]
+        b_cpu = [sample[1] for sample in b_samples]
+        a_requests = [float(sample[2]) for sample in a_samples]
+        b_requests = [float(sample[2]) for sample in b_samples]
+        a_ws = [sample[3] for sample in a_samples]
+        b_ws = [sample[3] for sample in b_samples]
         wall_ratios = [b / a for a, b in zip(a_wall, b_wall)]
         cpu_ratios = [b / a for a, b in zip(a_cpu, b_cpu)]
-        wall_median, wall_low, wall_high, wall_verdict = verdict(wall_ratios, args.criterion)
-        cpu_median, cpu_low, cpu_high, cpu_verdict = verdict(cpu_ratios, args.criterion)
+        ws_pairs = [
+            (left, right)
+            for left, right in zip(a_ws, b_ws)
+            if left is not None and right is not None and left > 0.0
+        ]
+        ws_ratios = [right / left for left, right in ws_pairs]
         print(f"\nround {round_index + 1} (pairs: {args.pairs})")
         print(f"  wall  A median: {statistics.median(a_wall):.2f} ms")
         print(f"  wall  B median: {statistics.median(b_wall):.2f} ms")
-        print(
-            f"  wall  matched ratio median (B/A): {wall_median:.4f}  "
-            f"95% CI [{wall_low:.4f}, {wall_high:.4f}]  -> {wall_verdict}"
-        )
-        print(f"  cpu   A median: {statistics.median(a_cpu):.2f} {_cpu_unit()}")
-        print(f"  cpu   B median: {statistics.median(b_cpu):.2f} {_cpu_unit()}")
-        print(
-            f"  cpu   matched ratio median (B/A): {cpu_median:.4f}  "
-            f"95% CI [{cpu_low:.4f}, {cpu_high:.4f}]  -> {cpu_verdict}"
-        )
+        if args.criterion == "rss":
+            # Memory comparison: wall/CPU stay informational, the decision is the peak WS ratio.
+            decision = "-"
+            if ws_ratios:
+                ws_median, ws_low, ws_high, decision = rss_ratio_verdict(ws_ratios)
+                print(
+                    f"  wall  matched ratio median (B/A): "
+                    f"{statistics.median(wall_ratios):.4f} (info)"
+                )
+                print(
+                    f"  cpu   matched ratio median (B/A): "
+                    f"{statistics.median(cpu_ratios):.4f} (info)"
+                )
+                print(
+                    f"  peak WS A median: {statistics.median([a for a, _ in ws_pairs]):.1f} MiB"
+                )
+                print(
+                    f"  peak WS B median: {statistics.median([b for _, b in ws_pairs]):.1f} MiB"
+                )
+                print(
+                    f"  peak WS matched ratio median (B/A): {ws_median:.4f}  "
+                    f"95% CI [{ws_low:.4f}, {ws_high:.4f}]  -> {decision}"
+                )
+            else:
+                print("  peak WS: ölçüm yok (bu platformda desteklenmiyor)")
+        else:
+            wall_median, wall_low, wall_high, wall_verdict = verdict(
+                wall_ratios, args.criterion
+            )
+            cpu_median, cpu_low, cpu_high, cpu_verdict = verdict(cpu_ratios, args.criterion)
+            print(
+                f"  wall  matched ratio median (B/A): {wall_median:.4f}  "
+                f"95% CI [{wall_low:.4f}, {wall_high:.4f}]  -> {wall_verdict}"
+            )
+            print(f"  cpu   A median: {statistics.median(a_cpu):.2f} {_cpu_unit()}")
+            print(f"  cpu   B median: {statistics.median(b_cpu):.2f} {_cpu_unit()}")
+            print(
+                f"  cpu   matched ratio median (B/A): {cpu_median:.4f}  "
+                f"95% CI [{cpu_low:.4f}, {cpu_high:.4f}]  -> {cpu_verdict}"
+            )
+            decision = wall_verdict if wall_primary else cpu_verdict
         print(
             f"  requests median A: {statistics.median(a_requests):.0f}, "
             f"B: {statistics.median(b_requests):.0f}, planned: {args.planned_requests}"
         )
-        print(f"  decision (primary: {'wall' if wall_primary else 'cpu'}): "
-              f"{wall_verdict if wall_primary else cpu_verdict}")
+        print(
+            f"  decision (primary: "
+            f"{'peak WS' if args.criterion == 'rss' else ('wall' if wall_primary else 'cpu')}): "
+            f"{decision}"
+        )
 
         if args.check_split:
             planned = (
@@ -703,14 +840,13 @@ def run_ab(args: argparse.Namespace, base_url: str, work: Path, payload_size: in
                 return 1
             print(f"  split check: A={a_median:.0f} = planned, B={b_median:.0f} > planned -> OK")
 
-        decision = wall_verdict if wall_primary else cpu_verdict
         if args.criterion == "hot-path":
             resolved = cpu_low >= HOT_PATH_LOW and cpu_high <= HOT_PATH_HIGH
         elif args.criterion == "limiter-load":
             resolved = cpu_high <= LIMITER_TARGET or cpu_low > LIMITER_TARGET
         elif args.criterion == "split-gain":
             resolved = decision in ("karşılandı", "karşılanmadı")
-        else:  # split-no-harm always reaches a verdict
+        else:  # split-no-harm and rss always reach a verdict
             resolved = True
         if resolved:
             return 0
@@ -727,7 +863,9 @@ def run_levels(
     sha: str,
 ) -> int:
     rng = random.Random(0x5E71)
-    samples: dict[int, list[tuple[float, float, int]]] = {level: [] for level in levels}
+    samples: dict[int, list[tuple[float, float, int, float | None, float | None]]] = {
+        level: [] for level in levels
+    }
     for level in levels:
         run_once(
             args.b,
@@ -763,10 +901,8 @@ def run_levels(
                 f"c{level}",
                 level,
                 True,
-                measurement[0],
-                measurement[1],
+                measurement,
                 payload_size,
-                measurement[2],
             )
         busy_after = sample_busy_percent(args.noise_seconds)
         log_meta(
@@ -780,15 +916,18 @@ def run_levels(
     print("", file=sys.stderr)
 
     speeds: dict[int, list[float]] = {}
+    level_peaks: dict[int, float] = {}
     print(f"\nscenario {args.scenario}: {payload_size // MIB} MiB, {args.runs} runs per level")
     print(
         f"{'level':>6} {'runs':>5} {'wall med':>10} {'MiB/s med':>10} {'95% CI':>19} "
-        f"{'speedup vs ' + str(args.reference_level):>18} {'cpu med':>12}"
+        f"{'speedup vs ' + str(args.reference_level):>18} {'cpu med':>12} {'peak WS':>9}"
     )
     for level in levels:
         runs = samples[level]
         bytes_per_run = payload_size
-        speeds[level] = [bytes_per_run * 1000.0 / wall for wall, _cpu, _req in runs]
+        speeds[level] = [
+            bytes_per_run * 1000.0 / wall for wall, _cpu, _req, _ws, _commit in runs
+        ]
         low, high = median_ci(speeds[level])
         speedup_text = "-"
         if args.reference_level in speeds and level != args.reference_level:
@@ -796,14 +935,28 @@ def run_levels(
                 speeds[level], speeds[args.reference_level]
             )
             speedup_text = f"{speedup:.2f}x [{speed_low:.2f}; {speed_high:.2f}]"
+        peaks = [run[3] for run in runs if run[3] is not None]
+        peak_text = "-"
+        if peaks:
+            level_peaks[level] = statistics.median(peaks)
+            peak_text = f"{level_peaks[level]:.1f}MiB"
         print(
             f"{level:>6} {len(runs):>5} "
             f"{statistics.median([run[0] for run in runs]):>9.1f}ms "
             f"{statistics.median(speeds[level]) / MIB:>10.2f} "
             f"[{low / MIB:>7.2f}; {high / MIB:>7.2f}] "
             f"{speedup_text:>18} "
-            f"{statistics.median([run[1] for run in runs]):>12.0f}"
+            f"{statistics.median([run[1] for run in runs]):>12.0f} {peak_text:>9}"
         )
+    if args.criterion == "rss":
+        slope, label = rss_level_verdict(level_peaks)
+        medians = ", ".join(f"{level}: {value:.1f}" for level, value in level_peaks.items())
+        print(f"\npeak WS medians (MiB): {medians or 'yok'}")
+        if slope is None:
+            print(f"rss verdict: {label}")
+        else:
+            print(f"rss verdict: eğim {slope:+.2f} MiB/bağlantı -> {label}")
+        return 0
     scaling = scaling_verdict(speeds, args.reference_level, args.target_level)
     if scaling is None:
         print("\nscaling verdict: YOK (reference/target level ölçülmedi)")
@@ -816,8 +969,44 @@ def run_levels(
     return 0
 
 
+def _apply_sha256_placeholder(arguments: list[str], sha256: str) -> list[str]:
+    """Replaces `{SHA256}` in the argv with the SHA-256 of the generated payload (S8e HASH-T)."""
+    return [argument.replace("{SHA256}", sha256) for argument in arguments]
+
+
+def selftest_peak_memory() -> int:
+    """Runs a helper that touches 128 MiB and checks the recorded peak is within [128, 192] MiB."""
+    if os.name != "nt":
+        print("  rss: atlandı (bellek ölçümü yalnız Windows'ta)")
+        return 0
+    helper = (
+        "x = bytearray(128 * 1024 * 1024)\n"
+        "step = 4096\n"
+        "x[::step] = b'\\x01' * (len(x) // step)\n"
+    )
+    PERF_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="flowget-selftest-rss-", dir=PERF_DIR) as temp:
+        stderr_path = Path(temp) / "helper.stderr.txt"
+        exit_code, _wall, _cpu, peak_ws, peak_commit = _run_and_measure(
+            [sys.executable, "-c", helper], 120.0, stderr_path
+        )
+    if exit_code != 0:
+        print(f"  rss: FAIL helper exited with {exit_code}")
+        return 1
+    if peak_ws is None or peak_commit is None:
+        print("  rss: FAIL no memory measurement")
+        return 1
+    low, high = 128.0, 192.0
+    state = "OK" if low <= peak_ws <= high else "FAIL"
+    print(
+        f"  rss: helper peak WS {peak_ws:.1f} MiB, peak commit {peak_commit:.1f} MiB "
+        f"(expected {low:.0f}..{high:.0f} MiB) {state}"
+    )
+    return 0 if state == "OK" else 1
+
+
 def selftest(rate_texts: list[str]) -> int:
-    print("selftest: server rate accuracy and hash verification")
+    print("selftest: server rate accuracy, hash verification and peak-memory capture")
     failures = 0
     payload = os.urandom(32 * MIB)
     for index, text in enumerate(rate_texts):
@@ -903,6 +1092,7 @@ def selftest(rate_texts: list[str]) -> int:
         failures += 1
     server.shutdown()
     server.server_close()
+    failures += selftest_peak_memory()
     print(f"selftest: {'PASS' if failures == 0 else f'FAIL ({failures})'}")
     return 0 if failures == 0 else 1
 
@@ -959,7 +1149,7 @@ def main() -> int:
     parser.add_argument("--scenario", default="default", help="raw CSV name under build/perf/out")
     parser.add_argument(
         "--criterion",
-        choices=("hot-path", "limiter-load", "scaling", "split-gain", "split-no-harm"),
+        choices=("hot-path", "limiter-load", "scaling", "split-gain", "split-no-harm", "rss"),
         default="hot-path",
     )
     parser.add_argument("--check-split", action="store_true", help="H-B request-count validity")
@@ -1007,8 +1197,8 @@ def main() -> int:
         return 2
 
     if levels:
-        if args.criterion != "scaling":
-            print("--levels requires --criterion scaling", file=sys.stderr)
+        if args.criterion not in ("scaling", "rss"):
+            print("--levels requires --criterion scaling or rss", file=sys.stderr)
             return 2
         if not os.path.isfile(args.b):
             print("missing B-side binary; build windows-x64 first", file=sys.stderr)
@@ -1016,6 +1206,7 @@ def main() -> int:
         args.b_args = shlex.split(args.b_args)
         payload = os.urandom(args.size_mib * MIB)
         expected_sha256 = hashlib.sha256(payload).hexdigest()
+        args.b_args = _apply_sha256_placeholder(args.b_args, expected_sha256)
         server, _thread, base_url = _start_server(payload, rates)
         PERF_DIR.mkdir(parents=True, exist_ok=True)
         work = Path(tempfile.mkdtemp(prefix="flowget-ab-", dir=PERF_DIR))
@@ -1040,6 +1231,8 @@ def main() -> int:
     args.b_split = "--no-dynamic-split" not in args.b_args
     payload = os.urandom(args.size_mib * MIB)
     expected_sha256 = hashlib.sha256(payload).hexdigest()
+    args.a_args = _apply_sha256_placeholder(args.a_args, expected_sha256)
+    args.b_args = _apply_sha256_placeholder(args.b_args, expected_sha256)
     server, _thread, base_url = _start_server(payload, rates)
     PERF_DIR.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="flowget-ab-", dir=PERF_DIR))
