@@ -3,14 +3,22 @@
 # build\perf\out. Read docs/perf-wan.md first.
 #
 #   .\scripts\perf\wan.ps1 -Url "https://example.org/test.iso" -Connections 8 -Repetitions 10
+#   .\scripts\perf\wan.ps1 -Url "https://example.org/test.iso" -Mode connections -AConnections 1
+#       -BConnections 8 -Repetitions 10
 #
-# A = --no-dynamic-split, B = the default (dynamic split on). The order alternates every repetition
-# (AB/BA), each run is timed with Stopwatch, and the file size plus SHA-256 are recorded so a
-# content mismatch invalidates the pair.
+# Mode "split" (default): A = --no-dynamic-split, B = the default (dynamic split on), same
+# connection count. Mode "connections": same binary and default split on both sides; only
+# --connections differs (default A=1, B=8). The order alternates every repetition (AB/BA), each run
+# is timed with Stopwatch, and the file size plus SHA-256 are recorded so a content mismatch
+# invalidates the pair.
 param(
     [Parameter(Mandatory = $true)]
     [string]$Url,
     [int]$Connections = 8,
+    [ValidateSet("split", "connections")]
+    [string]$Mode = "split",
+    [int]$AConnections = 1,
+    [int]$BConnections = 8,
     [int]$Repetitions = 10,
     [string]$Cli = "",
     [string]$Out = "",
@@ -32,6 +40,16 @@ if (-not $WorkDir) { $WorkDir = Join-Path $RepoRoot "build\perf\wan" }
 
 if (-not (Test-Path $Cli)) { throw "missing CLI: $Cli (build windows-x64 first)" }
 if ($Repetitions -lt 10) { throw "use at least 10 repetitions (pre-registered minimum)" }
+$sideConnections = @{ A = $Connections; B = $Connections }
+$sideSplit = @{ A = $false; B = $true }
+if ($Mode -eq "connections") {
+    if ($AConnections -lt 1 -or $AConnections -gt 64 -or $BConnections -lt 1 -or $BConnections -gt 64) {
+        throw "AConnections and BConnections must be within 1-64"
+    }
+    # Same binary, same default splitter; only the connection count differs.
+    $sideConnections = @{ A = $AConnections; B = $BConnections }
+    $sideSplit = @{ A = $true; B = $true }
+}
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Out) | Out-Null
 New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
 
@@ -41,8 +59,8 @@ if (-not (Test-Path $Out)) {
 }
 
 function Invoke-FlowGet {
-    param([string]$Output, [bool]$Split)
-    $arguments = @("get", $Url, "-o", $Output, "--connections", $Connections)
+    param([string]$Output, [bool]$Split, [int]$Concurrency)
+    $arguments = @("get", $Url, "-o", $Output, "--connections", $Concurrency)
     if (-not $Split) { $arguments += "--no-dynamic-split" }
     foreach ($path in @($Output, "$Output.flowget", "$Output.flowget.tmp")) {
         Remove-Item -Force -ErrorAction SilentlyContinue -Path $path
@@ -72,22 +90,24 @@ function Invoke-FlowGet {
 }
 
 $pairs = @()
+Write-Host ("mode {0}: A connections={1} split={2}; B connections={3} split={4}" -f
+    $Mode, $sideConnections.A, [int]$sideSplit.A, $sideConnections.B, [int]$sideSplit.B)
 for ($i = 1; $i -le $Repetitions; $i++) {
     $order = if ($i % 2 -eq 1) { "AB" } else { "BA" }
     $a = $null
     $b = $null
     if ($order -eq "AB") {
-        $a = Invoke-FlowGet -Output (Join-Path $WorkDir "a.bin") -Split $false
-        $b = Invoke-FlowGet -Output (Join-Path $WorkDir "b.bin") -Split $true
+        $a = Invoke-FlowGet -Output (Join-Path $WorkDir "a.bin") -Split $sideSplit.A -Concurrency $sideConnections.A
+        $b = Invoke-FlowGet -Output (Join-Path $WorkDir "b.bin") -Split $sideSplit.B -Concurrency $sideConnections.B
     } else {
-        $b = Invoke-FlowGet -Output (Join-Path $WorkDir "b.bin") -Split $true
-        $a = Invoke-FlowGet -Output (Join-Path $WorkDir "a.bin") -Split $false
+        $b = Invoke-FlowGet -Output (Join-Path $WorkDir "b.bin") -Split $sideSplit.B -Concurrency $sideConnections.B
+        $a = Invoke-FlowGet -Output (Join-Path $WorkDir "a.bin") -Split $sideSplit.A -Concurrency $sideConnections.A
     }
     $same = ($a.Sha256 -ne "") -and ($a.Sha256 -eq $b.Sha256) -and ($a.Bytes -eq $b.Bytes)
     $stamp = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ss", $Invariant)
     foreach ($side in @(
-            @{ Name = "A"; Split = 0; Result = $a },
-            @{ Name = "B"; Split = 1; Result = $b })) {
+            @{ Name = "A"; Split = [int]$sideSplit.A; Concurrency = $sideConnections.A; Result = $a },
+            @{ Name = "B"; Split = [int]$sideSplit.B; Concurrency = $sideConnections.B; Result = $b })) {
         $result = $side.Result
         $row = @(
             $stamp,
@@ -95,7 +115,7 @@ for ($i = 1; $i -le $Repetitions; $i++) {
             $order,
             $side.Name,
             [string]$side.Split,
-            [string]$Connections,
+            [string]$side.Concurrency,
             $result.WallMs.ToString("F3", $Invariant),
             [string]$result.Bytes,
             $result.Sha256,
