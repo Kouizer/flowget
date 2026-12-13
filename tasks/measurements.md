@@ -644,3 +644,54 @@ kesildiğinde kalan 134,2 MB'lık klasör elle silindi — o denemeden ölçüm 
 RSS3,HASHT,RETRYL,L8_R1..R3,CHK_R1..R3,SMOKE,PLUMB*}.csv` + `.meta.txt`; komut satırları ve çıktılar
 `build/s8e_run_*.log`, `build/s8e_driver.log`. Duman/plumbing CSV'leri (`SMOKE`, `PLUMB*`) karara
 girmez.
+
+### S8f keşif — RETRY'ın ~0,4 s ek süresi (2026-12-13, ölçümden ÖNCE)
+
+Bu bölüm **hiçbir yeni veri toplanmadan** yazıldı ve commit'lendi. Amaç **kök neden bulmak**; bir
+karar/iddia metriği değildir ve README'ye iddia üretmez.
+
+**Bilinen.** S8e RETRY-L (kopmasız A vs 64 MiB'ta kopup `Range` ile devam eden B; 128 MiB,
+`--rates 128M`, 1 bağlantı, 60 çift): A 1.029,07 ms, B 1.431,79 ms → **B−A ≈ +402 ms**. Ön kayıttaki
+`−500 ms` ofseti **yanlış varsayımdı**: `backoff_delay` yalnız "ardışık ilerlemesiz hata" sayacını
+büyütür ve üretim backoff'u 500 ms'dir; kopma ilerleme sonrası olduğu için beklenecek süre tam 500 ms
+değildir. Loopback'te yeniden bağlanma + yeni `Range` isteği milisaniyelerdir.
+
+**Üç aday (kod okumasından, salt okuma):**
+
+1. **Üründe sabit bekleme.** `RetryPolicy::on_failure` transient hatada
+   `apply_equal_jitter(backoff_delay(...))` uygular; equal jitter sonucu **`[delay/2, delay)`**
+   aralığındadır (`core/src/retry_policy.cpp`). İlerleme sonrası `consecutive_failures_` 0'a sıfırlanır,
+   `backoff_delay(0)` = `base_backoff` = **500 ms** → bekleme **250–500 ms, medyan 375 ms**. Tek
+   başına bu, gözlenen +402 ms'nin büyük kısmını açıklar.
+2. **Üründe ek iş (boyuta duyarlı olabilir).** Başarısız denemeden sonra `finish_transfer` checkpoint
+   yayımlar: `IStorage::flush` (`FlushFileBuffers`, o ana kadar yazılmış kirli sayfalar) + atomik
+   sidecar yazımı (`write_file_atomically`: `flush` + `close` + `MOVEFILE_WRITE_THROUGH` /
+   `REPLACEFILE_WRITE_THROUGH`), sonra `reload_resume_state` sidecar'ı yeniden okur ve yeni deneme
+   dosyayı `read_write` açar. Bu iş ~10–30 ms mertebesinde olabilir; kirli bayt miktarıyla (yani dosya
+   boyutuyla) bir miktar büyüyebilir.
+3. **Ölçüm düzeneği (sunucu) yapaylığı.** `ab.py` sunucusu hız sınırını kova ile değil **son teslim
+   tarihine göre** uygular (`_write_body`: `started + sent/rate`); her yanıt kendi `started` anından
+   başlar, yani ikinci yanıtta "dolu/boş kova" yoktur. Kopma anında sunucu beklemez: `drop=N`
+   gövdeyi N bayta kırpıp bağlantıyı kapatır. Yine de sunucu iş parçacığı/uyku kuantumu birkaç ms
+   ekleyebilir.
+
+**Ayırt eden deney (KEŞİF).** Aynı ikili (HEAD Release), `ab.py`, `--rates 128M`, 1 bağlantı,
+kopma **boyutun yarısında** (`--drop-b-after = boyut/2`), her boyutta **20 çift**, tek tur:
+`S8F_RETRY_16` (16 MiB, drop 8 MiB), `S8F_RETRY_64` (64 MiB, drop 32 MiB), `S8F_RETRY_128`
+(128 MiB, drop 64 MiB). Her boyut için `B−A` medyanı + %95 bootstrap GA (10.000). Sessiz makine;
+tur öncesi/sonrası boşta CPU ≤ %10 (S8e kuralı). Ölçümden önce `py scripts\perf\ab.py --selftest`
+yeşil olmalı.
+
+**Yorum kuralı (sonuç görülmeden sabitlendi):**
+
+- `B−A` boyuttan **bağımsız ≈ sabit** (üç boyutta da GA'lar örtüşüyor) → sabit bir bekleme/iş var;
+  aday (1) ve/veya (2). Kodda hangi adımın bu süreyi ürettiği yazılır; jitter aralığı [250; 500) ms
+  ile karşılaştırılır.
+- `B−A` boyutla **orantılı artıyor** → ölçüm düzeneği/sunucu yapaylığı (3) veya bayt başı maliyet
+  (2'nin boyuta duyarlı kısmı); hangisi olduğu ayrıştırılır.
+- Hiçbiri belirgin değil → **"açıklanamadı"**; ek süre ≈ X ms [GA] olarak sınırlanır ve `todo.md`'ye
+  yazılır.
+
+**Sonuç kuralı (plandan):** kök neden ölçüm düzeneği ise ürün değişmez; RETRY ölçütü bir sonraki
+ölçüm için ofsetsiz düzeltilir. Kök neden ürün ise ve düzeltme ≤ ~20 satır + net ise önce kırmızı test
+sonra düzeltme; değilse yalnız `todo.md`'ye kök neden + öneri yazılır, **kod değişmez**.

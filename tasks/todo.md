@@ -48,6 +48,7 @@
 | S6e | limiter yükü ölçümü, sıcak yol A/B, TSan kapanışı | **TAMAMLANDI** | [S6e.md](archive/S6e.md) |
 | S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | **TAMAMLANDI** | [S7a.md](archive/S7a.md) · [S7b.md](archive/S7b.md) · [S7c.md](archive/S7c.md) · [S7d.md](archive/S7d.md) · [S7e.md](archive/S7e.md) · [S7-plan.md](S7-plan.md) |
 | S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS (S8a–S8f) | S8a–S8e tamamlandı; S8f açık | [S8a.md](archive/S8a.md) · [S8b.md](archive/S8b.md) · [S8c.md](archive/S8c.md) · [S8d.md](archive/S8d.md) · [S8e.md](archive/S8e.md) · [S8-plan.md](S8-plan.md) |
+| S8f | M1 kapanışı: retry kök nedeni, doküman/karar kapanışı, temizlik envanteri | **AÇIK** | bu dosya (aşağıdaki S8f bölümü) |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
 | M2–M7 | Kuyruk, UI, eklenti, medya, Android, sürüm | | [roadmap-M2-M7.md](archive/roadmap-M2-M7.md) |
 
@@ -268,6 +269,26 @@ tepe belleği +1,4 MiB (oran 1,1665) — kök neden `HashVerifier`'ın 1 MiB oku
 391,69 ms → beklenen büyüklükte; **RETRY-L** `(B−A)−500 ms` = −98,58 ms (yorum yok). Kapılar:
 Release `ctest` 3/3 (185,33 s), `--selftest` PASS, pre-commit iki kez temiz, `git diff --stat BASE --
 core cli tests` boş. Tam tablo: [measurements.md](measurements.md); kapanış: [S8e.md](archive/S8e.md).
+
+## S8f — M1 kapanışı (AÇIK, 2026-12-13)
+
+Plan: `build/sonraki.md` (S8f). Ürün kodu varsayılan olarak değişmez; (A) küçük ve kesin bir ürün
+hatası çıkarsa plandaki kurallarla düzeltilir.
+
+- [ ] **A — RETRY ~0,4 s kök nedeni (KEŞİF):** kod okuması (aday 1 sabit bekleme / 2 ek iş /
+      3 düzenek) + 16/64/128 MiB, 20 çift, `S8F_RETRY_*`. Yorum kuralı ölçümden önce
+      `measurements.md`'de.
+- [ ] **B1 — M1 tablosu:** `measurements.md` S8f bölümünde (i)–(iv); (iv) satırı güncel.
+- [ ] **B2 — Dersler:** ölçüm metrik seçimi (duvar/CPU) + ofset varsayımı → `lessons.md`.
+- [ ] **B3 — README:** bellek satırı, hash maliyeti, dürüst not, kullanım bayrakları/çıkış kodları.
+- [ ] **B4 — Ertelenenler taraması:** tüm açık `- [ ]` maddeleri sınıfla; tablo `archive/S8f.md`;
+      `todo.md`'de yalnız gerçekten açık olanlar.
+- [ ] **B5 — M2 giriş notları:** `archive/S8f.md` sonunda (≤30 satır).
+- [ ] **B6 — ADR gözden geçirme:** 0001–0007, M1 gerçeğiyle; çelişki varsa durum notu.
+- [ ] **B7 — `wan.ps1`:** aynı ikiliyle 1 vs 8 bağlantı desteği + yerel doğrulama; `docs/perf-wan.md`.
+- [ ] **B8 — CI notu:** `ilammy/msvc-dev-cmd` Node 24 durumu.
+- [ ] **C — Temizlik envanteri (salt okuma):** `build\temizlik_envanteri.md`, commit edilmez.
+- [ ] **Kapılar:** `git diff --stat BASE -- core cli tests`, selftest, ctest, pre-commit ×2.
 
 ## Sıradaki adımlar
 
