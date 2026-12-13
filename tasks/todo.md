@@ -275,9 +275,12 @@ core cli tests` boş. Tam tablo: [measurements.md](measurements.md); kapanış: 
 Plan: `build/sonraki.md` (S8f). Ürün kodu varsayılan olarak değişmez; (A) küçük ve kesin bir ürün
 hatası çıkarsa plandaki kurallarla düzeltilir.
 
-- [ ] **A — RETRY ~0,4 s kök nedeni (KEŞİF):** kod okuması (aday 1 sabit bekleme / 2 ek iş /
+- [x] **A — RETRY ~0,4 s kök nedeni (KEŞİF):** kod okuması (aday 1 sabit bekleme / 2 ek iş /
       3 düzenek) + 16/64/128 MiB, 20 çift, `S8F_RETRY_*`. Yorum kuralı ölçümden önce
-      `measurements.md`'de.
+      `measurements.md`'de. **Sonuç:** B−A sabit 373,40 / 389,27 / 416,17 ms, GA'lar örtüşüyor;
+      kök neden aday 1 — üretim backoff'u 500 ms + equal jitter → [250; 500) ms, medyan 375 ms
+      (60 çiftin 57'si pencerede). Ürün hatası yok, kod değişmedi. Kanıt: `measurements.md`
+      "S8f keşif sonuçları".
 - [ ] **B1 — M1 tablosu:** `measurements.md` S8f bölümünde (i)–(iv); (iv) satırı güncel.
 - [ ] **B2 — Dersler:** ölçüm metrik seçimi (duvar/CPU) + ofset varsayımı → `lessons.md`.
 - [ ] **B3 — README:** bellek satırı, hash maliyeti, dürüst not, kullanım bayrakları/çıkış kodları.
@@ -289,6 +292,11 @@ hatası çıkarsa plandaki kurallarla düzeltilir.
 - [ ] **B8 — CI notu:** `ilammy/msvc-dev-cmd` Node 24 durumu.
 - [ ] **C — Temizlik envanteri (salt okuma):** `build\temizlik_envanteri.md`, commit edilmez.
 - [ ] **Kapılar:** `git diff --stat BASE -- core cli tests`, selftest, ctest, pre-commit ×2.
+
+**A sonrası RETRY ölçüt düzeltmesi (sonraki ölçüm için, kod değişmez):** A = kopmasız, B = kopmalı;
+raporlanan metrik **B−A toplam duvar** + `decision.delay` (equal jitter) dağılımı. Beklenen bant
+**[250; 500) ms, medyan ~375 ms** (`kBaseBackoff` 500 ms, jitter alt yarı). "−500 ms" ofseti
+kullanılmaz; bant dışına taşan fark "sabit maliyet" sayılır. Kanıt: S8f keşif (373/389/416 ms).
 
 ## Sıradaki adımlar
 

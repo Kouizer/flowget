@@ -695,3 +695,38 @@ yeşil olmalı.
 **Sonuç kuralı (plandan):** kök neden ölçüm düzeneği ise ürün değişmez; RETRY ölçütü bir sonraki
 ölçüm için ofsetsiz düzeltilir. Kök neden ürün ise ve düzeltme ≤ ~20 satır + net ise önce kırmızı test
 sonra düzeltme; değilse yalnız `todo.md`'ye kök neden + öneri yazılır, **kod değişmez**.
+
+### S8f keşif sonuçları (2026-12-13, Windows, **Release**, loopback)
+
+**Düzen.** Aynı ikili (`windows-x64-release`, HEAD `5693dab`), `ab.py`, `--rates 128M` (sunucu
+pacing'i), 1 bağlantı, kopma boyutun yarısında, 20 çift / boyut, tek tur. 3/3 senaryo `exit=0`; her
+koşuda tam boyut, SHA-256 ve `requests` (A 1, B 2) doğrulandı. Tur öncesi/sonrası boşta CPU
+**%4,4'ün altında** (`S8F_RETRY_16` meta: busy_after %4,4). Ölçüm sırasında derleme/WSL/pre-commit yok.
+
+| Boyut | A medyan | B medyan | **B−A medyan [%95 GA]** | B−A min–max | [250;500) ms içinde |
+|---|---|---|---|---|---|
+| 16 MiB (drop 8) | 127,49 ms | 503,22 ms | **373,40 [326,89; 426,08]** | 271,85–509,67 | 19/20 |
+| 64 MiB (drop 32) | 514,75 ms | 901,42 ms | **389,27 [325,14; 454,61]** | 272,95–512,12 | 18/20 |
+| 128 MiB (drop 64) | 1.038,78 ms | 1.455,59 ms | **416,17 [380,25; 456,04]** | 284,28–504,50 | 19/20 |
+
+**Yorum (ön kayıtlı kurala göre).** Üç boyutun GA'ları örtüşüyor (16'nın üstü 426,08 > 128'in altı
+380,25) → `B−A` **boyuttan bağımsız ≈ sabit**; aday **1 + 2**, aday 3 değil. Nicelik aday 1'i birebir
+doğruluyor: `RetryPolicy` üretim backoff'u 500 ms ve equal jitter sonucu `[delay/2, delay)` =
+**[250, 500) ms, medyan 375 ms**; 60 çiftin **57'si** bu pencerede, kalan 3'ü 500 ms'yi 12 ms'ye kadar
+aşıyor (checkpoint flush + sidecar + yeni bağlantı ≈ birkaç ms–onlarca ms). 16 MiB medyanı (373,40)
+jitter medyanıyla (375) neredeyse aynı; 128 MiB'deki +41 ms'lik fark GA içinde ve sabit iş
+(64 MiB kirli sayfayı `FlushFileBuffers`) ile tutarlı, boyutla orantılı değil.
+
+**Kök neden.** S8e'deki ~+402 ms, ürünün **tasarım gereği** uyguladığı eşit-jitterlı backoff'tur;
+kopma ilerleme sonrası olduğu için sayaç sıfırlanır ve beklenecek süre tam 500 ms değil **250–500 ms
+(medyan 375)** olur. S8e'nin `(B−A) − 500 ms = −98,58 ms` sonucu bu yüzden eksi çıkmıştı: çıkarılan
+sabit ofset yanlış varsayımdı. **Ürün hatası yok, kod değişmedi.**
+
+**Ölçüt düzeltmesi (sonraki RETRY ölçümleri için).** RETRY satırı bir daha "−500 ms" ofsetiyle
+yorumlanmaz. Yeni tanım: A = kopmasız, B = kopmalı; raporlanan metrik **B−A toplam duvar** ve
+**`decision.delay`'in (jitter) ölçülen dağılımı**. Beklenen bant [250; 500) ms; medyan ~375 ms. Kopma
+maliyeti (checkpoint flush + yeniden bağlanma) bu bandın dışına taşarsa "sabit maliyet var" denir.
+Bu tanım `todo.md`ye işlendi; README'ye iddia yazılmadı.
+
+**Ham veri (commit edilmez).** `build/perf/out/S8F_RETRY_{16,64,128}.csv` + `.meta.txt`,
+`build/s8f_run_RETRY_*.log`, fark analizi `build/s8f_retry_diff.{py,log}`.
