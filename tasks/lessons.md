@@ -230,3 +230,12 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
   çalışmaz. Yerel çağrıyı `Continue` politikasıyla sar, exit'i `$LASTEXITCODE`'tan oku ve duruşta
   `build/perf/flowget-ab-*` artıklarını kontrol et. Kontrol: çok senaryolu sürücü koşusunda her
   senaryo `exit=0` yazar; sürücü logunda eksik `=== name exit` satırı = yarım koşu.
+- **2026-12-13 — 1 GiB'ta duvar süresi çift modlu; metrik seçimi karşılaştırmayı bozdu:** duvar
+  ölçütü ≥512 MiB'ta diske yazma gürültüsüne gömülür (ağır kuyruk, 20×'e varan çift sapmaları).
+  Ön kayıttan önce "aynı ikili vs aynı ikili" gürültü koşusu yap ve duvar dağılımına bak; büyük
+  dosyada birincil metrik CPU, duvar ikincil. Kontrol: `measurements.md` S8e CHK — duvar 1,0389
+  [0,9224; 1,1107] "belirsiz", CPU 1,0266 [1,0053; 1,0529] tutarlı.
+- **2026-12-13 — Ön kayıttaki ofset kodla doğrulanmadı (RETRY −500 ms):** `apply_equal_jitter`
+  sonucu `[delay/2, delay)` aralığındadır; 500 ms backoff → 250–500 ms (medyan 375). Ön kayda
+  "beklenen = X" yazmadan önce X'i üreten kodu (dosya:satır veya test) ve aralığını doğrula.
+  Kontrol: S8f keşfi 373/389/416 ms sabit; RETRY ölçütü ofsetsiz tanımlandı.

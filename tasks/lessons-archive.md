@@ -1058,3 +1058,37 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   politikasıyla sar ve exit kodunu komuttan oku; sürücü durursa `build/perf/flowget-ab-*` artıklarını
   kontrol et. Ders, 2026-12-08 kaydının (PowerShell stderr'i "hata" sayar) sürücü düzeyindeki
   genişlemesidir.
+
+### 2026-12-13 — 1 GiB'ta duvar süresi çift modlu; metrik seçimi karşılaştırmayı bozdu
+
+- Belirti: S8e CHK (checkpoint ek yükü) 1 GiB / 8 bağlantı / 180 çiftte duvar oranı 1,0389
+  [0,9224; 1,1107] ile ön kayıtlı [0,95; 1,05] bandına oturmadı; tur yönleri +%3,0 / −%0,9 / +%8,0.
+  Ham duvar ortalamaları 1,85–1,92 (medyan ≈1,0), tek tek çiftlerde 20×'e varan sapmalar. Aynı
+  senaryonun ikincil CPU metriği ise 1,0266 [1,0053; 1,0529] ile tutarlıydı.
+- Kök neden: ≥512 MiB dosyalarda duvar süresi diske yazma/Defender/sayfa önbelleği gürültüsüne
+  gömülüyor; dağılım ağır kuyruklu ve iki kümeli. Ölçüt karşılaştırılabilirlik için duvar üzerinden
+  ön kaydedilmişti, ama bu dosya boyutunda duvar artık ölçülen etkiyi (checkpoint CPU işi) değil
+  ortam gürültüsünü ölçüyor. Ölçüm hatası değil, **metrik seçimi** hatası.
+- Düzeltme: S8f M1 tablosunda checkpoint kararı "ön kayıtlı etiket belirsiz + kabul edilmiş küçük
+  maliyet" olarak kapatıldı; büyük dosyada karar metriğinin CPU olması kurala yazıldı. Veri silinmedi,
+  ön kayıtlı etiket değiştirilmedi.
+- Tekrarını önleyen kontrol: ölçümü ön kaydetmeden önce kısa bir "aynı ikili vs aynı ikili" gürültü
+  koşusu yap ve duvar dağılımına bak (çeyrekler, ağır kuyruk). ≥512 MiB'ta birincil metrik CPU
+  (`QueryProcessCycleTime`); duvar yalnız ikincil/bilgi. Duvar GA'sı bandı aşarsa "belirsiz" denir,
+  yön zorlanmaz.
+
+### 2026-12-13 — Ön kayıttaki ofset kodla doğrulanmadı; RETRY sonucu yanlış yorumlandı
+
+- Belirti: S8e RETRY-L ön kaydı `(B−A) − 500 ms` ofsetini kullandı ve −98,58 ms [−124,11; −58,11]
+  buldu; "GA tamamen < 0 → yorum yazma" kuralı gereği yorum yapılmadı, ama ofsetin kendisi yanlış
+  varsayımdı. S8f keşfi aynı senaryoyu 16/64/128 MiB'de koşunca B−A 373,40 / 389,27 / 416,17 ms
+  (sabit) çıktı ve equal-jitter penceresine oturdu.
+- Kök neden: `RetryPolicy` üretim backoff'u 500 ms'dir, ama `apply_equal_jitter` sonucu
+  **[delay/2, delay) = [250, 500) ms** aralığındadır (medyan 375 ms). Ayrıca kopma ilerleme sonrası
+  olduğu için `consecutive_failures_` sıfırlanır ve tam 500 ms beklenmez. Ön kayıt, kodu okumadan
+  "500 ms sabit" varsaydı; ölçüm aslında tasarımın kendisini doğruladı.
+- Düzeltme: RETRY ölçütü ofsetsiz tanımlandı — B−A toplam duvar + jitter dağılımı, beklenen bant
+  [250; 500) ms. Ürün kodu değişmedi (davranış doğru).
+- Tekrarını önleyen kontrol: ön kayda bir ofset/beklenen değer yazılmadan **önce** onu üreten kod
+  okunur (jitter, tavan, sayaç sıfırlama) ve birim testindeki aralıkla karşılaştırılır. Ön kayıt
+  metninde "beklenen = X" varsa X'in kaynağı (dosya:satır veya test) yazılır.

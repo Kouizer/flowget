@@ -54,6 +54,11 @@ kesintiden sonra devam ettirilebilir indirmek (UI yok). S7e sonrası durum:
 | iii | Her senaryoda hash doğru (kill/resume dahil) | **KARŞILANDI** — S7c entegrasyon testleri + S7e'de her koşuda SHA-256/boyut/exit doğrulaması | `archive/S7c.md`; S7e CSV'leri `sha256_ok=1` |
 | iv | Sıcak yol / limiter / checkpoint ölçütleri | **KISMİ** — sıcak yol ve L1 temiz; **L8 belirsiz**, **checkpoint belirsiz** | `measurements.md` S7e H1/H8, L1/L8, CHK |
 
+> **Güncelleme 2026-12-13 (S8f):** (iv) satırı kapandı — L8 hedefi karşılandı (S8e, 1,0069
+> [0,9894; 1,0158]); checkpoint ön kayıtlı etiketi "belirsiz" kaldı ve **kabul edilmiş küçük maliyet**
+> olarak işaretlendi. Güncel tablo: [`measurements.md`](../measurements.md) — "M1 kapanış tablosu
+> (S8f)".
+
 **M1 kapanışı için gerekenler:** (a) L8 limiter yükü ve checkpoint ek yükü için daha büyük örneklem
 veya daha büyük dosya (>=512 MiB) ile yeni bir ölçüm turu; ya da kullanıcının bu iki kalemi
 "kabul edilebilir belirsizlik" olarak işaretlemesi. Sıcak yol, hız doğruluğu, hash, H-A/B/C ve S5b

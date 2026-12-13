@@ -645,6 +645,36 @@ RSS3,HASHT,RETRYL,L8_R1..R3,CHK_R1..R3,SMOKE,PLUMB*}.csv` + `.meta.txt`; komut s
 `build/s8e_run_*.log`, `build/s8e_driver.log`. Duman/plumbing CSV'leri (`SMOKE`, `PLUMB*`) karara
 girmez.
 
+### M1 kapanış tablosu (S8f, 2026-12-13)
+
+M1 hedefi (S7e'de tanımlandı): `flowget-cli get <URL> -o out.bin --connections 8` ile 100 MB'lık
+dosyayı doğru, hızlı ve kesintiden sonra devam ettirilebilir indirmek (UI yok). S8f sonrası durum:
+
+| # | Hedef | Sonuç | Kanıt |
+|---|---|---|---|
+| i | 8 bağlantı, 1 bağlantıya göre ≥ 4× hız | **KARŞILANDI** — 8,00× [8,00; 8,00] (Release); Debug 8,00× [7,94; 8,00] | `measurements.md` S7e H-A + S7d; `S7E_HA.csv` |
+| ii | Dinamik bölme A/B ≥ %30 kısalma | **KARŞILANDI** — oran 0,5563 (≈%44 kısalma), GA üst 0,5564 ≤ 0,70/0,75 | `measurements.md` S7e H-B; `S7E_HB.csv` |
+| iii | Her senaryoda hash doğru (kill/resume dahil) | **KARŞILANDI** — S7c entegrasyon testleri + S7e/S8e'de her koşuda SHA-256/boyut/exit doğrulaması; `--sha256` + çıkış 3 | `archive/S7c.md`, `archive/S8c.md`; CSV'ler `sha256_ok=1` |
+| iv | Sıcak yol / limiter / checkpoint ölçütleri | **KARŞILANDI (kabul edilmiş küçük maliyetle)** — sıcak yol ve L1 temiz; **limiter L8 hedefi karşılandı**; checkpoint ön kayıtlı etiketi **"belirsiz"** | aşağıdaki not + `measurements.md` S7e H1/H8, S8e L8/CHK |
+
+(iv) ayrıntısı:
+
+- **Limiter yükü L8: hedef karşılandı** — 512 MiB, 8 bağlantı, 180 çift CPU oranı
+  **1,0069 [0,9894; 1,0158]** (S8e; GA üstü ≤ 1,02).
+- **Checkpoint: ön kayıtlı etiket "belirsiz"** (birincil metrik duvar: 1,0389 [0,9224; 1,1107]).
+  Keşif olarak CPU: `d23ea1f` → HEAD, 1 GiB, 8 bağlantı, 180 çift **+%2,7 [+%0,5; +%5,2]**, üç turda
+  aynı yönde (1,0515 / 1,0176 / 1,0114) ≈ GiB başına **+30 ms CPU**. Bu artış checkpoint'e
+  **atfedilemez**: karşılaştırma checkpoint + retry + limiter altyapısını birlikte kapsıyor;
+  HEAD ↔ `300264d` karşılaştırmasında fark yoktu, yani artış S5a-2a ile S6 arasında oluştu. Karar:
+  **kabul edilmiş küçük maliyet** (loopback, birikimli, kaynağı izole edilmedi); daha fazla tur
+  koşulmaz.
+- Duvar süresi ≥512 MiB'ta diske yazma gürültüsüne gömülüyor (aynı ikili: A tarafı 0,8–9,8 s,
+  çeyrekler ≈1,1 / 1,5 / 6,1 s); bu yüzden büyük dosyada **karar metriği CPU olmalı**. Bu, ölçüm
+  yöntemi için bir derstir (`lessons.md`, 2026-12-13).
+
+Ayrıca M1 kapsamında S8e bellek hedefi `RSS @ 1 GB < 64 MB` **karşılandı**: tepe çalışma kümesi
+**8,7 MiB** (dosya boyutundan bağımsız).
+
 ### S8f keşif — RETRY'ın ~0,4 s ek süresi (2026-12-13, ölçümden ÖNCE)
 
 Bu bölüm **hiçbir yeni veri toplanmadan** yazıldı ve commit'lendi. Amaç **kök neden bulmak**; bir
