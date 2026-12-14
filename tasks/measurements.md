@@ -618,6 +618,9 @@ kesildiğinde kalan 134,2 MB'lık klasör elle silindi — o denemeden ölçüm 
 - **HASH-T:** Beklenen ≈374 ms (S8c: 187,1 ms/256 MiB × 2); medyan fark 391,69 ms ön kayıtlı
   [187; 560] bandında → "beklenen büyüklükte". GA [75,92; 1.340,24] çok geniş: duvar metriği 512 MiB
   dosyalarda aynı ağır kuyruktan etkileniyor, bu yüzden 392 ms dar bir üst sınır değil, nokta tahmini.
+- **HASH-T (CPU, ikincil):** aynı 60 çiftte eşleştirilmiş **B/A CPU oranı 1,4818 [1,4664; 1,5160]**
+  (medyan + `bootstrap_ratio_ci`, 10.000, tohum `0x5E6E`; ham `build/perf/out/S8E_HASHT.csv`).
+  `--sha256` istemci CPU'sunu ≈%48 artırıyor; kaynağı tek geçişli yeniden okuma + 1 MiB tampon.
 - **RSS-1/2:** Tepe çalışma kümesi 64 MiB ile 1024 MiB arasında **8,6–8,7 MiB**'de sabit; 1→64
   bağlantı arasında **8,3–8,8 MiB** (eğim +0,01 MiB/bağlantı). İkincil `PeakPagefileUsage` (commit)
   düz indirmede medyan **1,9 MiB**. Yani indirme yolu dosya boyutunu veya bağlantı sayısını belleğe

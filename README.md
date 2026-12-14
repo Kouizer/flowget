@@ -154,9 +154,9 @@ cost.
 slope +0.01 MiB per connection). `--sha256` adds **1.4 MiB** (8.7 → 10.1 MiB) for its fixed 1 MiB
 read buffer. These are process working-set numbers, so the system file cache is not included.
 
-**Hash verification cost.** `--sha256` re-reads the finished file once: the median wall-time
-difference was **391.69 ms for 512 MiB** on this machine (≈0.8 s of CPU per GiB, warm cache). On a
-slower network the download dominates that cost.
+**Hash verification cost.** `--sha256` re-reads the finished file once. In the loopback test it
+added roughly **0.4 s of wall time for a 512 MiB file** (median of 60 pairs; the interval is wide,
+76-1340 ms) and about **48% more client CPU** (ratio 1.48, 95% CI 1.47-1.52).
 
 **Cumulative overhead.** Checkpointing, retry and the rate limiter together measured about **+3%
 CPU** on loopback (checkpoint comparison: 1.0266 [1.0053; 1.0529] over 180 pairs). The source was
