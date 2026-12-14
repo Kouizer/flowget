@@ -35,6 +35,23 @@ Rules:
 - Debugging requires keeping the header and the Dart bindings in sync; `ffigen` generates the Dart
   side from the header, and a CI test asserts `flowget_api_version()` matches the Dart constant.
 
+## Review note (2026-12-13, M1 close)
+
+- **Observed deviation:** `cli/` links `FlowGet::core` directly
+  (`target_link_libraries(flowget-cli PRIVATE FlowGet::core)`) and includes C++ headers such as
+  `download.h` / `downloader.h`; only `--version` touches `flowget.h`. The CLI therefore does not
+  exercise the C ABI as an integration boundary.
+- **Why it matters:** the C ABI is the contract for Flutter/FFI (M3), the extension host (M4) and
+  Android (M6). Today it is only covered by `version_test.cpp`, so a break in the boundary would
+  surface at M3 rather than now.
+- **Decision deferred to M3:** either move the CLI behind the C ABI (one real consumer proves the
+  boundary) or amend this ADR with an explicit same-process exception for first-party C++ tools.
+  M1 did not expand the C ABI, and this note does not change the Accepted status.
+- The rest of ADR-0001-0007 was re-read against M1: 0001 (libcurl multi, single engine thread) and
+  0004/0005 (licensing, MIT) match the code; 0003 (SQLite ownership) has no implementation yet
+  (M2); 0006 (Android) is untouched (M6); 0007 is Accepted (conditional); torrents come after M2,
+  pending license/dependency verification.
+
 ## Rejected alternatives
 
 | Option | Why rejected |
