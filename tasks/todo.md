@@ -5,7 +5,8 @@
 > 2026-12-08)**; **S8a tamamlandı (2026-12-09,
 > [S8a.md](archive/S8a.md)), S8b tamamlandı (2026-12-10, [S8b.md](archive/S8b.md)),
 > S8c tamamlandı (2026-12-11, [S8c.md](archive/S8c.md)), S8d tamamlandı (2026-12-12,
-> [S8d.md](archive/S8d.md)), S8e tamamlandı (2026-12-13, [S8e.md](archive/S8e.md)); sıradaki S8f**.
+> [S8d.md](archive/S8d.md)), S8e tamamlandı (2026-12-13, [S8e.md](archive/S8e.md)),
+> S8f tamamlandı ve **M1 kapandı** (2026-12-13, [S8f.md](archive/S8f.md)); sıradaki M2**.
 > Ayrıntı:
 > [S6-plan.md](S6-plan.md), [S7-plan.md](S7-plan.md),
 > kapanışlar: [S6e.md](archive/S6e.md), [S7a.md](archive/S7a.md), [S7b.md](archive/S7b.md),
@@ -47,9 +48,9 @@
 | S6d | CLI `--rate-limit` + süreç testleri | **TAMAMLANDI** | [S6d.md](archive/S6d.md) |
 | S6e | limiter yükü ölçümü, sıcak yol A/B, TSan kapanışı | **TAMAMLANDI** | [S6e.md](archive/S6e.md) |
 | S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | **TAMAMLANDI** | [S7a.md](archive/S7a.md) · [S7b.md](archive/S7b.md) · [S7c.md](archive/S7c.md) · [S7d.md](archive/S7d.md) · [S7e.md](archive/S7e.md) · [S7-plan.md](S7-plan.md) |
-| S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS (S8a–S8f) | S8a–S8e tamamlandı; S8f açık | [S8a.md](archive/S8a.md) · [S8b.md](archive/S8b.md) · [S8c.md](archive/S8c.md) · [S8d.md](archive/S8d.md) · [S8e.md](archive/S8e.md) · [S8-plan.md](S8-plan.md) |
-| S8f | M1 kapanışı: retry kök nedeni, doküman/karar kapanışı, temizlik envanteri | **AÇIK** | bu dosya (aşağıdaki S8f bölümü) |
-| M1 kalan | Test altyapısı + bilinen tuzaklar | kısmi | [M1-design.md](archive/M1-design.md) |
+| S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS (S8a–S8f) | **TAMAMLANDI** | [S8a.md](archive/S8a.md) · [S8b.md](archive/S8b.md) · [S8c.md](archive/S8c.md) · [S8d.md](archive/S8d.md) · [S8e.md](archive/S8e.md) · [S8f.md](archive/S8f.md) · [S8-plan.md](S8-plan.md) |
+| S8f | M1 kapanışı: retry kök nedeni, doküman/karar kapanışı, temizlik envanteri | **TAMAMLANDI** | [S8f.md](archive/S8f.md) |
+| M1 kalan | Test altyapısı + bilinen tuzaklar | **M1 kapandı**; kalanlar M2/M3 listelerinde | [M1-design.md](archive/M1-design.md) |
 | M2–M7 | Kuyruk, UI, eklenti, medya, Android, sürüm | | [roadmap-M2-M7.md](archive/roadmap-M2-M7.md) |
 
 **M1 hedefi:** `flowget-cli get <URL> -o out.bin --connections 8` ile 100 MB dosyayı doğru, hızlı ve
@@ -270,10 +271,10 @@ tepe belleği +1,4 MiB (oran 1,1665) — kök neden `HashVerifier`'ın 1 MiB oku
 Release `ctest` 3/3 (185,33 s), `--selftest` PASS, pre-commit iki kez temiz, `git diff --stat BASE --
 core cli tests` boş. Tam tablo: [measurements.md](measurements.md); kapanış: [S8e.md](archive/S8e.md).
 
-## S8f — M1 kapanışı (AÇIK, 2026-12-13)
+## S8f — M1 kapanışı (TAMAMLANDI 2026-12-13)
 
 Plan: `build/sonraki.md` (S8f). Ürün kodu varsayılan olarak değişmez; (A) küçük ve kesin bir ürün
-hatası çıkarsa plandaki kurallarla düzeltilir.
+hatası çıkarsa plandaki kurallarla düzeltilir. **Ürün kodu değişmedi**; `core cli tests` farkı boş.
 
 - [x] **A — RETRY ~0,4 s kök nedeni (KEŞİF):** kod okuması (aday 1 sabit bekleme / 2 ek iş /
       3 düzenek) + 16/64/128 MiB, 20 çift, `S8F_RETRY_*`. Yorum kuralı ölçümden önce
@@ -281,17 +282,27 @@ hatası çıkarsa plandaki kurallarla düzeltilir.
       kök neden aday 1 — üretim backoff'u 500 ms + equal jitter → [250; 500) ms, medyan 375 ms
       (60 çiftin 57'si pencerede). Ürün hatası yok, kod değişmedi. Kanıt: `measurements.md`
       "S8f keşif sonuçları".
-- [ ] **B1 — M1 tablosu:** `measurements.md` S8f bölümünde (i)–(iv); (iv) satırı güncel.
-- [ ] **B2 — Dersler:** ölçüm metrik seçimi (duvar/CPU) + ofset varsayımı → `lessons.md`.
-- [ ] **B3 — README:** bellek satırı, hash maliyeti, dürüst not, kullanım bayrakları/çıkış kodları.
-- [ ] **B4 — Ertelenenler taraması:** tüm açık `- [ ]` maddeleri sınıfla; tablo `archive/S8f.md`;
-      `todo.md`'de yalnız gerçekten açık olanlar.
-- [ ] **B5 — M2 giriş notları:** `archive/S8f.md` sonunda (≤30 satır).
-- [ ] **B6 — ADR gözden geçirme:** 0001–0007, M1 gerçeğiyle; çelişki varsa durum notu.
-- [ ] **B7 — `wan.ps1`:** aynı ikiliyle 1 vs 8 bağlantı desteği + yerel doğrulama; `docs/perf-wan.md`.
-- [ ] **B8 — CI notu:** `ilammy/msvc-dev-cmd` Node 24 durumu.
-- [ ] **C — Temizlik envanteri (salt okuma):** `build\temizlik_envanteri.md`, commit edilmez.
-- [ ] **Kapılar:** `git diff --stat BASE -- core cli tests`, selftest, ctest, pre-commit ×2.
+- [x] **B1 — M1 tablosu:** `measurements.md` "M1 kapanış tablosu (S8f)" (i)–(iv); (iv) limiter L8
+      karşılandı, checkpoint "belirsiz + kabul edilmiş küçük maliyet". `archive/S7e.md`'ye tarihli
+      güncelleme notu.
+- [x] **B2 — Dersler:** duvar/CPU metrik seçimi ve ofset varsayımı → `lessons.md` (özet) +
+      `lessons-archive.md` (tam kayıt).
+- [x] **B3 — README:** bellek 8,7 MiB, hash maliyeti 391,69 ms/512 MiB (duvar), dürüst +%3 CPU notu,
+      bayrak tablosu ve çıkış kodları 0/1/2/3/130; "Known limits" korundu.
+- [x] **B4 — Ertelenenler taraması:** tablo [S8f.md](archive/S8f.md) "Ertelenenler triyajı"; açık
+      kalanlar M2/M3 listelerine taşındı.
+- [x] **B5 — M2 giriş notları:** [S8f.md](archive/S8f.md) sonunda (≤30 satır).
+- [x] **B6 — ADR gözden geçirme:** 0001–0007 okundu; tek sapma ADR-0002 (CLI C ABI yerine C++
+      çekirdeğe bağlanıyor) — durum notu eklendi, karar M3'e bırakıldı.
+- [x] **B7 — `wan.ps1`:** `-Mode connections` (A=1, B=8, aynı ikili, iki tarafta bölme açık);
+      yerel doğrulama 10/10 çift, hash OK, `tr-TR` kültüründe CSV 11 alan/noktalı ondalık.
+- [x] **B8 — CI notu:** `ilammy/msvc-dev-cmd@v1` Node 24 sürümü yok; `.github/workflows/ci.yml`
+      içinde `#99` yorumuyla izleniyor (checkout@v7 / cache@v6 Node 24). Değişiklik gerekmedi.
+- [x] **C — Temizlik envanteri (salt okuma):** `build/temizlik_envanteri.md`; hiçbir şey silinmedi.
+      Geri kazanılabilir ≈ 8,65 GiB Sil + ≈ 52 MiB Sıkıştır; `C:` boş 190,6 GiB.
+- [x] **Kapılar:** `git diff --stat 2cb4792 -- core cli tests` **boş**; `ab.py --selftest` **PASS**;
+      Release `ctest` **3/3** (192,25 s); pre-commit iki kez temiz (S8f commit'leri). Kanıt:
+      `build/s8f_selftest.log`, `build/s8f_ctest.log`.
 
 **A sonrası RETRY ölçüt düzeltmesi (sonraki ölçüm için, kod değişmez):** A = kopmasız, B = kopmalı;
 raporlanan metrik **B−A toplam duvar** + `decision.delay` (equal jitter) dağılımı. Beklenen bant
@@ -300,13 +311,11 @@ kullanılmaz; bant dışına taşan fark "sabit maliyet" sayılır. Kanıt: S8f 
 
 ## Sıradaki adımlar
 
-1. **S8** — `HashVerifier` + hata modeli + CLI bayrakları + RSS; dilimler: S8a (plan + borç
-   temizliği), S8b (hata modeli), S8c (`HashVerifier` + `--sha256`), S8d (kalan bayraklar +
-   maskeleme), S8e (RSS + yeniden ölçümler), S8f (M1 kapanışı). **S8a–S8e tamamlandı; sıradaki
-   S8f.** Ayrıntı ve kararlar: [S8-plan.md](S8-plan.md).
-2. **M1 kapanış kararı** — L8 kapandı (hedef karşılandı); checkpoint ek yükü 1 GiB/180 çiftte de
-   **belirsiz** (duvar GA bandı dışında, ikincil CPU +%2,7). S8f bu belirsizliği "kabul edilebilir"
-   diye mi kapatacağına karar verecek.
+1. **M2 — Kuyruk, SQLite, limitler, kurtarma.** M1 kapandı (S8f): CLI ile 8 bağlantılı indirme,
+   devam, hash, hız limiti ve dinamik bölme doğrulandı. M2 giriş notları ve devredilen maddeler:
+   [S8f.md](archive/S8f.md). Tam metin: [roadmap-M2-M7.md](archive/roadmap-M2-M7.md).
+2. **Ev WAN koşusu (kullanıcıda, isteğe bağlı):** `wan.ps1 -Mode connections` ile 1 vs 8;
+   gerçek ağ hızı iddiası bu koşu yapılmadan README'ye yazılmaz. M1 kapanışını engellemez.
 
 ## S6b1 — sınıflandırma + `retry_after` + probe/tek akış retry (TAMAMLANDI 2026-11-30)
 
@@ -321,11 +330,12 @@ Ayrıntılı plan ve gerekçeler: [M1-design.md](archive/M1-design.md).
 
 - **S6 (TAMAMLANDI 2026-12-03):** `RetryPolicy`, `RateLimiter`, CLI `--rate-limit`; ölçümler ve
   TSan kapanışı [S6e.md](archive/S6e.md).
-- **S7:** `DynamicSplitter` (en yavaş segmentin kalanı ≥ 2×min ise böl), benchmark harness
-  (1/2/4/8/16 bağlantı) → tablo.
-- **S8:** `HashVerifier` (yalnız SHA-256, indirme sonrası tek geçiş), hata modeli (enum + mesaj, exception
-  sınırı geçmez), CLI bayrakları (`--rate-limit`, `--user-agent`, `--referer`, `--header`, `--proxy`,
-  `--cookie`, `--sha256`, `--resume`, `--verbose`), RSS ölçümü.
+- **S7 (TAMAMLANDI 2026-12-08):** `DynamicSplitter` + motor bağlama + benchmark ve yeniden ölçümler;
+  kapanış [S7e.md](archive/S7e.md).
+- **S8 (TAMAMLANDI 2026-12-13):** `HashVerifier` (yalnız SHA-256, indirme sonrası tek geçiş), hata
+  modeli (enum + mesaj, exception sınırı geçmez), CLI bayrakları (`--rate-limit`, `--user-agent`,
+  `--referer`, `--header`, `--proxy`, `--cookie`, `--sha256`, `--resume`, `--verbose`), RSS ölçümü;
+  kapanış [S8f.md](archive/S8f.md).
 - **Test altyapısı:** yanlış `Content-Length` senaryosu; 1 MB/100 MB/1 GB fixture + SHA-256 manifest;
   planner aralık matematiği, `Content-Range` parser, backoff, token bucket, bitmap serileştirme
   birim testleri; 8 bağlantı hash, %40 `SIGKILL`, ETag değişimi, Range'i yok sayan sunucu, 429
@@ -349,15 +359,14 @@ sıra ısınma/önbellek etkisini ayırmaz). Ayrıntı ve metrik tablosu:
 - [x] Sıcak yol A/B'si **belirsiz**: S6c'de 1,0264 / 0,8217 / 0,9944, S6e'de H8/H1'de CPU GA'ları
       [0,95; 1,05] dışında; üç turda da daralmadı. → **S7e'de Release'te kapandı**: H1/H8 dört
       varyantta CPU GA'ları bant içinde → "fark dışlandı". WAN'da hâlâ ölçülmedi.
-- [ ] ~~S6c limiter yükü (4 GiB/s) ön kanıtı: oran 1,2176, GA yok; 16 KiB tampon küçültmesinin payını
+- [x] ~~S6c limiter yükü (4 GiB/s) ön kanıtı: oran 1,2176, GA yok; 16 KiB tampon küçültmesinin payını
       ayır~~ → **S6e'de ölçüldü**: aynı HEAD, `--rate-limit 4G`, L8/L1 nokta 0,9750–1,0278, GA üst
-      ucu > 1,02 → **belirsiz** (hedef AŞILMADI); 1,2176 geçersiz. S7e'de Release'te L1 karşılandı,
-      L8 yine **belirsiz** (nokta +%2–5). WAN'da hâlâ ölçülmedi.
-- [ ] S6c HTTP/1.1 pininin protokol düzeyinde testi yok (libcurl ayarı); mümkünse test sunucusunda
-      sürüm doğrulaması ekle.
-- [ ] S5a-2a checkpoint maliyetini **sessiz makinede** yeniden ölç (loopback GA üst ucu +%6,6; tek
+      ucu > 1,02 → **belirsiz** (hedef AŞILMADI); 1,2176 geçersiz. S7e'de Release'te L1 karşılandı;
+      **S8e'de L8 hedefi karşılandı** (1,0069 [0,9894; 1,0158]) → konu kapandı.
+- [x] S5a-2a checkpoint maliyetini **sessiz makinede** yeniden ölç (loopback GA üst ucu +%6,6; tek
       batch'e bakma, eşleşmiş oran + bootstrap GA kullan). → S7e'de 200 MiB/8 bağlantı/3×40 çift:
-      GA'lar bant dışı → **belirsiz**; daha büyük dosya veya daha çok çift gerekir.
+      GA'lar bant dışı → **belirsiz**; S8e'de 1 GiB/180 çift duvar yine **belirsiz**, ikincil CPU
+      +%2,7. S8f kararı: **kabul edilmiş küçük maliyet** (kaynağı izole edilmedi; daha fazla tur yok).
 - [x] S5b `--connections 1` A/B'sini sessiz makinede, WAN ve gerçek disk üzerinde yeniden ölç;
       200 MiB'de GA 1,0 dışında kalan +%5,8 (≈6 ms) sabit ek yükün checkpoint işinden (preallocate,
       sidecar yazma/fsync, final flush/silme) geldiği hipotezini doğrula — **doğrulanmadı**.
@@ -365,12 +374,11 @@ sıra ısınma/önbellek etkisini ayırmaz). Ayrıntı ve metrik tablosu:
 
 ## S8 — ertelenenler
 
-Dilim eşlemesi (ayrıntı: [S8-plan.md](S8-plan.md)): **S8a tamamlandı (2026-12-09,
-[S8a.md](archive/S8a.md)), S8b tamamlandı (2026-12-10, [S8b.md](archive/S8b.md)), S8c
-tamamlandı (2026-12-11, [S8c.md](archive/S8c.md))**; S8d = kalan bayraklar; S8e = RSS ve
-L8/checkpoint/retry ölçümleri; S8f = M1 kapanışı. Ev WAN koşusu kullanıcıdadır.
+Dilim eşlemesi (ayrıntı: [S8-plan.md](S8-plan.md)): **S8a–S8f tamamlandı** (2026-12-09…13;
+[S8a.md](archive/S8a.md), [S8b.md](archive/S8b.md), [S8c.md](archive/S8c.md),
+[S8d.md](archive/S8d.md), [S8e.md](archive/S8e.md), [S8f.md](archive/S8f.md)). Ev WAN koşusu
+isteğe bağlı olarak kullanıcıda; M1 kapanışı ona bağlı değil.
 
-- [ ] Windows'a özel dosyalar (`storage_win32.cpp` vb.) Linux CI clang-tidy kapsamı dışında. (S8f)
 - [x] CI action sürümleri: `actions/checkout@v4`, `actions/cache@v4` ve `ilammy/msvc-dev-cmd@v1` Node 20
       kullanıyor (GitHub, Node 24'e zorluyor; 3 uyarı, run 47790209616). Node 24 destekli sürümlere
       yükselt; 3 job'u tek seferde doğrula. (S8a) → `checkout@v7` (v7.0.1) ve `cache@v6` (v6.1.0)
@@ -387,12 +395,6 @@ L8/checkpoint/retry ölçümleri; S8f = M1 kapanışı. Ev WAN koşusu kullanıc
 - [x] Elle "done büyütülmüş" sidecar'ı yalnız `--sha256` yakalar (yapısal doğrulama geçer). (S8c)
       → `TamperedSidecarWithGrownDoneIsCaught`: bozulan önek ilk doğrulamada yakalanıyor, otomatik
       sıfırdan deneme başarılı oluyor; `resume_note` dolu.
-- [ ] S8b'den devir: C ABI'ye indirme fonksiyonu eklenirse `detail::guard_entry` sarmalı **oraya da**
-      konmalı; bugün üç C ABI fonksiyonu (`flowget_version_string`, `flowget_api_version`,
-      `flowget_status_name`) tahsis yapmadığı için sarmal yok. (S8c, C ABI genişlerse)
-- [ ] S8b'den devir: `ProbeResult` için `out_of_memory` kanalı yok; probe'ta `bad_alloc` →
-      `internal` + "out of memory" (CLI çıkış 1). Ayrı alan gerekirse `ProbeResult` genişletilir.
-      (S8c/S8d)
 - [x] S8b'den devir: `SingleStreamDownloader::download` doğrudan çağrılırsa exception sınırı yok;
       bugünkü tüketiciler `Downloader`/`probe` üzerinden gidiyor. Yeni doğrudan tüketici eklenirse
       sarmal şart. (S8c'de gözden geçir)
@@ -425,14 +427,16 @@ L8/checkpoint/retry ölçümleri; S8f = M1 kapanışı. Ev WAN koşusu kullanıc
       sıcak yolu (pause/mutex) incelemesi. (S8e) → 512 MiB, 8 bağlantı, 3×60 çift (180) havuzlanmış
       CPU **1,0069 [0,9894; 1,0158]**, GA üstü ≤ 1,02 → **hedef karşılandı**. Adım 5 sıcak yol
       incelemesi: maliyet beklenen düzeyde. Kanıt: [S8e.md](archive/S8e.md), measurements.md.
-- [ ] Checkpoint ek yükü **belirsiz** (S7e CHK): ≥512 MiB dosya veya daha çok çiftle yeniden ölç. (S8e)
+- [x] Checkpoint ek yükü **belirsiz** (S7e CHK): ≥512 MiB dosya veya daha çok çiftle yeniden ölç. (S8e)
       → 1024 MiB, 8 bağlantı, 3×60 çift (180) duvar **1,0389 [0,9224; 1,1107]**; tur yönleri
       +%3,0 / −%0,9 / +%8,0 → ön kayıtlı etiket yine **belirsiz**. İkincil CPU havuzlanmış
-      **1,0266 [1,0053; 1,0529]** (gözlem, karar metriği değil). M1 kapanışı (S8f) karar verecek.
+      **1,0266 [1,0053; 1,0529]** (gözlem, karar metriği değil). **S8f kararı: kabul edilmiş küçük
+      maliyet** (kaynağı izole edilmedi; daha fazla tur yok). Kanıt: [S8f.md](archive/S8f.md).
 - [x] Retry sabit maliyeti 16 MiB'te page cache'e takılabilir; büyük gövdeli/`fsync`'li koşu (isteğe
       bağlı doğrulama). (S8e) → 128 MiB gövde, 64 MiB'ta kesme + `Range`, 128M, 1 bağlantı, 60 çift:
-      `(B−A) − 500 ms` = **−98,58 ms [−124,11; −58,11]** (GA tamamen < 0). Ön kayıt "rapor et,
-      yorum yazma" dediği için yorum yok; pozitif sabit maliyet görülmedi.
+      `(B−A) − 500 ms` = **−98,58 ms [−124,11; −58,11]** (GA tamamen < 0). **S8f kök nedeni:**
+      `apply_equal_jitter` 500 ms'yi [250; 500) ms'ye indiriyor (medyan 375); 16/64/128 MiB'de B−A
+      373/389/416 ms. Ölçüt ofsetsiz düzeltildi; ürün kodu değişmedi.
 
 ## S8d — ağ bayrakları + maskeleme + sidecar 2b (TAMAMLANDI 2026-12-12)
 
@@ -486,13 +490,11 @@ Kararlar, mutasyonlar, D2 ölçümü, `--resume` gerekçesi ve açık riskler:
   düşürüyor; `Proxy-Authorization` origin listesinden ayrılıp `CURLOPT_PROXYHEADER` +
   `CURLHEADER_SEPARATE` ile yalnız proxy'ye veriliyor. `CrossHostRedirectDoesNotLeakSecrets` bunu
   kilitliyor. Yalnız **düz HTTP proxy** ölçüldü; HTTPS-CONNECT ve gerçek kurumsal proxy
-  **doğrulanmadı** (README "Known limits" + bu listede açık).
+  **doğrulanmadı** (README "Known limits"; takip M2 listesinde).
 - **D3 bulgusu (kapandı, Adım 2b):** sidecar artık userinfo'yu maskeli yazıyor; eski ham-URL
   sidecar'lar maskeli karşılaştırma sayesinde resume oluyor. **Açık kalan:** sorgu dizesindeki
-  token'lar sidecar'da ve M2 kuyruk DB'sinde ham saklanacak; M2 başında ADR ile karar verilecek.
-- [ ] Sidecar ve M2 kuyruk DB'sinde URL sorgu token'ları ham saklanıyor; M2 başında ADR ile karar
-      ver. (S8d Adım 2b'den devir)
-- [ ] HTTPS-CONNECT proxy ve gerçek kurumsal proxy doğrulanmadı; destek iddia edilmiyor. (S8d/S8e)
+  token'lar sidecar'da ve M2 kuyruk DB'sinde ham saklanacak; M2 başında ADR ile karar verilecek
+  (takip M2 listesinde).
 
 ## M2–M7 özet
 
@@ -527,6 +529,23 @@ Tam metin: [roadmap-M2-M7.md](archive/roadmap-M2-M7.md).
 ## M2 — ertelenenler
 
 - [ ] Aynı `-o` dosyasına iki süreç yazarsa dosya bozulur: tek örnek (single instance) veya dosya kilidi.
+- [ ] Sidecar ve M2 kuyruk DB'sinde URL sorgu token'ları ham saklanıyor; M2 başında ADR ile karar ver
+      (maskeleme/şifreleme biçimi).
+- [ ] HTTPS-CONNECT proxy ve gerçek kurumsal proxy doğrulanmadı; M2'de ölç/doğrula. Destek iddia
+      edilmiyor (README "Known limits").
+- [ ] S6c HTTP/1.1 pininin protokol düzeyinde testi yok; test sunucusu istek satırı sürümünü
+      kaydetmiyor. M2'de küçük, kırmızı-önce bir test ekle.
+- [ ] Windows'a özel dosyalar (`storage_win32.cpp` vb.) Linux CI clang-tidy kapsamı dışında;
+      MSVC clang-tidy'yi CI'a ekleme maliyeti M2'de değerlendirilsin (tek cümle: ayrı iş, düşük kazanç).
+
+## Sonra (M3+) — ertelenenler
+
+- [ ] C ABI'ye indirme fonksiyonu eklenirse `detail::guard_entry` sarmalı **oraya da** konmalı; bugün üç
+      C ABI fonksiyonu tahsis yapmadığı için sarmal yok (M3'te C ABI genişlerken).
+
+## Doküman borcu
+
+- [ ] ADR-0007'deki eski "Postponed/Proposed" paragrafı 2026-12-09 güncellemesiyle çelişiyor; sadeleştir.
 
 ## Ölçümler
 
