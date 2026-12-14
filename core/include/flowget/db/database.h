@@ -157,8 +157,10 @@ private:
 };
 
 // An explicit write transaction. Begins with BEGIN IMMEDIATE (a writer must fail at begin, not
-// half-way through an upgrade) and rolls back in the destructor unless commit() succeeded. Nested
-// transactions are rejected: the queue layer batches explicitly instead of relying on savepoints.
+// half-way through an upgrade) and rolls back in the destructor unless commit() succeeded. A failed
+// commit() also rolls back: the caller gets the error, the connection is never left in a
+// transaction. Nested transactions are rejected: the queue layer batches explicitly instead of
+// relying on savepoints.
 class Transaction {
 public:
     Transaction() noexcept = default;
@@ -177,6 +179,8 @@ public:
 
 private:
     friend class Database;
+
+    void roll_back() noexcept;
 
     sqlite3* connection_ = nullptr;
     Database* database_ = nullptr;
@@ -225,13 +229,14 @@ private:
     friend class Statement;
     friend class Transaction;
 
-    [[nodiscard]] std::string error_message() const;
     [[nodiscard]] DbError make_error(int sqlite_code, DbErrorCode fallback) const;
+    DbResult configure_busy_timeout(std::chrono::milliseconds busy_timeout);
     DbResult apply_pragmas();
     DbResult migrate(std::span<const Migration> migrations);
     void close() noexcept;
 
     sqlite3* connection_ = nullptr;
+    int busy_timeout_ms_ = 0;
     bool in_transaction_ = false;
 };
 
