@@ -125,8 +125,7 @@ TEST(Migration, BrokenMigrationRollsBackAndKeepsTheOldVersion) {
     // Two statements: the first succeeds, the second is a syntax error. Without a rollback the
     // successful table would survive, so the test can tell "rolled back" apart from "nothing
     // happened to be written".
-    broken.push_back(
-        Migration{2, "CREATE TABLE half_written (id INTEGER); CREATE TABLE broken ("});
+    broken.push_back(Migration{2, "CREATE TABLE half_written (id INTEGER); CREATE TABLE broken ("});
 
     std::unique_ptr<Database> database;
     const DbResult failed = Database::open(to_utf8(path), database, options_for(broken));
