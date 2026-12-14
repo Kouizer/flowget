@@ -43,3 +43,10 @@ implementation.
 | Boost.Asio + OpenSSL + nghttp2 | 3-6× more code, cross-compilation burden, no functional gain for v1 |
 | Platform APIs (WinHTTP / Cronet) | Two implementations, weaker resume/range control, Android Cronet is an extra dependency |
 | Rust `reqwest`/`hyper` core | Would split the codebase; not justified by the requirements |
+
+## Update 2026-12-14
+
+For concurrent downloads see ADR-0008: each active job runs its own thread and its own
+`curl_multi`. One download still drives all of its transfers through one curl multi, so the
+single-thread rule above applies per job, not to the whole process.
+

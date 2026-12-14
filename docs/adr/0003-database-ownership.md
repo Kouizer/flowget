@@ -36,3 +36,22 @@ The core owns the database file. Dart never opens it.
 | Dart owns the DB (drift), engine asks via FFI | Chatty during checkpoints; engine cannot recover alone |
 | Both write, different tables | Two migrations, two writers, no clear owner of invariants |
 | Flat files per download | No queue queries, no atomic multi-field updates |
+
+## Update 2026-12-14 (M2)
+
+The queue database stores **job-level state only**: URL, output path, state, priority, settings,
+failure reason and log events. Segment progress stays where M1 put it — in the `.flowget` sidecar
+next to the output file, with the M1 checkpoint rhythm (worst-case loss is one checkpoint interval,
+measured in S5a-2a/S5b). A job that is found in `running` on startup is resumed from its sidecar.
+
+Two clarifications to the decision above:
+
+- "One writer" means a **dedicated database writer thread**, not the engine thread. Each thread opens
+  its own connection; the writer owns the write connection, readers own read connections (WAL).
+- The "250 ms + fsync" rule applies to **database state transitions** (commit with `fsync`/WAL
+  `synchronous=FULL` when a job changes state), not to the segment sidecar. The sidecar keeps the M1
+  rhythm.
+- `PRAGMA user_version` remains the migration rule; migrations are forward-only.
+
+Concurrent download execution itself is ADR-0008. Secret storage is ADR-0009.
+

@@ -539,7 +539,9 @@ Tam metin: [roadmap-M2-M7.md](archive/roadmap-M2-M7.md).
 
 - [ ] Aynı `-o` dosyasına iki süreç yazarsa dosya bozulur: tek örnek (single instance) veya dosya kilidi.
 - [ ] Sidecar ve M2 kuyruk DB'sinde URL sorgu token'ları ham saklanıyor; M2 başında ADR ile karar ver
-      (maskeleme/şifreleme biçimi).
+      (maskeleme/şifreleme biçimi). → **Karar: [ADR-0009](../docs/adr/0009-request-secrets.md)**
+      (2026-12-14): DB'de düz metin, log/hata/UI'da maskeli; sorgu-dizesi maskeleme kuralı S9e'de
+      uygulanacak, şifreleme M3 UI veya M4 eklenti öncesi yeniden değerlendirilecek.
 - [ ] HTTPS-CONNECT proxy ve gerçek kurumsal proxy doğrulanmadı; M2'de ölç/doğrula. Destek iddia
       edilmiyor (README "Known limits").
 - [ ] S6c HTTP/1.1 pininin protokol düzeyinde testi yok; test sunucusu istek satırı sürümünü
