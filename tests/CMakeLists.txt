@@ -44,12 +44,16 @@ add_executable(flowget_unit_tests
                unit/error_test.cpp
                unit/hash_verifier_test.cpp
                unit/secret_mask_test.cpp
+               unit/db_database_test.cpp
+               unit/db_migration_test.cpp
+               unit/db_transaction_test.cpp
                support/temp_dir.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/get_args.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/probe_args.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/help_text.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/exit_code.cpp)
-target_link_libraries(flowget_unit_tests PRIVATE FlowGet::core GTest::gtest_main)
+target_link_libraries(flowget_unit_tests PRIVATE FlowGet::core GTest::gtest_main
+                                                Threads::Threads)
 # core/src is on the include path for the internal test seams that are not public API:
 # resume_checkpoint.h (flush-before-publish invariant). Same idea as the integration target.
 # cli/src holds the header-only argument parser; the core library never depends on the CLI.

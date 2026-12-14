@@ -49,4 +49,3 @@ implementation.
 For concurrent downloads see ADR-0008: each active job runs its own thread and its own
 `curl_multi`. One download still drives all of its transfers through one curl multi, so the
 single-thread rule above applies per job, not to the whole process.
-

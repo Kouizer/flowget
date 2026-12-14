@@ -54,4 +54,3 @@ Two clarifications to the decision above:
 - `PRAGMA user_version` remains the migration rule; migrations are forward-only.
 
 Concurrent download execution itself is ADR-0008. Secret storage is ADR-0009.
-

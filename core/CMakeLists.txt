@@ -26,7 +26,9 @@ add_library(
     src/rate_limiter.cpp
     src/dynamic_splitter.cpp
     src/file_replace.cpp
-    src/storage.cpp)
+    src/storage.cpp
+    src/db/database.cpp
+    src/db/migrations.cpp)
 
 # One interface, one implementation per platform. Keeping the POSIX code out of the Windows build (and
 # vice versa) means a wrong include cannot hide behind an #if that nobody compiles.
