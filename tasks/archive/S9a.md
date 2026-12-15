@@ -104,9 +104,11 @@ Mutantlar derlenerek koşuldu (her biri `BUILD=0`), yani "derlenmediği için k�
   Linux bölümü.
 - **Geçici dosya:** mutasyon/başarısız koşulardan kalan `build/windows-x64/tests/tmp` artıkları
   silindi; temiz koşudan sonra **0 dosya / 0 bayt**.
-- **Linux:** `scripts/check_linux.ps1` **PASSED** (21,6 dk, `build/s9a_final_check_linux.log`):
-  - `linux-x64` (debug) 3/3 (238,65 s), `linux-x64-asan` (ASan/UBSan) 3/3 (340,13 s),
-    `linux-x64-tsan` (TSan) 3/3 (379,48 s).
+- **Linux:** `scripts/check_linux.ps1` **PASSED** (21,5 dk, `build/s9a_final_check_linux.log`):
+  - `linux-x64` (debug) 3/3 (236,84 s), `linux-x64-asan` (ASan/UBSan) 3/3 (342,70 s),
+    `linux-x64-tsan` (TSan) 3/3 (382,11 s); üç build de guard testi geri alındıktan sonra
+    `db_database_test.cpp`'yi yeniden derledi, `--gtest_list_tests` içinde `TSanGuardDeliberateRace`
+    yok.
   - **clang-tidy 2 ≤ baseline 3** (`2 finding(s) in 36 file(s); baseline 3 -> OK`): kalan iki bulgu
     `downloader.h` ve `single_stream_download.h` içindeki mevcut referans üyeleri. İlk koşudaki
     13 bulgu kök neden düzeltmeleriyle kapatıldı (commit `b0dc116`): `migrations{}` gereksiz
