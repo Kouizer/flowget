@@ -27,6 +27,7 @@ add_library(
     src/dynamic_splitter.cpp
     src/file_replace.cpp
     src/storage.cpp
+    src/download_job.cpp
     src/db/database.cpp
     src/db/migrations.cpp)
 

@@ -47,6 +47,7 @@ add_executable(flowget_unit_tests
                unit/db_database_test.cpp
                unit/db_migration_test.cpp
                unit/db_transaction_test.cpp
+               unit/download_job_test.cpp
                support/temp_dir.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/get_args.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/probe_args.cpp
