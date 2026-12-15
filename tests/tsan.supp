@@ -11,7 +11,9 @@
 # real race in FlowGet code is still caught. Adding an entry requires the same evidence (a report
 # whose top frames are these functions) in tasks/lessons.md.
 #
-# Observed in S9a: Database.SeparateConnectionsFromTwoThreadsStayConsistent, one report with the
-# writer in walIndexWriteHdr() and the reader in walIndexTryHdr().
+# Observed in S9a: Database.SeparateConnectionsFromTwoThreadsStayConsistent produced two reports;
+# the writer frame is walIndexWriteHdr() in both, and the reader frames are walIndexTryHdr() and
+# walTryBeginRead(). The writer entry alone already matches both reports; walIndexTryHdr() is kept
+# for the first observed read/write pair, and walTryBeginRead() needs no separate entry.
 race:walIndexWriteHdr
 race:walIndexTryHdr
