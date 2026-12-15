@@ -29,7 +29,7 @@ Kararlarla çelişen bir şey çıkarsa dur ve sor (AGENTS.md).
 | **S9b** | `DownloadRepository`, iş modeli, açılış kurtarma (running → sidecar'dan devam), şema v2 |
 | **S9c** | `DownloadManager`/zamanlayıcı: iş parçacığı havuzu, genel eşzamanlılık limiti, toplam bağlantı bütçesi, öncelik, duraklat/devam/iptal/sil |
 | **S9d** | Genel + indirme başına hız limiti (±%5, ön kayıtlı ölçüt) + saat zamanlayıcısı |
-| **S9e** | Kalıcı ayarlar (proxy HTTP/SOCKS5 + HTTPS-CONNECT doğrulaması, cookie jar, başlık, Referer, UA), retry ayarı, log olay tablosu |
+| **S9e** | Kalıcı ayarlar (proxy HTTP/SOCKS5 + HTTPS-CONNECT doğrulaması, cookie jar, başlık, Referer, UA), retry ayarı, log olay tablosu, URL sorgu dizesi maskelemesi (ADR-0009) |
 | **S9f** | CLI `queue` komutları + 500 indirmelik sahte-transport benzetimi + çökme kurtarma property testi |
 | **S9g** | 200 indirmelik 8 saatlik soak (RSS artışı <%10, DB tutarlı, tüm hash doğru) + M2 kapanışı |
 
