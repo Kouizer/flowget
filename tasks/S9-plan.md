@@ -33,6 +33,9 @@ Kararlarla çelişen bir şey çıkarsa dur ve sor (AGENTS.md).
 | **S9f** | CLI `queue` komutları + 500 indirmelik sahte-transport benzetimi + çökme kurtarma property testi |
 | **S9g** | 200 indirmelik 8 saatlik soak (RSS artışı <%10, DB tutarlı, tüm hash doğru) + M2 kapanışı |
 
+Durum (2026-12-15): **S9a ve S9b tamamlandı** (kanıt: [S9a.md](archive/S9a.md),
+[S9b.md](archive/S9b.md)); sıradaki **S9c** (`DownloadManager`/zamanlayıcı).
+
 Devirler: HTTP/1.1 pin testi → S9c. Windows-özel dosyaların clang-tidy kapsamı → S9a'da yalnız
 **değerlendirme notu** (uygulama yok).
 

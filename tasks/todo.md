@@ -7,7 +7,8 @@
 > S8c tamamlandı (2026-12-11, [S8c.md](archive/S8c.md)), S8d tamamlandı (2026-12-12,
 > [S8d.md](archive/S8d.md)), S8e tamamlandı (2026-12-13, [S8e.md](archive/S8e.md)),
 > S8f tamamlandı ve **M1 kapandı** (2026-12-13, [S8f.md](archive/S8f.md)); **M2 devam ediyor,
-> S9a tamamlandı** (2026-12-14, [S9a.md](archive/S9a.md)), sıradaki S9b ([S9-plan.md](S9-plan.md)).
+> S9a tamamlandı** (2026-12-14, [S9a.md](archive/S9a.md)), **S9b tamamlandı** (2026-12-15,
+> [S9b.md](archive/S9b.md)), sıradaki S9c ([S9-plan.md](S9-plan.md)).
 > Ayrıntı:
 > [S6-plan.md](S6-plan.md), [S7-plan.md](S7-plan.md),
 > kapanışlar: [S6e.md](archive/S6e.md), [S7a.md](archive/S7a.md), [S7b.md](archive/S7b.md),
@@ -52,6 +53,7 @@
 | S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS (S8a–S8f) | **TAMAMLANDI** | [S8a.md](archive/S8a.md) · [S8b.md](archive/S8b.md) · [S8c.md](archive/S8c.md) · [S8d.md](archive/S8d.md) · [S8e.md](archive/S8e.md) · [S8f.md](archive/S8f.md) · [S8-plan.md](S8-plan.md) |
 | S8f | M1 kapanışı: retry kök nedeni, doküman/karar kapanışı, temizlik envanteri | **TAMAMLANDI** | [S8f.md](archive/S8f.md) |
 | S9a | M2 kararları (ADR-0008/0009) + `core/db/` SQLite temeli | **TAMAMLANDI** | [S9a.md](archive/S9a.md) |
+| S9b | `DownloadRepository` + iş modeli + açılış kurtarma + şema v2 | **TAMAMLANDI** | [S9b.md](archive/S9b.md) |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | **M1 kapandı**; kalanlar M2/M3 listelerinde | [M1-design.md](archive/M1-design.md) |
 | M2–M7 | Kuyruk, UI, eklenti, medya, Android, sürüm | | [roadmap-M2-M7.md](archive/roadmap-M2-M7.md) |
 
@@ -319,12 +321,21 @@ ADR-0008/0009 + ADR-0001/0003 güncellemeleri; `core/db/` `Database`/`Statement`
 Windows/ASan 50×, DB thread/busy Windows/ASan/TSan 30× flake 0 (TSan 0 rapor); altı mutant yakalandı.
 Plan, kanıt ve sapmalar: [S9a.md](archive/S9a.md). Sıradaki **S9b** (repository + kurtarma).
 
-## S9 — M2 planı (devam ediyor, sıradaki S9b)
+## S9b — DownloadRepository + iş modeli + açılış kurtarma + şema v2 (TAMAMLANDI 2026-12-15)
+
+`DownloadState`/geçiş tablosu + S8b hata eşlemesi, şema v2 (`error_code`/`error_message` + kuyruk
+indeksi, v1→v2 kayıpsız), tek yazarlı `DownloadRepository` + `DownloadBatch` (batch zehirlenir,
+commit öncesi hiçbir şey görünmez), WAL okuyucuları, `recover_on_startup` (running→queued, sidecar
+raporu, idempotent), ADR-0009 profil yolu + POSIX 0600. 48 tohumlu çökme property testi, eşzamanlı
+okuyucu testi, beş mutant yakalandı. Plan, kanıt ve sapmalar: [S9b.md](archive/S9b.md). Sıradaki
+**S9c** (`DownloadManager`).
+
+## S9 — M2 planı (devam ediyor, sıradaki S9c)
 
 M2 dilimleri S9a–S9g; sahibin K1–K4 kararları ve DoD: [S9-plan.md](S9-plan.md).
 S9a: ADR-0008 (eşzamanlı model), ADR-0003 güncellemesi, ADR-0009 (gizli veri) + `core/db/` SQLite
 temeli (açma, pragma doğrulama, yalnız-ileri migration, `Database`/`Statement`/`Transaction`).
-M2 kapanışı S9g'nin 8 saatlik soak'ına bağlıdır.
+S9b: iş modeli + repository + kurtarma + şema v2. M2 kapanışı S9g'nin 8 saatlik soak'ına bağlıdır.
 
 ## Sıradaki adımlar
 
@@ -388,6 +399,11 @@ sıra ısınma/önbellek etkisini ayırmaz). Ayrıntı ve metrik tablosu:
       200 MiB'de GA 1,0 dışında kalan +%5,8 (≈6 ms) sabit ek yükün checkpoint işinden (preallocate,
       sidecar yazma/fsync, final flush/silme) geldiği hipotezini doğrula — **doğrulanmadı**.
       → S7e'de üç turun GA'sı 1,0'ı içerdi: **ölçülebilir fark yok** (+%5,8 tekrarlanmadı).
+- [ ] `SplitEngineTest.NoSplitWhileRetryPendingOrTaskWaiting` zamanlamaya duyarlı: `throttled_at`
+      sunucu 503 yanıtını üretirken alınıyor, engine'in `retry_pending` işaretlemesinden önceki
+      araya `consider()` denk gelebilir (S9b Windows ctest'inde bir kez kırmızı; odaklı 10× ve
+      sonraki tam koşu temiz). Zaman damgasını engine durumundan sonra alacak şekilde testi
+      sağlamlaştır (S9b kapsamı dışı, motor değişmedi).
 
 ## S8 — ertelenenler
 
@@ -556,6 +572,14 @@ Tam metin: [roadmap-M2-M7.md](archive/roadmap-M2-M7.md).
       kaydetmiyor. M2'de küçük, kırmızı-önce bir test ekle.
 - [ ] Windows'a özel dosyalar (`storage_win32.cpp` vb.) Linux CI clang-tidy kapsamı dışında;
       MSVC clang-tidy'yi CI'a ekleme maliyeti M2'de değerlendirilsin (tek cümle: ayrı iş, düşük kazanç).
+- [ ] `default_queue_database_path()` için `XDG_DATA_HOME` yokken `HOME/.local/share` ve hiçbir
+      ortam değişkeni yokken boş dönme dalları doğrudan birim testiyle kapsanmadı (Windows
+      `LOCALAPPDATA`, Linux `XDG_DATA_HOME` ve POSIX 0600 test edildi). Küçük ortam-yalıtılmış
+      yol testi S9f/CLI işiyle eklenebilir.
+- [ ] S9b clang-tidy düzeltmeleri (parametre adları, `const DbResult` kaldırma, trivially
+      copyable `RecoveredJob` `std::move`) sonrası Linux üç preset + tidy kapısı yeniden
+      koşturulmadı; Windows build, odaklı birim 30/30 ve ctest 3/3 yeşil. S9c başında veya CI'da doğrula
+      (tidy bulgusu 13 → ≤3 olmalı).
 
 ## Sonra (M3+) — ertelenenler
 
