@@ -24,7 +24,9 @@ place; the database adds a second storage location with a much longer lifetime.
 1. **The database lives in the per-user profile directory** (`%LOCALAPPDATA%\FlowGet\flowget.db` on
    Windows; the app-private directory on Android). It is a plain SQLite file, created with the
    user's own permissions — on POSIX 0600 when the file is created, and relying on profile ACLs on
-   Windows where a new file inherits the user profile's ACL. Dart never opens it (ADR-0003).
+   Windows where a new file inherits the user profile's ACL. Dart never opens it (ADR-0003). S9b
+   creates the queue database at that path; S9a only ships the framework and tests it in temporary
+   directories.
 
 2. **Request secrets are stored in plain text.** The URL query string, cookies, custom headers and
    the proxy password are written as-is, because the engine must be able to repeat the request after
@@ -39,6 +41,10 @@ place; the database adds a second storage location with a much longer lifetime.
      `key`, `api_key`) are replaced before a URL reaches a log line or an error message;
    - `describe_error` and every log/event write pass through that gate, so neither a log file nor a
      `log_events` row can contain one of them.
+
+   The first, second and fourth bullets exist since S8d. The query-string bullet is part of this
+   decision and is implemented in S9e, together with the settings/log tables that first surface
+   such URLs; S9a's database layer already routes every SQLite message through the same gate.
 
 4. **Encryption is deliberately out of M2.** DPAPI (Windows) or Keystore (Android) would protect the
    file at rest, but it adds key management, a migration path for existing plaintext rows, and a
