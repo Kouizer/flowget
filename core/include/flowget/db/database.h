@@ -94,7 +94,7 @@ struct OpenOptions {
     // lock conflict fails fast.
     std::chrono::milliseconds busy_timeout{5'000};
     // Empty -> default_migrations().
-    std::span<const Migration> migrations{};
+    std::span<const Migration> migrations;
 };
 
 enum class StepOutcome {

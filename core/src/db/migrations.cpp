@@ -1,5 +1,7 @@
 #include <flowget/db/database.h>
 
+#include <array>
+
 namespace flowget::db {
 
 namespace {
@@ -45,7 +47,7 @@ CREATE INDEX log_events_by_time ON log_events(ts);
 } // namespace
 
 std::span<const Migration> default_migrations() noexcept {
-    static constexpr Migration kMigrations[] = {
+    static constexpr std::array<Migration, 1> kMigrations{
         Migration{1, kSchemaV1},
     };
     return kMigrations;

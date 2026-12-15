@@ -81,7 +81,7 @@ private:
 };
 
 DbResult read_int_pragma(sqlite3* connection, const char* sql, std::int64_t& value) {
-    RawStatement statement{connection, sql};
+    const RawStatement statement{connection, sql};
     if (!statement.prepared()) {
         return DbResult{
             error_from(connection, sqlite3_extended_errcode(connection), DbErrorCode::internal)};
@@ -95,7 +95,7 @@ DbResult read_int_pragma(sqlite3* connection, const char* sql, std::int64_t& val
 }
 
 DbResult read_text_pragma(sqlite3* connection, const char* sql, std::string& value) {
-    RawStatement statement{connection, sql};
+    const RawStatement statement{connection, sql};
     if (!statement.prepared()) {
         return DbResult{
             error_from(connection, sqlite3_extended_errcode(connection), DbErrorCode::internal)};
@@ -138,7 +138,7 @@ DbResult pragma_mismatch(const char* name) {
 
 DbResult read_user_version(sqlite3* connection, int& version) {
     std::int64_t value = 0;
-    const DbResult read = read_int_pragma(connection, "PRAGMA user_version", value);
+    DbResult read = read_int_pragma(connection, "PRAGMA user_version", value);
     if (!read.ok()) {
         return read;
     }
@@ -402,7 +402,7 @@ DbResult Database::open(std::string_view utf8_path,
         return DbResult{DbError{DbErrorCode::open_failed, 0, "path is empty"}};
     }
 
-    auto database = std::unique_ptr<Database>(new Database());
+    auto database = std::make_unique<Database>();
     const std::string path{utf8_path};
     sqlite3* connection = nullptr;
     // SQLITE_OPEN_NOMUTEX: one connection belongs to one thread (see the header), so SQLite's
@@ -437,7 +437,7 @@ DbResult Database::open(std::string_view utf8_path,
     // before the first read. Doing it here (rather than in apply_pragmas) matters: the user_version
     // read below can race another connection creating the WAL index, and without a timeout that
     // returns SQLITE_BUSY immediately.
-    const DbResult timeout = database->configure_busy_timeout(options.busy_timeout);
+    DbResult timeout = database->configure_busy_timeout(options.busy_timeout);
     if (!timeout.ok()) {
         database->close();
         return timeout;
@@ -446,7 +446,7 @@ DbResult Database::open(std::string_view utf8_path,
     // Read the version before any pragma can write: a file written by a newer FlowGet must be
     // rejected with its bytes untouched.
     int version = 0;
-    const DbResult version_read = read_user_version(connection, version);
+    DbResult version_read = read_user_version(connection, version);
     if (!version_read.ok()) {
         database->close();
         return version_read;
@@ -458,12 +458,12 @@ DbResult Database::open(std::string_view utf8_path,
         return DbResult{error};
     }
 
-    const DbResult pragmas = database->apply_pragmas();
+    DbResult pragmas = database->apply_pragmas();
     if (!pragmas.ok()) {
         database->close();
         return pragmas;
     }
-    const DbResult migrated = database->migrate(migrations);
+    DbResult migrated = database->migrate(migrations);
     if (!migrated.ok()) {
         database->close();
         return migrated;
@@ -532,7 +532,7 @@ int Database::schema_version() const noexcept {
         return 0;
     }
     // No error object on this path: it is noexcept and error_from() allocates a message.
-    RawStatement statement{connection_, "PRAGMA user_version"};
+    const RawStatement statement{connection_, "PRAGMA user_version"};
     if (!statement.prepared() || sqlite3_step(statement.handle()) != SQLITE_ROW) {
         return 0;
     }
