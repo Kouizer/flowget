@@ -77,7 +77,7 @@ double elapsed_ms(std::chrono::steady_clock::time_point start) {
 
 } // namespace
 
-TEST(Database, FreshDatabaseHasSchemaV1AndVerifiedPragmas) {
+TEST(Database, FreshDatabaseHasLatestSchemaAndVerifiedPragmas) {
     flowget::test::TempDir directory;
     const std::filesystem::path path = directory.path() / "queue.db";
 
@@ -86,12 +86,20 @@ TEST(Database, FreshDatabaseHasSchemaV1AndVerifiedPragmas) {
 
     EXPECT_EQ(database->schema_version(),
               flowget::db::latest_schema_version(flowget::db::default_migrations()));
-    EXPECT_EQ(database->schema_version(), 1);
+    EXPECT_EQ(database->schema_version(), 2);
 
     EXPECT_EQ(query_int(*database,
                         "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "
                         "('downloads', 'settings', 'log_events')"),
               3);
+    EXPECT_EQ(query_int(*database,
+                        "SELECT count(*) FROM pragma_table_info('downloads') WHERE name IN "
+                        "('error_code', 'error_message')"),
+              2);
+    EXPECT_EQ(query_int(*database,
+                        "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = "
+                        "'downloads_by_state_priority'"),
+              1);
 
     // Case-insensitive comparison: SQLite reports the canonical lower-case mode.
     EXPECT_EQ(query_text(*database, "PRAGMA journal_mode"), "wal");
@@ -118,7 +126,7 @@ TEST(Database, ReopeningIsIdempotentAndKeepsData) {
 
     const auto reopened = open_database(path);
     ASSERT_NE(reopened, nullptr);
-    EXPECT_EQ(reopened->schema_version(), 1);
+    EXPECT_EQ(reopened->schema_version(), 2);
     EXPECT_EQ(query_text(*reopened, "SELECT value FROM settings WHERE key = 'kb'"), "20");
     EXPECT_EQ(query_int(*reopened,
                         "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "

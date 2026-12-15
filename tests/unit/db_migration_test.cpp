@@ -145,6 +145,47 @@ TEST(Migration, BrokenMigrationRollsBackAndKeepsTheOldVersion) {
               0);
 }
 
+TEST(Migration, RealV2MigrationUpgradesV1RowsWithoutLoss) {
+    flowget::test::TempDir directory;
+    const std::filesystem::path path = directory.path() / "queue.db";
+
+    std::vector<Migration> v1 = first_migrations(1);
+    ASSERT_EQ(v1.size(), std::size_t{1});
+    {
+        std::unique_ptr<Database> database;
+        const DbResult result = Database::open(to_utf8(path), database, options_for(v1));
+        ASSERT_TRUE(result.ok()) << result.error().message;
+        Statement insert;
+        ASSERT_TRUE(database
+                        ->prepare("INSERT INTO downloads (url, output_path, state, priority, "
+                                  "created_at, updated_at) VALUES (?, ?, 2, 7, 11, 13)",
+                                  insert)
+                        .ok());
+        ASSERT_TRUE(insert.bind_text(1, "https://example.test/v1").ok());
+        ASSERT_TRUE(insert.bind_text(2, "out/v1.bin").ok());
+        ASSERT_EQ(insert.step(), StepOutcome::done);
+    }
+
+    std::unique_ptr<Database> upgraded;
+    const DbResult result = Database::open(to_utf8(path), upgraded);
+    ASSERT_TRUE(result.ok()) << result.error().message;
+    ASSERT_NE(upgraded, nullptr);
+    EXPECT_EQ(upgraded->schema_version(), 2);
+    EXPECT_EQ(query_text(*upgraded, "SELECT url FROM downloads"), "https://example.test/v1");
+    EXPECT_EQ(query_text(*upgraded, "SELECT output_path FROM downloads"), "out/v1.bin");
+    EXPECT_EQ(query_int(*upgraded, "SELECT state FROM downloads"), 2);
+    EXPECT_EQ(query_int(*upgraded, "SELECT priority FROM downloads"), 7);
+    EXPECT_EQ(query_int(*upgraded, "SELECT created_at FROM downloads"), 11);
+    EXPECT_EQ(query_int(*upgraded, "SELECT updated_at FROM downloads"), 13);
+    // v1 rows carry the v2 defaults: empty error columns (read as ErrorCode::ok).
+    EXPECT_EQ(query_text(*upgraded, "SELECT error_code FROM downloads"), "");
+    EXPECT_EQ(query_text(*upgraded, "SELECT error_message FROM downloads"), "");
+    EXPECT_EQ(query_int(*upgraded,
+                        "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = "
+                        "'downloads_by_state_priority'"),
+              1);
+}
+
 TEST(Migration, NewerSchemaIsRejectedBeforeTheFileIsTouched) {
     flowget::test::TempDir directory;
     const std::filesystem::path path = directory.path() / "queue.db";
@@ -153,8 +194,10 @@ TEST(Migration, NewerSchemaIsRejectedBeforeTheFileIsTouched) {
         std::unique_ptr<Database> database;
         const DbResult result = Database::open(to_utf8(path), database);
         ASSERT_TRUE(result.ok()) << result.error().message;
+        const int latest = flowget::db::latest_schema_version(flowget::db::default_migrations());
+        ASSERT_EQ(latest, 2);
         // Simulate a database written by a newer FlowGet.
-        ASSERT_TRUE(database->execute("PRAGMA user_version = 2").ok());
+        ASSERT_TRUE(database->execute("PRAGMA user_version = 3").ok());
     }
 
     const std::string before = read_file(path);

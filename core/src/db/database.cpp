@@ -2,12 +2,62 @@
 #include <flowget/secret_mask.h>
 
 #include <chrono>
+#include <cstdlib>
 #include <limits>
 #include <utility>
 
 #include <sqlite3.h>
 
+#ifndef _WIN32
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
 namespace flowget::db {
+
+std::string default_queue_database_path() {
+#ifdef _WIN32
+    char* raw = nullptr;
+    std::size_t size = 0;
+    std::string base;
+    if (::_dupenv_s(&raw, &size, "LOCALAPPDATA") == 0 && raw != nullptr) {
+        base = raw;
+        std::free(raw);
+    }
+    if (base.empty()) {
+        return {};
+    }
+    if (base.back() != '\\' && base.back() != '/') {
+        base.push_back('\\');
+    }
+    base += "FlowGet\\flowget.db";
+    return base;
+#else
+    const auto read_env = [](const char* name) {
+        const char* value = std::getenv(name);
+        return value == nullptr ? std::string{} : std::string{value};
+    };
+    const std::string xdg = read_env("XDG_DATA_HOME");
+    if (!xdg.empty()) {
+        std::string path = xdg;
+        if (path.back() != '/') {
+            path.push_back('/');
+        }
+        path += "flowget/flowget.db";
+        return path;
+    }
+    const std::string home = read_env("HOME");
+    if (home.empty()) {
+        return {};
+    }
+    std::string path = home;
+    if (path.back() != '/') {
+        path.push_back('/');
+    }
+    path += ".local/share/flowget/flowget.db";
+    return path;
+#endif
+}
 
 namespace {
 
@@ -162,6 +212,10 @@ const char* db_error_code_name(DbErrorCode code) noexcept {
         return "migration_failed";
     case DbErrorCode::constraint:
         return "constraint";
+    case DbErrorCode::invalid_argument:
+        return "invalid_argument";
+    case DbErrorCode::not_found:
+        return "not_found";
     case DbErrorCode::io:
         return "io";
     case DbErrorCode::internal:
@@ -404,6 +458,17 @@ DbResult Database::open(std::string_view utf8_path,
 
     auto database = std::make_unique<Database>();
     const std::string path{utf8_path};
+#ifndef _WIN32
+    // SQLite creates a database with 0644 (minus umask). ADR-0009 requires the profile database to
+    // be owner-only on POSIX, so create a missing file ourselves with 0600 before SQLite opens it.
+    // An existing file keeps its current mode; ":memory:" must not become a file on disk.
+    if (path != ":memory:") {
+        const int created = ::open(path.c_str(), O_CREAT | O_WRONLY | O_CLOEXEC, 0600);
+        if (created >= 0) {
+            static_cast<void>(::close(created));
+        }
+    }
+#endif
     sqlite3* connection = nullptr;
     // SQLITE_OPEN_NOMUTEX: one connection belongs to one thread (see the header), so SQLite's
     // serialised mode would only add locking to every call.

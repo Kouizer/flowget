@@ -37,6 +37,8 @@ enum class DbErrorCode {
     schema_too_new,
     migration_failed,
     constraint,
+    invalid_argument,
+    not_found,
     io,
     internal,
 };
@@ -96,6 +98,11 @@ struct OpenOptions {
     // Empty -> default_migrations().
     std::span<const Migration> migrations;
 };
+
+// Per-user queue database path (ADR-0009): %LOCALAPPDATA%\FlowGet\flowget.db on Windows,
+// $XDG_DATA_HOME/flowget/flowget.db or $HOME/.local/share/flowget/flowget.db on POSIX. Returns an
+// empty string when the environment does not provide a profile directory. Creates nothing.
+[[nodiscard]] std::string default_queue_database_path();
 
 enum class StepOutcome {
     // A row is available; read it with the column_* accessors.

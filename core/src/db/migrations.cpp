@@ -44,11 +44,21 @@ CREATE TABLE log_events (
 CREATE INDEX log_events_by_time ON log_events(ts);
 )sql";
 
+// Schema v2 (S9b): the remaining job columns and the scheduler's queue index. The defaults keep
+// every v1 row valid: an empty error_code reads as ErrorCode::ok and an empty error_message as no
+// message. `priority DESC, created_at ASC, id ASC` matches list_jobs()/the scheduler order.
+constexpr std::string_view kSchemaV2 = R"sql(
+ALTER TABLE downloads ADD COLUMN error_code TEXT NOT NULL DEFAULT '';
+ALTER TABLE downloads ADD COLUMN error_message TEXT NOT NULL DEFAULT '';
+CREATE INDEX downloads_by_state_priority ON downloads(state, priority DESC, created_at, id);
+)sql";
+
 } // namespace
 
 std::span<const Migration> default_migrations() noexcept {
-    static constexpr std::array<Migration, 1> kMigrations{
+    static constexpr std::array<Migration, 2> kMigrations{
         Migration{1, kSchemaV1},
+        Migration{2, kSchemaV2},
     };
     return kMigrations;
 }
