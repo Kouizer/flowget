@@ -1,0 +1,17 @@
+# ThreadSanitizer suppressions for the TSan preset only.
+#
+# SQLite stores the WAL index (`WalIndexHdr`) in the `-shm` mapping that every connection of one
+# process shares. SQLite serialises those reads and writes with OS file locks (`WAL_WRITE_LOCK`,
+# `WAL_CKPT_LOCK`, ...), not with C++ atomics, so ThreadSanitizer - which only models the C++ memory
+# model - reports a race between two connections in the same process. The report is inside
+# sqlite3.c (`build/.../sqlite3.c:67856` for v3.54.1), not in FlowGet code, and the mutexes in the
+# report are SQLite's own `sqlite3_mutex` objects, which is how the invalid model shows up.
+#
+# Keep this list narrow: only the functions observed in a report, never a project source file, so a
+# real race in FlowGet code is still caught. Adding an entry requires the same evidence (a report
+# whose top frames are these functions) in tasks/lessons.md.
+#
+# Observed in S9a: Database.SeparateConnectionsFromTwoThreadsStayConsistent, one report with the
+# writer in walIndexWriteHdr() and the reader in walIndexTryHdr().
+race:walIndexWriteHdr
+race:walIndexTryHdr

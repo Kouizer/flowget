@@ -144,3 +144,20 @@ if(FLOWGET_BUILD_CLI)
     set_tests_properties(flowget_process_tests
                          PROPERTIES TIMEOUT 300 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 endif()
+
+# SQLite keeps the WAL index in the shared-memory mapping that all connections of one process share;
+# it serialises the accesses with OS file locks, which TSan cannot see. Without the suppressions the
+# two-connection test reports a race inside sqlite3.c even though SQLite is holding its own locks.
+# tests/tsan.supp documents each entry and keeps the list narrow (no FlowGet source file). The
+# presets inject the sanitizer through CMAKE_CXX_FLAGS, so the flag is the only reliable marker.
+# Suppression matching needs resolved function names, so the TSan runtime must find
+# llvm-symbolizer (TSAN_SYMBOLIZER_PATH when it is not at the compiler's default path).
+if(CMAKE_CXX_FLAGS MATCHES "fsanitize=thread")
+    set(FLOWGET_TSAN_SUPPRESSIONS "TSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tests/tsan.supp")
+    foreach(flowget_test flowget_unit_tests flowget_integration_tests flowget_process_tests)
+        if(TEST ${flowget_test})
+            set_tests_properties(${flowget_test} PROPERTIES ENVIRONMENT
+                                                             "${FLOWGET_TSAN_SUPPRESSIONS}")
+        endif()
+    endforeach()
+endif()
