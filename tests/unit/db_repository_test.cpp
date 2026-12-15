@@ -1,0 +1,545 @@
+#include <flowget/db/download_repository.h>
+#include <flowget/download.h>
+#include <flowget/error.h>
+
+#include "db_repository_support.h"
+#include "support/temp_dir.h"
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
+
+namespace {
+
+using namespace std::chrono_literals;
+using flowget::DownloadJob;
+using flowget::DownloadState;
+using flowget::DownloadSummary;
+using flowget::ErrorCode;
+using flowget::HttpError;
+using flowget::JobUpdate;
+using flowget::NewJob;
+using flowget::db::Database;
+using flowget::db::DbErrorCode;
+using flowget::db::DbResult;
+using flowget::db::DownloadBatch;
+using flowget::db::DownloadRepository;
+using flowget::db::JobId;
+using flowget::db::OpenOptions;
+using flowget::db::Statement;
+using flowget::db::StepOutcome;
+using flowget::db::Transaction;
+using flowget::test::db_to_utf8;
+using flowget::test::enqueue_job;
+using flowget::test::open_repository;
+using flowget::test::require_job;
+
+NewJob make_job(const std::string& name, int priority = 0) {
+    return NewJob{"https://example.test/" + name, "out/" + name + ".bin", priority};
+}
+
+JobUpdate ok_update(JobId id, DownloadState state, std::int64_t now_ms) {
+    JobUpdate update;
+    update.id = id;
+    update.state = state;
+    update.updated_at_ms = now_ms;
+    return update;
+}
+
+TEST(DownloadRepository, EnqueuePersistsAndListsInPriorityOrder) {
+    flowget::test::TempDir directory;
+    const auto repository = open_repository(directory.path() / "queue.db");
+    ASSERT_NE(repository, nullptr);
+
+    std::vector<NewJob> jobs = {make_job("low", 0), make_job("high-a", 5), make_job("high-b", 5)};
+    std::vector<JobId> ids;
+    const DbResult result = repository->enqueue_many(100, jobs, ids);
+    ASSERT_TRUE(result.ok()) << result.error().message;
+    ASSERT_EQ(ids.size(), std::size_t{3});
+    EXPECT_EQ(ids[0], 1);
+    EXPECT_EQ(ids[1], 2);
+    EXPECT_EQ(ids[2], 3);
+
+    const DownloadJob high_a = require_job(*repository, ids[1]);
+    EXPECT_EQ(high_a.id, ids[1]);
+    EXPECT_EQ(high_a.url, jobs[1].url);
+    EXPECT_EQ(high_a.output_path, jobs[1].output_path);
+    EXPECT_EQ(high_a.state, DownloadState::queued);
+    EXPECT_EQ(high_a.priority, 5);
+    EXPECT_EQ(high_a.created_at_ms, 100);
+    EXPECT_EQ(high_a.updated_at_ms, 100);
+    EXPECT_EQ(high_a.error_code, ErrorCode::ok);
+    EXPECT_TRUE(high_a.error_message.empty());
+
+    std::vector<DownloadJob> listed;
+    ASSERT_TRUE(repository->list(listed).ok());
+    ASSERT_EQ(listed.size(), std::size_t{3});
+    // Same priority and timestamp: id breaks the tie, so high-a precedes high-b.
+    EXPECT_EQ(listed[0].id, ids[1]);
+    EXPECT_EQ(listed[1].id, ids[2]);
+    EXPECT_EQ(listed[2].id, ids[0]);
+
+    std::vector<DownloadJob> queued;
+    ASSERT_TRUE(repository->list_by_state(DownloadState::queued, queued).ok());
+    EXPECT_EQ(queued.size(), std::size_t{3});
+    std::vector<DownloadJob> running;
+    ASSERT_TRUE(repository->list_by_state(DownloadState::running, running).ok());
+    EXPECT_TRUE(running.empty());
+
+    std::optional<DownloadJob> missing;
+    const DbResult missing_result = repository->load(999, missing);
+    EXPECT_TRUE(missing_result.ok());
+    EXPECT_FALSE(missing.has_value());
+}
+
+TEST(DownloadRepository, BatchIsAllOrNothingWhenAnOperationFails) {
+    flowget::test::TempDir directory;
+    const auto repository = open_repository(directory.path() / "queue.db");
+    ASSERT_NE(repository, nullptr);
+    const JobId existing = enqueue_job(*repository, 100, make_job("existing"));
+
+    DownloadBatch batch;
+    ASSERT_TRUE(repository->begin_batch(batch).ok());
+    JobId added = 0;
+    ASSERT_TRUE(batch.enqueue(200, make_job("added"), added).ok());
+    ASSERT_TRUE(batch.update(ok_update(existing, DownloadState::running, 200)).ok());
+
+    // failed with an ok error code violates the error invariant; the batch must poison and roll
+    // back the earlier enqueue + transition.
+    JobUpdate invalid = ok_update(existing, DownloadState::failed, 200);
+    invalid.error_code = ErrorCode::ok;
+    const DbResult invalid_result = batch.update(invalid);
+    ASSERT_FALSE(invalid_result.ok());
+    EXPECT_EQ(invalid_result.error().code, DbErrorCode::invalid_argument);
+
+    const DbResult committed = batch.commit();
+    ASSERT_FALSE(committed.ok());
+    EXPECT_EQ(committed.error().code, DbErrorCode::invalid_argument);
+    EXPECT_FALSE(batch.active());
+
+    std::vector<DownloadJob> jobs;
+    ASSERT_TRUE(repository->list(jobs).ok());
+    ASSERT_EQ(jobs.size(), std::size_t{1});
+    EXPECT_EQ(jobs[0].id, existing);
+    EXPECT_EQ(jobs[0].state, DownloadState::queued);
+    EXPECT_EQ(jobs[0].updated_at_ms, 100);
+
+    // A new batch after the poisoned one still works.
+    DownloadBatch second;
+    ASSERT_TRUE(repository->begin_batch(second).ok());
+    ASSERT_TRUE(second.update(ok_update(existing, DownloadState::running, 300)).ok());
+    ASSERT_TRUE(second.commit().ok());
+    EXPECT_EQ(require_job(*repository, existing).state, DownloadState::running);
+}
+
+TEST(DownloadRepository, StateTransitionsAndErrorInvariantsAreEnforced) {
+    flowget::test::TempDir directory;
+    const auto repository = open_repository(directory.path() / "queue.db");
+    ASSERT_NE(repository, nullptr);
+    const JobId id = enqueue_job(*repository, 100, make_job("job"));
+
+    // queued -> completed is not in the transition table.
+    JobUpdate skip = ok_update(id, DownloadState::completed, 110);
+    const DbResult skipped = repository->update(skip);
+    ASSERT_FALSE(skipped.ok());
+    EXPECT_EQ(skipped.error().code, DbErrorCode::invalid_argument);
+    EXPECT_EQ(require_job(*repository, id).state, DownloadState::queued);
+
+    // failed needs a real failure code.
+    JobUpdate failed_ok = ok_update(id, DownloadState::failed, 110);
+    EXPECT_EQ(repository->update(failed_ok).error().code, DbErrorCode::invalid_argument);
+
+    ASSERT_TRUE(repository->update(ok_update(id, DownloadState::running, 120)).ok());
+    // Non-error states cannot carry a failure code or message.
+    JobUpdate running_error = ok_update(id, DownloadState::paused, 130);
+    running_error.error_code = ErrorCode::network;
+    EXPECT_EQ(repository->update(running_error).error().code, DbErrorCode::invalid_argument);
+    JobUpdate running_message = ok_update(id, DownloadState::paused, 130);
+    running_message.error_message = "stale";
+    EXPECT_EQ(repository->update(running_message).error().code, DbErrorCode::invalid_argument);
+
+    ASSERT_TRUE(repository->update(ok_update(id, DownloadState::paused, 135)).ok());
+    ASSERT_TRUE(repository->update(ok_update(id, DownloadState::queued, 140)).ok());
+    ASSERT_TRUE(repository->update(ok_update(id, DownloadState::running, 150)).ok());
+
+    JobUpdate failed_cancelled = ok_update(id, DownloadState::failed, 160);
+    failed_cancelled.error_code = ErrorCode::cancelled;
+    EXPECT_EQ(repository->update(failed_cancelled).error().code, DbErrorCode::invalid_argument);
+
+    JobUpdate failed = ok_update(id, DownloadState::failed, 160);
+    failed.error_code = ErrorCode::network;
+    failed.error_message = "connect failed at http://kullanici:parola@host/file";
+    ASSERT_TRUE(repository->update(failed).ok());
+    const DownloadJob stored = require_job(*repository, id);
+    EXPECT_EQ(stored.state, DownloadState::failed);
+    EXPECT_EQ(stored.error_code, ErrorCode::network);
+    EXPECT_NE(stored.error_message.find("http://***@host/file"), std::string::npos);
+    EXPECT_EQ(stored.error_message.find("parola"), std::string::npos);
+
+    // A failed job can be retried through queued or cancelled directly.
+    ASSERT_TRUE(repository->update(ok_update(id, DownloadState::queued, 170)).ok());
+    const DownloadJob retried = require_job(*repository, id);
+    EXPECT_EQ(retried.state, DownloadState::queued);
+    EXPECT_EQ(retried.error_code, ErrorCode::ok);
+    EXPECT_TRUE(retried.error_message.empty());
+
+    JobUpdate cancel = ok_update(id, DownloadState::cancelled, 180);
+    cancel.error_code = ErrorCode::ok;
+    EXPECT_EQ(repository->update(cancel).error().code, DbErrorCode::invalid_argument);
+    cancel.error_code = ErrorCode::cancelled;
+    ASSERT_TRUE(repository->update(cancel).ok());
+    const DbResult from_terminal = repository->update(ok_update(id, DownloadState::queued, 190));
+    EXPECT_EQ(from_terminal.error().code, DbErrorCode::invalid_argument);
+
+    JobUpdate missing = ok_update(999, DownloadState::running, 200);
+    EXPECT_EQ(repository->update(missing).error().code, DbErrorCode::not_found);
+    JobId unused = 0;
+    EXPECT_EQ(repository->enqueue(200, NewJob{"", "out.bin", 0}, unused).error().code,
+              DbErrorCode::invalid_argument);
+    EXPECT_EQ(
+        repository->enqueue(200, NewJob{"https://example.test/x", "", 0}, unused).error().code,
+        DbErrorCode::invalid_argument);
+}
+
+TEST(DownloadRepository, ReadersMaskStoredErrorMessages) {
+    flowget::test::TempDir directory;
+    const std::filesystem::path path = directory.path() / "queue.db";
+    const auto repository = open_repository(path);
+    ASSERT_NE(repository, nullptr);
+
+    const JobId id = enqueue_job(*repository, 100, make_job("masked"));
+    ASSERT_TRUE(repository->update(ok_update(id, DownloadState::running, 110)).ok());
+
+    // Simulate an error message written without the repository's write-side gate (for example by a
+    // future migration tool): the read path still has to mask before the value surfaces.
+    std::unique_ptr<Database> raw;
+    ASSERT_TRUE(Database::open(db_to_utf8(path), raw).ok());
+    Statement update;
+    ASSERT_TRUE(raw->prepare("UPDATE downloads SET state = 4, error_code = 'network', "
+                             "error_message = ? WHERE id = ?",
+                             update)
+                    .ok());
+    ASSERT_TRUE(update.bind_text(1, "failed at http://kullanici:parola@host/file").ok());
+    ASSERT_TRUE(update.bind_int64(2, id).ok());
+    ASSERT_EQ(update.step(), StepOutcome::done);
+
+    std::vector<DownloadJob> jobs;
+    ASSERT_TRUE(flowget::db::list_jobs(*raw, jobs).ok());
+    ASSERT_EQ(jobs.size(), std::size_t{1});
+    EXPECT_NE(jobs[0].error_message.find("http://***@host/file"), std::string::npos);
+    EXPECT_EQ(jobs[0].error_message.find("parola"), std::string::npos);
+}
+
+TEST(DownloadRepository, RecordResultMapsS8bAndMasksStoredMessages) {
+    flowget::test::TempDir directory;
+    const auto repository = open_repository(directory.path() / "queue.db");
+    ASSERT_NE(repository, nullptr);
+
+    const JobId secret_id = enqueue_job(*repository, 100, make_job("secret"));
+    ASSERT_TRUE(repository->update(ok_update(secret_id, DownloadState::running, 110)).ok());
+
+    DownloadSummary failure;
+    failure.http.error = HttpError::connect;
+    failure.message = "cannot reach http://kullanici:parola@host/file";
+    ASSERT_TRUE(repository->record_result(secret_id, failure, 120).ok());
+    DownloadJob stored = require_job(*repository, secret_id);
+    EXPECT_EQ(stored.state, DownloadState::failed);
+    EXPECT_EQ(stored.error_code, ErrorCode::network);
+    EXPECT_NE(stored.error_message.find("http://***@host"), std::string::npos);
+    EXPECT_EQ(stored.error_message.find("parola"), std::string::npos);
+    EXPECT_EQ(stored.updated_at_ms, 120);
+
+    const JobId checksum_id = enqueue_job(*repository, 100, make_job("checksum"));
+    ASSERT_TRUE(repository->update(ok_update(checksum_id, DownloadState::running, 110)).ok());
+    DownloadSummary mismatch;
+    mismatch.checksum_mismatch = true;
+    mismatch.message = "checksum mismatch";
+    ASSERT_TRUE(repository->record_result(checksum_id, mismatch, 120).ok());
+    stored = require_job(*repository, checksum_id);
+    EXPECT_EQ(stored.state, DownloadState::failed);
+    EXPECT_EQ(stored.error_code, ErrorCode::checksum_mismatch);
+
+    const JobId cancel_id = enqueue_job(*repository, 100, make_job("cancel"));
+    ASSERT_TRUE(repository->update(ok_update(cancel_id, DownloadState::running, 110)).ok());
+    DownloadSummary cancelled;
+    cancelled.http.error = HttpError::aborted;
+    ASSERT_TRUE(repository->record_result(cancel_id, cancelled, 120).ok());
+    stored = require_job(*repository, cancel_id);
+    EXPECT_EQ(stored.state, DownloadState::cancelled);
+    EXPECT_EQ(stored.error_code, ErrorCode::cancelled);
+    EXPECT_FALSE(stored.error_message.empty());
+
+    const JobId done_id = enqueue_job(*repository, 100, make_job("done"));
+    ASSERT_TRUE(repository->update(ok_update(done_id, DownloadState::running, 110)).ok());
+    ASSERT_TRUE(repository->record_result(done_id, DownloadSummary{}, 120).ok());
+    stored = require_job(*repository, done_id);
+    EXPECT_EQ(stored.state, DownloadState::completed);
+    EXPECT_EQ(stored.error_code, ErrorCode::ok);
+    EXPECT_TRUE(stored.error_message.empty());
+}
+
+TEST(DownloadRepository, SingleWriterBatchIsInvisibleUntilCommitAndBlocksAnotherWriter) {
+    flowget::test::TempDir directory;
+    const std::filesystem::path path = directory.path() / "queue.db";
+    const auto repository = open_repository(path);
+    ASSERT_NE(repository, nullptr);
+    const JobId id = enqueue_job(*repository, 100, make_job("job"));
+
+    std::unique_ptr<Database> reader;
+    ASSERT_TRUE(Database::open(db_to_utf8(path), reader).ok());
+
+    DownloadBatch batch;
+    ASSERT_TRUE(repository->begin_batch(batch).ok());
+    ASSERT_TRUE(batch.update(ok_update(id, DownloadState::running, 200)).ok());
+
+    // WAL reader sees the committed snapshot, not the uncommitted batch.
+    std::vector<DownloadJob> before;
+    ASSERT_TRUE(flowget::db::list_jobs(*reader, before).ok());
+    ASSERT_EQ(before.size(), std::size_t{1});
+    EXPECT_EQ(before[0].state, DownloadState::queued);
+
+    OpenOptions short_timeout;
+    short_timeout.busy_timeout = 150ms;
+    std::unique_ptr<Database> second_writer;
+    ASSERT_TRUE(Database::open(db_to_utf8(path), second_writer, short_timeout).ok());
+    Transaction blocked;
+    const auto started = std::chrono::steady_clock::now();
+    const DbResult busy = second_writer->begin(blocked);
+    const auto waited = std::chrono::steady_clock::now() - started;
+    ASSERT_FALSE(busy.ok());
+    EXPECT_EQ(busy.error().code, DbErrorCode::busy);
+    EXPECT_FALSE(blocked.active());
+    EXPECT_GE(waited, 100ms);
+
+    ASSERT_TRUE(batch.commit().ok());
+
+    std::vector<DownloadJob> after;
+    ASSERT_TRUE(flowget::db::list_jobs(*reader, after).ok());
+    ASSERT_EQ(after.size(), std::size_t{1});
+    EXPECT_EQ(after[0].state, DownloadState::running);
+    EXPECT_EQ(after[0].updated_at_ms, 200);
+}
+
+TEST(DownloadRepository, ConcurrentReaderNeverSeesAHalfAppliedBatch) {
+    flowget::test::TempDir directory;
+    const std::filesystem::path path = directory.path() / "queue.db";
+    const auto repository = open_repository(path);
+    ASSERT_NE(repository, nullptr);
+
+    constexpr int kJobs = 20;
+    std::vector<NewJob> initial;
+    initial.reserve(kJobs);
+    for (int index = 0; index < kJobs; ++index) {
+        initial.push_back(make_job("job-" + std::to_string(index), 0));
+    }
+    std::vector<JobId> ids;
+    // Initial generation 0: every job starts queued with updated_at 0.
+    ASSERT_TRUE(repository->enqueue_many(0, initial, ids).ok());
+    ASSERT_EQ(ids.size(), std::size_t{kJobs});
+
+    std::unique_ptr<Database> reader;
+    ASSERT_TRUE(Database::open(db_to_utf8(path), reader).ok());
+
+    constexpr int kGenerations = 120;
+    std::atomic<bool> writer_done{false};
+    std::atomic<bool> failed{false};
+    std::string writer_error;
+    std::string reader_error;
+    int reader_snapshots = 0;
+
+    std::thread writer{[&] {
+        for (int generation = 1; generation <= kGenerations && !failed.load(); ++generation) {
+            const DownloadState target =
+                (generation % 2 == 0) ? DownloadState::queued : DownloadState::running;
+            DownloadBatch batch;
+            DbResult result = repository->begin_batch(batch);
+            if (!result.ok()) {
+                writer_error = "begin_batch: " + result.error().message;
+                failed = true;
+                break;
+            }
+            for (const JobId id : ids) {
+                result = batch.update(ok_update(id, target, generation));
+                if (!result.ok()) {
+                    writer_error = "update: " + result.error().message;
+                    failed = true;
+                    break;
+                }
+            }
+            if (!failed.load()) {
+                result = batch.commit();
+                if (!result.ok()) {
+                    writer_error = "commit: " + result.error().message;
+                    failed = true;
+                }
+            }
+        }
+        writer_done = true;
+    }};
+
+    std::thread reader_thread{[&] {
+        int previous_generation = 0;
+        while (!writer_done.load()) {
+            std::vector<DownloadJob> snapshot;
+            const DbResult listed = flowget::db::list_jobs(*reader, snapshot);
+            if (!listed.ok()) {
+                reader_error = "list_jobs: " + listed.error().message;
+                failed = true;
+                return;
+            }
+            if (static_cast<int>(snapshot.size()) != kJobs) {
+                reader_error = "partial job set: " + std::to_string(snapshot.size());
+                failed = true;
+                return;
+            }
+            const int generation = static_cast<int>(snapshot.front().updated_at_ms);
+            const DownloadState state = snapshot.front().state;
+            for (const DownloadJob& job : snapshot) {
+                if (job.priority != 0 || job.state != state || job.updated_at_ms != generation) {
+                    reader_error =
+                        "half-applied batch visible at generation " + std::to_string(generation);
+                    failed = true;
+                    return;
+                }
+            }
+            if (generation % 2 == 0 && state != DownloadState::queued) {
+                reader_error = "generation/state mismatch";
+                failed = true;
+                return;
+            }
+            if (generation % 2 != 0 && state != DownloadState::running) {
+                reader_error = "generation/state mismatch";
+                failed = true;
+                return;
+            }
+            if (generation < previous_generation) {
+                reader_error = "non-monotonic generation";
+                failed = true;
+                return;
+            }
+            previous_generation = generation;
+            ++reader_snapshots;
+            std::this_thread::yield();
+        }
+        std::vector<DownloadJob> final_snapshot;
+        const DbResult listed = flowget::db::list_jobs(*reader, final_snapshot);
+        if (!listed.ok() || static_cast<int>(final_snapshot.size()) != kJobs ||
+            final_snapshot.front().updated_at_ms != kGenerations ||
+            final_snapshot.front().state != DownloadState::queued) {
+            reader_error = "final snapshot is not generation " + std::to_string(kGenerations);
+            failed = true;
+        }
+    }};
+
+    writer.join();
+    reader_thread.join();
+
+    EXPECT_FALSE(failed.load()) << "writer: " << writer_error << " reader: " << reader_error;
+    EXPECT_EQ(writer_error, "");
+    EXPECT_EQ(reader_error, "");
+    EXPECT_GT(reader_snapshots, 0);
+}
+
+class EnvironmentGuard {
+public:
+    explicit EnvironmentGuard(const char* name) : name_(name) {
+#ifdef _WIN32
+        char* current = nullptr;
+        std::size_t size = 0;
+        if (::_dupenv_s(&current, &size, name_.c_str()) == 0 && current != nullptr) {
+            had_value_ = true;
+            value_ = current;
+            std::free(current);
+        }
+#else
+        const char* current = std::getenv(name_.c_str());
+        if (current != nullptr) {
+            had_value_ = true;
+            value_ = current;
+        }
+#endif
+    }
+
+    ~EnvironmentGuard() {
+        if (had_value_) {
+            set(value_);
+        } else {
+            clear();
+        }
+    }
+
+    EnvironmentGuard(const EnvironmentGuard&) = delete;
+    EnvironmentGuard& operator=(const EnvironmentGuard&) = delete;
+
+    void set(const std::string& value) const {
+#ifdef _WIN32
+        static_cast<void>(_putenv_s(name_.c_str(), value.c_str()));
+#else
+        static_cast<void>(::setenv(name_.c_str(), value.c_str(), 1));
+#endif
+    }
+
+    void clear() const {
+#ifdef _WIN32
+        static_cast<void>(_putenv_s(name_.c_str(), ""));
+#else
+        static_cast<void>(::unsetenv(name_.c_str()));
+#endif
+    }
+
+private:
+    std::string name_;
+    std::string value_;
+    bool had_value_ = false;
+};
+
+TEST(DownloadRepository, DefaultPathUsesProfileAndPosixFileIsOwnerOnly) {
+    flowget::test::TempDir directory;
+    const std::string root = db_to_utf8(directory.path());
+#ifdef _WIN32
+    const EnvironmentGuard guard{"LOCALAPPDATA"};
+    guard.set(root);
+    const std::string expected_suffix = "FlowGet\\flowget.db";
+#else
+    const EnvironmentGuard guard{"XDG_DATA_HOME"};
+    guard.set(root);
+    const std::string expected_suffix = "/flowget/flowget.db";
+#endif
+
+    const std::string path = flowget::db::default_queue_database_path();
+    ASSERT_FALSE(path.empty());
+    EXPECT_EQ(path.size() >= expected_suffix.size() &&
+                  path.compare(path.size() - expected_suffix.size(),
+                               expected_suffix.size(),
+                               expected_suffix) == 0,
+              true)
+        << path;
+
+    std::unique_ptr<DownloadRepository> repository;
+    const DbResult opened = DownloadRepository::open_default(repository);
+    ASSERT_TRUE(opened.ok()) << opened.error().message;
+    ASSERT_NE(repository, nullptr);
+    ASSERT_TRUE(repository->is_open());
+    EXPECT_TRUE(std::filesystem::exists(flowget::test::db_from_utf8(path)));
+
+#ifndef _WIN32
+    struct stat info{};
+    ASSERT_EQ(::stat(flowget::test::db_from_utf8(path).c_str(), &info), 0);
+    EXPECT_EQ(static_cast<unsigned>(info.st_mode) & 0777U, 0600U);
+#endif
+}
+
+} // namespace
