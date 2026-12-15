@@ -239,3 +239,14 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
   sonucu `[delay/2, delay)` aralığındadır; 500 ms backoff → 250–500 ms (medyan 375). Ön kayda
   "beklenen = X" yazmadan önce X'i üreten kodu (dosya:satır veya test) ve aralığını doğrula.
   Kontrol: S8f keşfi 373/389/416 ms sabit; RETRY ölçütü ofsetsiz tanımlandı.
+- **2026-12-15 — SQLite WAL indeksi TSan'da yarış gibi görünüyor (AGENTS "uyarıyı susturma"
+  kuralından bilinçli sapma):** SQLite `-shm` WAL indeksini C++ atomikleriyle değil OS dosya
+  kilitleriyle korur; TSan bu modeli görmediği için iki bağlantılı testte `sqlite3.c` içindeki
+  `walIndexWriteHdr`/`walIndexTryHdr` (ve `walTryBeginRead`) arasında rapor üretir. Yalnız bu iki
+  işlev, yalnız TSan preset'inde `tests/tsan.supp` ile susturuldu; yarışın erişim çerçeveleri
+  tamamen SQLite/runtime içinde, `core/` FlowGet kodunda çerçeve yok (yalnız testin çağrı
+  noktaları görünür). Bastırmanın gerçek yarışı gizlemediği kasıtlı yarış enjeksiyonuyla kanıtlandı
+  (`Database.TSanGuardDeliberateRace`, TSan exit 66; enjeksiyon geri alındı). CI'da TSan job'u yok;
+  TSan yalnız yerelde scripts\check_linux.ps1 ile koşuyor, bu bastırma CI'ı etkilemez.
+  Kontrol: `linux-x64-tsan` 0 raporla geçmeli; bastırma eşleşmesi için `llvm-symbolizer` erişilebilir
+  olmalı (`TSAN_SYMBOLIZER_PATH`), yoksa TSan `invalid path` uyarısıyla susturmayı uygulayamaz.

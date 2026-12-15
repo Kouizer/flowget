@@ -7,7 +7,7 @@
 > S8c tamamlandı (2026-12-11, [S8c.md](archive/S8c.md)), S8d tamamlandı (2026-12-12,
 > [S8d.md](archive/S8d.md)), S8e tamamlandı (2026-12-13, [S8e.md](archive/S8e.md)),
 > S8f tamamlandı ve **M1 kapandı** (2026-12-13, [S8f.md](archive/S8f.md)); **M2 devam ediyor,
-> sıradaki S9a** ([S9-plan.md](S9-plan.md)).
+> S9a tamamlandı** (2026-12-14, [S9a.md](archive/S9a.md)), sıradaki S9b ([S9-plan.md](S9-plan.md)).
 > Ayrıntı:
 > [S6-plan.md](S6-plan.md), [S7-plan.md](S7-plan.md),
 > kapanışlar: [S6e.md](archive/S6e.md), [S7a.md](archive/S7a.md), [S7b.md](archive/S7b.md),
@@ -51,7 +51,7 @@
 | S7a-e | `DynamicSplitter` (S7a) + motor bağlama + benchmark + yeniden ölçümler | **TAMAMLANDI** | [S7a.md](archive/S7a.md) · [S7b.md](archive/S7b.md) · [S7c.md](archive/S7c.md) · [S7d.md](archive/S7d.md) · [S7e.md](archive/S7e.md) · [S7-plan.md](S7-plan.md) |
 | S8 | `HashVerifier` + hata modeli + CLI bayrakları + RSS (S8a–S8f) | **TAMAMLANDI** | [S8a.md](archive/S8a.md) · [S8b.md](archive/S8b.md) · [S8c.md](archive/S8c.md) · [S8d.md](archive/S8d.md) · [S8e.md](archive/S8e.md) · [S8f.md](archive/S8f.md) · [S8-plan.md](S8-plan.md) |
 | S8f | M1 kapanışı: retry kök nedeni, doküman/karar kapanışı, temizlik envanteri | **TAMAMLANDI** | [S8f.md](archive/S8f.md) |
-| S9a | M2 kararları (ADR-0008/0009) + `core/db/` SQLite temeli | **DEVAM EDİYOR** | [S9-plan.md](S9-plan.md) |
+| S9a | M2 kararları (ADR-0008/0009) + `core/db/` SQLite temeli | **TAMAMLANDI** | [S9a.md](archive/S9a.md) |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | **M1 kapandı**; kalanlar M2/M3 listelerinde | [M1-design.md](archive/M1-design.md) |
 | M2–M7 | Kuyruk, UI, eklenti, medya, Android, sürüm | | [roadmap-M2-M7.md](archive/roadmap-M2-M7.md) |
 
@@ -311,7 +311,15 @@ raporlanan metrik **B−A toplam duvar** + `decision.delay` (equal jitter) dağ�
 **[250; 500) ms, medyan ~375 ms** (`kBaseBackoff` 500 ms, jitter alt yarı). "−500 ms" ofseti
 kullanılmaz; bant dışına taşan fark "sabit maliyet" sayılır. Kanıt: S8f keşif (373/389/416 ms).
 
-## S9 — M2 planı (DEVAM EDİYOR, sıradaki S9a)
+## S9a — M2 kararları + SQLite temeli (TAMAMLANDI 2026-12-14)
+
+ADR-0008/0009 + ADR-0001/0003 güncellemeleri; `core/db/` `Database`/`Statement`/`Transaction`
+(sonuç türü, pragma doğrulama, yalnız-ileri migration, şema v1) 17 kırmızı-önce testle. Windows
+`ctest` **3/3** (236,37 s), Linux üç preset **PASSED**, clang-tidy **2 ≤ baseline 3**; yeni birimler
+Windows/ASan 50×, DB thread/busy Windows/ASan/TSan 30× flake 0 (TSan 0 rapor); altı mutant yakalandı.
+Plan, kanıt ve sapmalar: [S9a.md](archive/S9a.md). Sıradaki **S9b** (repository + kurtarma).
+
+## S9 — M2 planı (devam ediyor, sıradaki S9b)
 
 M2 dilimleri S9a–S9g; sahibin K1–K4 kararları ve DoD: [S9-plan.md](S9-plan.md).
 S9a: ADR-0008 (eşzamanlı model), ADR-0003 güncellemesi, ADR-0009 (gizli veri) + `core/db/` SQLite

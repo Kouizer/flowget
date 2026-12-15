@@ -1092,3 +1092,46 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: ön kayda bir ofset/beklenen değer yazılmadan **önce** onu üreten kod
   okunur (jitter, tavan, sayaç sıfırlama) ve birim testindeki aralıkla karşılaştırılır. Ön kayıt
   metninde "beklenen = X" varsa X'in kaynağı (dosya:satır veya test) yazılır.
+
+### 2026-12-15 — S9a Linux kapısı: clang-tidy 13 > baseline 3 ve SQLite WAL indeksinde TSan yarışı
+
+- Belirti: S9a Adım 5'te `scripts/check_linux.ps1` başarısız oldu (`build/s9a_check_linux.log`):
+  clang-tidy **13 bulgu** (baseline 3, EXCEEDED) ve `linux-x64-tsan` `flowget_unit_tests` TSan
+  raporlarıyla exit 66 verdi. Tidy bulgularının 11'i yeni SQLite dosyalarındaydı (`database.h`
+  redundant-member-init; `database.cpp` 3× misc-const-correctness, 4× performance-no-automatic-move,
+  1× modernize-make-unique; `migrations.cpp` C-style array). TSan raporu
+  `Database.SeparateConnectionsFromTwoThreadsStayConsistent` içinde iki bağlantı arasında oluştu.
+- Kök neden (tidy): yeni kod tidy kurallarına tam uymamıştı; uyarıları susturmak yerine kök neden
+  düzeltildi: gereksiz `{}` silindi, salt-okunan `RawStatement`/yerel değişkenler `const` yapıldı,
+  taşınan `DbResult` yerellerindeki fazla `const` kaldırıldı, `std::make_unique` ve
+  `std::array<Migration, 1>` kullanıldı. Baseline yükseltilmedi (3'te kaldı); sonuç **2 ≤ 3**.
+- Kök neden (TSan): SQLite WAL index başlığı (`WalIndexHdr`) tüm bağlantıların paylaştığı `-shm`
+  eşlemesinde tutulur ve SQLite bunu C++ atomikleriyle değil OS dosya kilitleriyle (unix VFS
+  `WAL_WRITE_LOCK` vb.) serileştirir. TSan yalnız C++ bellek modelini anladığı için SQLite'ın kendi
+  `sqlite3_mutex`/dosya kilidi korumasını göremez. Sembollü rapor (`build/s9a_tsan_nosupp.log`):
+  yazan çerçeve `walIndexWriteHdr` (`sqlite3.c:67856/67858`), okuyan çerçeveler `walIndexTryHdr`
+  (`sqlite3.c:69572`) ve `walTryBeginRead` (`sqlite3.c:70100`); erişim çerçeveleri SQLite ve
+  `memcpy`/`memcmp` runtime içinde, `core/` üretim kodunda FlowGet çerçevesi yok. Yığında yalnız
+  testin çağrı noktaları (`tests/unit/db_database_test.cpp:277/293/56`) görünür.
+- Düzeltme (TSan, **bilinçli ve belgelenmiş sapma**): AGENTS.md'nin "uyarıyı susturma, kök nedeni
+  düzelt" kuralından sapılarak `tests/tsan.supp` eklendi; liste çok dar tutuldu, joker yok:
+  `race:walIndexWriteHdr` ve `race:walIndexTryHdr` (ikinci raporda okuyan `walTryBeginRead` için
+  ayrı girdi gerekmedi; yazan taraftaki `walIndexWriteHdr` her iki raporu da kapsıyor).
+  `tests/CMakeLists.txt` bu dosyayı yalnız `CMAKE_CXX_FLAGS` içinde `fsanitize=thread` olan
+  preset'te `TSAN_OPTIONS=suppressions=...` olarak CTest ortamına ekledi; CI'da TSan job'u yok;
+  TSan yalnız yerelde scripts\check_linux.ps1 ile koşuyor, bu bastırma CI'ı etkilemez.
+  Commit `869158f`.
+- Kanıt: (1) Bastırma olmadan sembollü koşu 2 rapor/exit 66 (`build/s9a_tsan_nosupp.log`);
+  (2) bastırmayla 17 DB testi exit 0 ve 0 rapor (`build/s9a_tsan_supp_path.log`); (3) bekçi testi:
+  `tests/unit/db_database_test.cpp` içine kasıtlı paylaşılan `int` yarışı eklendi
+  (`Database.TSanGuardDeliberateRace`), bastırma açıkken TSan onu yakaladı (exit 66, 1 rapor,
+  `db_database_test.cpp:356`), ardından enjeksiyon geri alındı (`build/s9a_tsan_guard.log`).
+  (4) Bastırma eşleştirmesi sembolizasyon ister: WSL'de `llvm-symbolizer` yoktu, TSan
+  `invalid path to external symbolizer` ile `<null>` çerçeveler basıp susturmayı uygulayamadı;
+  `llvm-18` paketinden çıkarılan sembolizer `build/tools/bin/llvm-symbolizer` altına kondu ve
+  koşular `TSAN_SYMBOLIZER_PATH=/mnt/c/dev/flowget/build/tools/bin/llvm-symbolizer` ile yapıldı.
+- Tekrarını önleyen kontrol: yalnız TSan preset'inde, joker içermeyen tam işlev adlarıyla bastırma;
+  yeni bir TSan raporu geldiğinde önce sembollü yığın (`TSAN_SYMBOLIZER_PATH` + `llvm-symbolizer`)
+  incelenir; `core/` çerçevesi varsa susturma yapılmaz, kök neden düzeltilir. Bastırmanın
+  körlemesine genişlemediğini doğrulamak için kasıtlı yarış bekçi testi periyodik olarak (veya
+  bastırma değişince) yeniden koşulur; `linux-x64-tsan` ctest 0 raporla geçmelidir.
