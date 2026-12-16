@@ -52,6 +52,21 @@ bool is_valid_error_code(ErrorCode code) noexcept {
     return value >= 0 && value <= static_cast<int>(ErrorCode::internal);
 }
 
+// Read-side copy of the write-side error invariant (validate_update): a row edited by hand, by a
+// migration tool or by a future writer that skipped the repository must not surface as a job whose
+// state and error fields contradict each other.
+bool error_fields_agree(DownloadState state,
+                        ErrorCode code,
+                        std::string_view raw_message) noexcept {
+    if (state == DownloadState::failed) {
+        return code != ErrorCode::ok && code != ErrorCode::cancelled;
+    }
+    if (state == DownloadState::cancelled) {
+        return code == ErrorCode::cancelled;
+    }
+    return code == ErrorCode::ok && raw_message.empty();
+}
+
 // Reads the current row of `statement` (columns in the SELECT list order). The stored error
 // message is masked on the way out too (ADR-0009): even a row written by an older build or a
 // migration tool never surfaces an unmasked URL.
@@ -79,7 +94,11 @@ DbResult read_job_row(const Statement& statement, DownloadJob& out) {
         }
         out.error_code = *code;
     }
-    out.error_message = mask_urls_in_text(statement.column_text(8));
+    const std::string raw_message = statement.column_text(8);
+    if (!error_fields_agree(*state, out.error_code, raw_message)) {
+        return DbResult{corrupt_error("stored job state and error fields disagree")};
+    }
+    out.error_message = mask_urls_in_text(raw_message);
     return DbResult{};
 }
 

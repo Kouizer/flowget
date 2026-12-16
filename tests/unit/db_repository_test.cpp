@@ -243,6 +243,102 @@ TEST(DownloadRepository, ReadersMaskStoredErrorMessages) {
     EXPECT_EQ(jobs[0].error_message.find("parola"), std::string::npos);
 }
 
+TEST(DownloadRepository, ReadersRejectStoredStateAndErrorFieldMismatchAsCorrupt) {
+    struct RowCase {
+        std::int64_t state = 0;
+        const char* code = "";
+        const char* message = "";
+        const char* label = "";
+    };
+
+    const std::vector<RowCase> inconsistent = {
+        RowCase{0, "network", "", "queued with an error code"},
+        RowCase{1, "cancelled", "", "running with an error code"},
+        RowCase{2, "network", "", "paused with an error code"},
+        RowCase{3, "network", "", "completed with an error code"},
+        RowCase{0, "", "stale", "queued with an error message"},
+        RowCase{4, "", "", "failed without a failure code"},
+        RowCase{4, "ok", "", "failed with the ok code"},
+        RowCase{4, "cancelled", "", "failed with the cancelled code"},
+        RowCase{5, "network", "", "cancelled with another code"},
+        RowCase{5, "", "", "cancelled without the cancelled code"},
+    };
+    const std::vector<RowCase> consistent = {
+        RowCase{0, "", "", "queued with empty error fields"},
+        RowCase{1, "", "", "running with empty error fields"},
+        RowCase{2, "", "", "paused with empty error fields"},
+        RowCase{3, "", "", "completed with empty error fields"},
+        RowCase{4, "network", "connect failed", "failed with a failure code and message"},
+        RowCase{5, "cancelled", "download cancelled", "cancelled with the cancelled code"},
+    };
+    const auto insert_row = [](const std::filesystem::path& path, const RowCase& row) {
+        std::unique_ptr<Database> raw;
+        EXPECT_TRUE(Database::open(db_to_utf8(path), raw).ok());
+        if (raw == nullptr) {
+            return;
+        }
+        Statement insert;
+        const DbResult prepared = raw->prepare(
+            "INSERT INTO downloads (url, output_path, state, priority, created_at, updated_at, "
+            "error_code, error_message) VALUES (?, ?, ?, 0, 1, 1, ?, ?)",
+            insert);
+        EXPECT_TRUE(prepared.ok()) << prepared.error().message;
+        if (!prepared.ok()) {
+            return;
+        }
+        EXPECT_TRUE(insert.bind_text(1, "https://example.test/raw").ok());
+        EXPECT_TRUE(insert.bind_text(2, "raw.bin").ok());
+        EXPECT_TRUE(insert.bind_int64(3, row.state).ok());
+        EXPECT_TRUE(insert.bind_text(4, row.code).ok());
+        EXPECT_TRUE(insert.bind_text(5, row.message).ok());
+        EXPECT_EQ(insert.step(), StepOutcome::done);
+    };
+
+    for (const RowCase& row : inconsistent) {
+        SCOPED_TRACE(row.label);
+        flowget::test::TempDir directory;
+        const std::filesystem::path path = directory.path() / "queue.db";
+        const auto repository = open_repository(path);
+        ASSERT_NE(repository, nullptr);
+        insert_row(path, row);
+
+        std::optional<DownloadJob> job;
+        const DbResult loaded = repository->load(1, job);
+        EXPECT_FALSE(loaded.ok());
+        EXPECT_EQ(loaded.error().code, DbErrorCode::corrupt);
+        EXPECT_FALSE(job.has_value());
+
+        std::vector<DownloadJob> listed;
+        const DbResult list_result = repository->list(listed);
+        EXPECT_FALSE(list_result.ok());
+        EXPECT_EQ(list_result.error().code, DbErrorCode::corrupt);
+        EXPECT_TRUE(listed.empty());
+
+        std::vector<DownloadJob> by_state;
+        const DbResult state_result =
+            repository->list_by_state(static_cast<DownloadState>(row.state), by_state);
+        EXPECT_FALSE(state_result.ok());
+        EXPECT_EQ(state_result.error().code, DbErrorCode::corrupt);
+        EXPECT_TRUE(by_state.empty());
+    }
+
+    for (const RowCase& row : consistent) {
+        SCOPED_TRACE(row.label);
+        flowget::test::TempDir directory;
+        const std::filesystem::path path = directory.path() / "queue.db";
+        const auto repository = open_repository(path);
+        ASSERT_NE(repository, nullptr);
+        insert_row(path, row);
+
+        const DownloadJob job = require_job(*repository, 1);
+        EXPECT_EQ(static_cast<std::int64_t>(job.state), row.state);
+        std::vector<DownloadJob> listed;
+        const DbResult list_result = repository->list(listed);
+        ASSERT_TRUE(list_result.ok()) << list_result.error().message;
+        EXPECT_EQ(listed.size(), std::size_t{1});
+    }
+}
+
 TEST(DownloadRepository, RecordResultMapsS8bAndMasksStoredMessages) {
     flowget::test::TempDir directory;
     const auto repository = open_repository(directory.path() / "queue.db");
