@@ -62,6 +62,10 @@ public:
     // Maps a finished DownloadSummary through S8b (classify + describe_error) and applies it.
     DbResult record_result(JobId id, const DownloadSummary& summary, std::int64_t now_ms);
 
+    // Deletes the job row. Foreign-key actions (log_events.download_id ON DELETE SET NULL) run in
+    // the same transaction. A missing id poisons the batch with not_found.
+    DbResult remove(JobId id);
+
     DbResult commit();
 
 private:
@@ -106,6 +110,7 @@ public:
     enqueue_many(std::int64_t now_ms, std::span<const NewJob> jobs, std::vector<JobId>& out_ids);
     DbResult update(const JobUpdate& change);
     DbResult record_result(JobId id, const DownloadSummary& summary, std::int64_t now_ms);
+    DbResult remove(JobId id);
 
     // Startup recovery (S9b): every running job becomes queued in one transaction; queued, paused,
     // completed, failed and cancelled rows keep their state. Sidecars are inspected read-only and

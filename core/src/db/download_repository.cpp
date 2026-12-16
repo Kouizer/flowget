@@ -404,6 +404,47 @@ DownloadBatch::record_result(JobId id, const DownloadSummary& summary, std::int6
     return update(change);
 }
 
+DbResult DownloadBatch::remove(JobId id) {
+    if (poisoned_) {
+        return DbResult{poison_error_};
+    }
+    if (!active()) {
+        return DbResult{internal_error("batch is not active")};
+    }
+
+    Statement existing;
+    DbResult prepared = database_->prepare("SELECT id FROM downloads WHERE id = ?", existing);
+    if (!prepared.ok()) {
+        return fail(prepared.error());
+    }
+    DbResult bound = existing.bind_int64(1, id);
+    if (!bound.ok()) {
+        return fail(bound.error());
+    }
+    const StepOutcome looked_up = existing.step();
+    if (looked_up == StepOutcome::done) {
+        return fail(not_found_error("job was not found"));
+    }
+    if (looked_up == StepOutcome::error) {
+        return fail(existing.last_error());
+    }
+
+    Statement erase;
+    prepared = database_->prepare("DELETE FROM downloads WHERE id = ?", erase);
+    if (!prepared.ok()) {
+        return fail(prepared.error());
+    }
+    bound = erase.bind_int64(1, id);
+    if (!bound.ok()) {
+        return fail(bound.error());
+    }
+    const StepOutcome removed = erase.step();
+    if (removed != StepOutcome::done) {
+        return fail(erase.last_error());
+    }
+    return DbResult{};
+}
+
 DbResult DownloadBatch::commit() {
     if (database_ == nullptr) {
         return DbResult{internal_error("batch is not active")};
@@ -533,6 +574,19 @@ DownloadRepository::record_result(JobId id, const DownloadSummary& summary, std:
     DbResult recorded = batch.record_result(id, summary, now_ms);
     if (!recorded.ok()) {
         return recorded;
+    }
+    return batch.commit();
+}
+
+DbResult DownloadRepository::remove(JobId id) {
+    DownloadBatch batch;
+    DbResult begun = begin_batch(batch);
+    if (!begun.ok()) {
+        return begun;
+    }
+    DbResult removed = batch.remove(id);
+    if (!removed.ok()) {
+        return removed;
     }
     return batch.commit();
 }

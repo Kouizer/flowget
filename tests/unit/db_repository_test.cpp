@@ -638,4 +638,66 @@ TEST(DownloadRepository, DefaultPathUsesProfileAndPosixFileIsOwnerOnly) {
 #endif
 }
 
+TEST(DownloadRepository, RemoveMissingJobReturnsNotFound) {
+    flowget::test::TempDir directory;
+    const auto repository = open_repository(directory.path() / "queue.db");
+    ASSERT_NE(repository, nullptr);
+
+    const DbResult result = repository->remove(999);
+    ASSERT_FALSE(result.ok());
+    EXPECT_EQ(result.error().code, DbErrorCode::not_found);
+}
+
+TEST(DownloadRepository, RemoveDeletesJobAndKeepsHistoryWithNullDownloadId) {
+    flowget::test::TempDir directory;
+    const auto path = directory.path() / "queue.db";
+    const auto repository = open_repository(path);
+    ASSERT_NE(repository, nullptr);
+
+    const JobId kept = enqueue_job(*repository, 100, make_job("kept"));
+    const JobId removed = enqueue_job(*repository, 100, make_job("removed"));
+    {
+        std::unique_ptr<Database> writer;
+        const DbResult opened = Database::open(db_to_utf8(path), writer);
+        ASSERT_TRUE(opened.ok()) << opened.error().message;
+        Statement insert;
+        const DbResult prepared =
+            writer->prepare("INSERT INTO log_events (ts, level, download_id, message) "
+                            "VALUES (?, ?, ?, ?)",
+                            insert);
+        ASSERT_TRUE(prepared.ok()) << prepared.error().message;
+        ASSERT_TRUE(insert.bind_int64(1, 110).ok());
+        ASSERT_TRUE(insert.bind_int64(2, 2).ok());
+        ASSERT_TRUE(insert.bind_int64(3, removed).ok());
+        ASSERT_TRUE(insert.bind_text(4, "job event").ok());
+        EXPECT_EQ(insert.step(), StepOutcome::done);
+    }
+
+    const DbResult removed_result = repository->remove(removed);
+    ASSERT_TRUE(removed_result.ok()) << removed_result.error().message;
+
+    std::optional<DownloadJob> loaded;
+    ASSERT_TRUE(repository->load(removed, loaded).ok());
+    EXPECT_FALSE(loaded.has_value());
+    EXPECT_EQ(require_job(*repository, kept).id, kept);
+
+    {
+        std::unique_ptr<Database> reader;
+        const DbResult opened = Database::open(db_to_utf8(path), reader);
+        ASSERT_TRUE(opened.ok()) << opened.error().message;
+        Statement select;
+        const DbResult prepared =
+            reader->prepare("SELECT download_id, message FROM log_events ORDER BY id ASC", select);
+        ASSERT_TRUE(prepared.ok()) << prepared.error().message;
+        ASSERT_EQ(select.step(), StepOutcome::row);
+        EXPECT_TRUE(select.column_is_null(0));
+        EXPECT_EQ(select.column_text(1), "job event");
+        EXPECT_EQ(select.step(), StepOutcome::done);
+    }
+
+    const DbResult missing_again = repository->remove(removed);
+    ASSERT_FALSE(missing_again.ok());
+    EXPECT_EQ(missing_again.error().code, DbErrorCode::not_found);
+}
+
 } // namespace
