@@ -1135,3 +1135,73 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   incelenir; `core/` çerçevesi varsa susturma yapılmaz, kök neden düzeltilir. Bastırmanın
   körlemesine genişlemediğini doğrulamak için kasıtlı yarış bekçi testi periyodik olarak (veya
   bastırma değişince) yeniden koşulur; `linux-x64-tsan` ctest 0 raporla geçmelidir.
+
+### 2026-12-16 — S9b borc temizliği: retry_pending testi sunucu zamanına bağlıydı (zamanlama yarışı)
+
+- Belirti: S9b kapanışında `SplitEngineTest.NoSplitWhileRetryPendingOrTaskWaiting` bir kez kırmızı
+  oldu (`tests/integration/split_engine_test.cpp(899)`); `consider()` çağrısı `throttled_at` sonrası
+  1 s penceresinde görüldü, oysa motor `retry_pending` görev varken karar vermemeli. Tekil koşular ve
+  sonraki tam `ctest` temizdi; düzeltme öncesi Windows Debug 300× koşuda 0/300 hata
+  (`build/s9b_debt_flake_windows_before.log`).
+- Kök neden: test, 503 yanıtını üreten **sunucu iş parçacığında** zaman damgası alıyordu
+  (`throttled_at_ns`). Yanıt gönderildikten sonra motor `judge_transfer`/`retry_at` hesabını yapana
+  kadar geçen arada bir `consider()` çağrısı pencerenin içine düşebilir; yani testin penceresi motor
+  durumunun gerçek başlangıcından önce başlıyordu. Flake olasılığı düşük olduğu için 300 koşu
+  düzeltme öncesi de 0 flake vermişti; kök neden logdan ve kod akışından doğrulandı.
+- Düzeltme (motor + test): `SplitPolicy`'ye varsayılanı no-op olan
+  `virtual void on_retry_pending(std::size_t, steady_clock::time_point)` eklendi;
+  `process_finished` retry dalında `judge_transfer` durumu koyduktan sonra çağırıyor
+  (`core/src/segmented_download.cpp`). `CountingPolicy` bu çağrılardan
+  `(steady_clock::now(), retry_at)` pencerelerini kaydediyor; test artık her `consider()` zamanının
+  hiçbir kayıtlı pencereye düşmediğini ve en az 1 s'lik bir pencere gördüğünü (`Retry-After: 2`)
+  doğruluyor. Eşik gevşetilmedi; `DynamicSplitPolicy`/`TrackingPolicy` varsayılan no-op'u devralıyor.
+- Kanıt: Windows Debug 300× düzeltme sonrası **0/300**
+  (`build/s9b_debt_flake_windows_after.log`), Linux ASan 300× düzeltme sonrası **0/300**
+  (`build/s9b_debt_flake_linux_after.log`); odaklı testler Windows Debug'da yeşil. Tam Linux kapısı
+  (`linux-x64`, `linux-x64-asan`, `linux-x64-tsan`, clang-tidy) `build/s9b_debt_check_linux_final.log`.
+- Tekrarını önleyen kontrol: zamanlama kuralını test eden testlerde olayın oluştuğu anda **motorun
+  kendi durumundan** alınan hook/zaman damgası kullan; başka iş parçacığının (sunucu/ayrıştırıcı)
+  ürettiği zaman damgasını motor durumunun başlangıcı sanma. Flake şüphesinde 300× tekrar + kök neden
+  kanıtı olmadan "temiz" deme.
+
+### 2026-12-16 — DynamicSplit throttle testi ASan'da ETA marjı yüzünden nadiren kırmızı
+
+- Belirti: S9b borç temizliği ilk tam Linux kapısında (`build/s9b_debt_check_linux.log`)
+  `linux-x64` ve clang-tidy geçti, `linux-x64-asan` bütünlüğünde
+  `DynamicSplitTest.SplitAfterThrottleDoesNotRaiseBudget` kırmızı: `expected policy.applied() >=1,
+  actual 0` (integration 179 passed/1 skipped/1 failed). Aynı test izole ASan'da 13/13 geçti
+  (`build/s9b_wsl_dyn_repeat.sh`), yani yük altında nadir tetiklenen bir zamanlama testiydi.
+- Kök neden: `StragglerFixture` varsayılanı yavaş segmenti 2 MiB/s hızla besliyor, `min_eta = 2 s`
+  eşiğine karşı ilk boş bağlantı açıldığında ETA marjı yalnız ~%25 kalıyordu. Test sunucusu
+  kümülatif deadline pacing kullandığı için ASan/host yükü altında birikmiş gecikmeyi burst
+  olarak yakalayabiliyor; EWMA hız örneği sıçrıyor ve `DynamicSplitter` (haklı olarak) bölmeyi
+  reddediyor. Üretim politikası doğru davranıyordu, testin marjı çok dardı.
+- Düzeltme (test): `StragglerFixture fixture(kTotal, kMiB, kFastRate)` ile donor 1 MiB/s'e
+  çekildi; ETA ~4 s (>2 s) olacak şekilde marj açıldı. `policy.applied() >= 1` iddiası aynen kaldı;
+  eşik/iddia gevşetilmedi, üretim `min_eta` değeri değiştirilmedi.
+- Kanıt: odaklı test Windows Debug'da geçti; tam Linux kapısı (üç preset + tidy)
+  `build/s9b_debt_check_linux_final.log` içinde.
+- Tekrarını önleyen kontrol: dynamic split testlerinde donor hızını `min_eta`'ya göre geniş marjla
+  seç; rate/ETA'ya bağlı bir karar testi kırmızı olduğunda önce testin marjını ve pacing burst
+  etkisini incele, üretim karar eşiklerini gevşetme.
+
+### 2026-12-16 — DownloadRepository okuyucuları çapraz alan tutarsızlığını corrupt saymıyordu
+
+- Belirti/risk: yazma yolu (`validate_update`) durum–hata alanı uyumunu garanti ederken okuma yolu
+  yalnız enum geçerliliğini denetliyordu; elle düzenlenmiş/eski bir DB satırı `state=queued` +
+  `error_code=network` gibi çelişkili bir işi geçerli `DownloadJob` olarak döndürebiliyordu (S9b
+  arşivindeki "okuma tarafı hata alanı değişmezi" açık riski).
+- Düzeltme: `download_repository.cpp` içine `error_fields_agree(state, code, raw_message)` eklendi;
+  `failed` için `code != ok && code != cancelled`, `cancelled` için `code == cancelled`, diğer
+  durumlar için `code == ok && message.empty()` (maskeletmeden önce ham mesaj) aranıyor.
+  `read_job_row` ihlalde `DbErrorCode::corrupt` döndürüyor; `load`/`list`/`list_by_state` aynı
+  yoldan geçiyor.
+- Kanıt: kırmızı-önce test (`DownloadRepository.ReadersRejectStoredStateAndErrorFieldMismatchAsCorrupt`,
+  `tests/unit/db_repository_test.cpp`) düzeltme öncesi kırmızı (`build/s9b_debt_step3_red.log`:
+  `loaded.ok()` true, beklenen corrupt 2 yerine load kodu 9), düzeltme sonrası yeşil
+  (`build/s9b_debt_step3_green.log`: 9/9 DownloadRepository); mutant
+  (`error_fields_agree` → `return true`) testi kırmızı yaptı (`build/s9b_debt_step3_mut.log`),
+  ardından gerçek düzeltme geri kondu. 10 tutarsız + 6 tutarlı satır tüm okuyucularda test ediliyor.
+- Tekrarını önleyen kontrol: yazma tarafındaki her alan-arası değişmezi okuma tarafında da aynı
+  kuralla (`corrupt`) doğrula; yeni bir çapraz alan kuralı eklenince hem tutarlı hem tutarsız
+  satırlarla kırmızı-önce test yaz, mutantla testin gerçekten hedefi ölçtüğünü doğrula.

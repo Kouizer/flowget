@@ -250,3 +250,14 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
   TSan yalnız yerelde scripts\check_linux.ps1 ile koşuyor, bu bastırma CI'ı etkilemez.
   Kontrol: `linux-x64-tsan` 0 raporla geçmeli; bastırma eşleşmesi için `llvm-symbolizer` erişilebilir
   olmalı (`TSAN_SYMBOLIZER_PATH`), yoksa TSan `invalid path` uyarısıyla susturmayı uygulayamaz.
+- **2026-12-16 — Retry penceresi sunucu thread'inin zaman damgasına bağlanmıştı (nadir flake):**
+  `throttled_at` 503 yanıtı üretilirken alınınca motorun `retry_pending` kurmasından önce gelen
+  `consider()` pencere içine düşebiliyordu. Pencereyi motor hook'undan (`on_retry_pending`) al;
+  timing testini motor durumuna sabitle (`tests/integration/split_engine_test.cpp`). Kontrol:
+  Windows/Linux ASan 300× flake 0.
+- **2026-12-16 — Throttle split testinde ETA marjı dardı (ASan'da nadir kırmızı):** 2 MiB/s donor
+  `min_eta=2 s` üstünde yalnız ~%25 marj bırakıyordu; burst pacing EWMA'yı sıçratıp haklı bölmeyi
+  engelliyordu. Test donor'unu 1 MiB/s yap (iddia aynı, eşik değil).
+- **2026-12-16 — Yazma değişmezi okuma tarafında yoktu:** `state=queued` + `error_code=network` gibi
+  satırlar geçerli dönüyordu. `error_fields_agree` ile maskelemeden önce `corrupt` döndür; tüm
+  okuyucuları 10 tutarsız + 6 tutarlı satırla kırmızı-önce test et, mutantla doğrula.

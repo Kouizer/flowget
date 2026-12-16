@@ -763,3 +763,34 @@ Bu tanım `todo.md`ye işlendi; README'ye iddia yazılmadı.
 
 **Ham veri (commit edilmez).** `build/perf/out/S8F_RETRY_{16,64,128}.csv` + `.meta.txt`,
 `build/s8f_run_RETRY_*.log`, fark analizi `build/s8f_retry_diff.{py,log}`.
+
+### S9b-DB-commit — ön kayıt (2026-12-16, ölçümden ÖNCE)
+
+**Soru.** `synchronous=FULL` WAL altında tek geçişlik job-state güncellemesinin (her geçiş ayrı batch)
+commit gecikmesi ne kadar? **Ölçüt: bilgilendirici; eşik yok.** Sonuç bir kabul/red kapısı veya
+regresyon iddiası değildir; yalnız maliyeti kaydetmek için raporlanır. Medyan/p95/p99 değerleri ham
+1000 örnekten hesaplanır ve sonuç görüldükten sonra değiştirilmez.
+
+**Yöntem (sonuçtan önce sabit).** Windows `windows-x64-release`, geçici dizin altında yeni DB,
+`DownloadRepository::open` (uygulama `PRAGMA journal_mode=WAL`, `synchronous=FULL` doğrular). Bir iş
+enqueue edilir; 1000 geçiş sırayla `queued -> running -> paused -> queued ...` döngüsüyle tek tek
+işlenir. Her geçiş kendi batch'idir (`begin_batch` + tek `update` + `commit`). Birincil metrik
+`commit()` çağrısının süresi (COMMIT/fsync); ikincil olarak batch'in tamamı (`begin` + `update` +
+`commit`) kaydedilir. Yüzdelikler: medyan iki orta örneğin ortalaması; p95/p99 en-yakın sıra
+(`ceil(p*n)`), n=1000. Ölçüm sessiz makinede, başka derleme/WSL/test yokken tek koşu; ham CSV `build/`
+altında (commit edilmez).
+
+### S9b-DB-commit — sonuç (2026-12-16, Windows Release, geçici dizin)
+
+Tek koşu, 1000 tek-geçişlik batch, `synchronous=FULL` WAL; tüm geçişler `exit=0`. Ölçüm sırasında
+derleme/WSL/test arka planda yoktu; geçici DB dizini koşu sonunda silindi. Değerler ms cinsinden:
+
+| Metrik | n | min | medyan | p95 | p99 | max | ortalama |
+|---|---|---|---|---|---|---|---|
+| **`commit()` (birincil)** | 1000 | 0,2140 | **0,2717** | **0,3742** | **0,4420** | 0,8205 | 0,2803 |
+| Batch toplamı (`begin` + `update` + `commit`, ikincil) | 1000 | 0,2386 | 0,2992 | 0,4150 | 0,4831 | 0,8541 | 0,3105 |
+
+**Karar:** Ölçüt bilgilendiriciydi ve eşik yoktu; yalnız maliyet kaydedildi. `synchronous=FULL`
+altında tek geçişlik commit bu makinede medyan ~0,27 ms, p99 ~0,44 ms; bu bir kabul/red kapısı
+değildir. Ham 1000 örnek `build/s9b_db_commit_latency.csv`, çıktı `build/s9b_debt_step4_measurement.log`
+(commit edilmez).

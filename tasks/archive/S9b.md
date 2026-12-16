@@ -247,6 +247,13 @@ okuyucu testi.
   düzenlemeleri olup Windows build, odaklı birim testleri 30/30 ve tam `ctest` 3/3 yeşildir.
   Bir sonraki dilimde veya CI'da doğrulanacak (M2 ertelenenlerinde).
 
+**2026-12-16 güncellemesi (S9b borç temizliği):** Yukarıdaki iki açık risk kapandı. Okuma tarafı
+`state`/`error_code`/`error_message` tutarlılığını `corrupt` ile reddediyor (kırmızı-önce test +
+mutant kanıtı); Linux üç preset + clang-tidy kapısı nihai kodda geçti (3/3, tidy 2 ≤ 3, TSan 0
+rapor). Retry-pending flake'i motor hook'uyla giderildi (Windows/Linux ASan 300× → 0/300) ve
+`synchronous=FULL` commit gecikmesi ölçüldü. Ayrıntı: [S9b-debt.md](S9b-debt.md),
+`measurements.md` → `S9b-DB-commit`.
+
 ## Sıradaki adım
 
 **S9c:** `DownloadManager`/zamanlayıcı — iş parçacığı havuzu, genel eşzamanlılık limiti, toplam

@@ -330,6 +330,13 @@ raporu, idempotent), ADR-0009 profil yolu + POSIX 0600. 48 tohumlu çökme prope
 okuyucu testi, beş mutant yakalandı. Plan, kanıt ve sapmalar: [S9b.md](archive/S9b.md). Sıradaki
 **S9c** (`DownloadManager`).
 
+**S9b borç temizliği (2026-12-16):** Linux üç preset + clang-tidy kapısı geçti (`linux-x64`,
+`linux-x64-asan`, `linux-x64-tsan` 3/3; tidy 2 ≤ baseline 3; TSan 0 rapor); retry-pending flake'i
+motorun `on_retry_pending` hook'uyla giderildi (Windows Debug ve Linux ASan 300× → 0/300); okuma
+tarafı durum/hata alanı tutarlılığı `corrupt` kapısına bağlandı (kırmızı-önce + mutant kanıtı);
+`synchronous=FULL` tek geçiş commit gecikmesi ölçüldü (bilgilendirici). Ayrıntı:
+[S9b-debt.md](archive/S9b-debt.md), ölçüm: `measurements.md` → `S9b-DB-commit`.
+
 ## S9 — M2 planı (devam ediyor, sıradaki S9c)
 
 M2 dilimleri S9a–S9g; sahibin K1–K4 kararları ve DoD: [S9-plan.md](S9-plan.md).
@@ -399,11 +406,13 @@ sıra ısınma/önbellek etkisini ayırmaz). Ayrıntı ve metrik tablosu:
       200 MiB'de GA 1,0 dışında kalan +%5,8 (≈6 ms) sabit ek yükün checkpoint işinden (preallocate,
       sidecar yazma/fsync, final flush/silme) geldiği hipotezini doğrula — **doğrulanmadı**.
       → S7e'de üç turun GA'sı 1,0'ı içerdi: **ölçülebilir fark yok** (+%5,8 tekrarlanmadı).
-- [ ] `SplitEngineTest.NoSplitWhileRetryPendingOrTaskWaiting` zamanlamaya duyarlı: `throttled_at`
-      sunucu 503 yanıtını üretirken alınıyor, engine'in `retry_pending` işaretlemesinden önceki
-      araya `consider()` denk gelebilir (S9b Windows ctest'inde bir kez kırmızı; odaklı 10× ve
-      sonraki tam koşu temiz). Zaman damgasını engine durumundan sonra alacak şekilde testi
-      sağlamlaştır (S9b kapsamı dışı, motor değişmedi).
+- [x] `SplitEngineTest.NoSplitWhileRetryPendingOrTaskWaiting` zamanlamaya duyarlıydı: `throttled_at`
+      sunucu 503 yanıtını üretirken alınıyordu; motor `retry_pending` işaretlemeden önceki araya
+      `consider()` denk gelebiliyordu (S9b Windows ctest'inde bir kez kırmızı). (2026-12-16 S9b
+      borç temizliği) → `SplitPolicy::on_retry_pending` hook'u eklendi; test pencereleri motor
+      durumundan alıyor ve `Retry-After: 2` için ≥1 s pencere gördüğünü doğruluyor. Windows Debug
+      300× **0/300**, Linux ASan 300× **0/300**; nihai Linux kapısı yeşil
+      (`build/s9b_debt_flake_windows_after.log`, `build/s9b_debt_flake_linux_after.log`).
 
 ## S8 — ertelenenler
 
@@ -576,10 +585,13 @@ Tam metin: [roadmap-M2-M7.md](archive/roadmap-M2-M7.md).
       ortam değişkeni yokken boş dönme dalları doğrudan birim testiyle kapsanmadı (Windows
       `LOCALAPPDATA`, Linux `XDG_DATA_HOME` ve POSIX 0600 test edildi). Küçük ortam-yalıtılmış
       yol testi S9f/CLI işiyle eklenebilir.
-- [ ] S9b clang-tidy düzeltmeleri (parametre adları, `const DbResult` kaldırma, trivially
+- [x] S9b clang-tidy düzeltmeleri (parametre adları, `const DbResult` kaldırma, trivially
       copyable `RecoveredJob` `std::move`) sonrası Linux üç preset + tidy kapısı yeniden
-      koşturulmadı; Windows build, odaklı birim 30/30 ve ctest 3/3 yeşil. S9c başında veya CI'da doğrula
-      (tidy bulgusu 13 → ≤3 olmalı).
+      koşturuldu; Windows build, odaklı birim 30/30 ve ctest 3/3 yeşil. (2026-12-16 S9b borç
+      temizliği) → Nihai kod üzerinde `scripts/check_linux.ps1` **exit=0**:
+      `linux-x64`/`linux-x64-asan`/`linux-x64-tsan` ctest 3/3, clang-tidy
+      `2 finding(s) in 38 file(s); baseline 3 -> OK`, TSan raporu yok
+      (`build/s9b_debt_check_linux_final.log`).
 
 ## Sonra (M3+) — ertelenenler
 
