@@ -359,8 +359,9 @@ private:
     int consider_calls_ = 0;
 };
 
-// Counts every consider() call and keeps its steady-clock timestamp. Test #7 compares the
-// timestamps with the server's 503 time to prove that a retry_pending task blocks the decision.
+// Counts every consider() call with its steady-clock timestamp and records every retry_pending
+// interval reported by the engine. Test #7 checks that no consider() call lands inside a reported
+// interval; anchoring on the engine's own event removes the race with the server's 503 response.
 class CountingPolicy final : public SplitPolicy {
 public:
     void on_started(std::size_t /*id*/, std::int64_t /*position*/) override {}
@@ -368,6 +369,11 @@ public:
     void on_progress(std::size_t /*id*/, std::int64_t /*position*/) override {}
 
     void on_finished(std::size_t /*id*/) override {}
+
+    void on_retry_pending(std::size_t /*id*/,
+                          std::chrono::steady_clock::time_point retry_at) override {
+        pending_windows_.emplace_back(std::chrono::steady_clock::now(), retry_at);
+    }
 
     [[nodiscard]] std::optional<SplitDecision>
     consider(const std::vector<SplitCandidate>& /*active*/, bool /*idle_slot*/) override {
@@ -386,9 +392,17 @@ public:
         return times_;
     }
 
+    using PendingWindow =
+        std::pair<std::chrono::steady_clock::time_point, std::chrono::steady_clock::time_point>;
+
+    [[nodiscard]] const std::vector<PendingWindow>& pending_windows() const {
+        return pending_windows_;
+    }
+
 private:
     int calls_ = 0;
     std::vector<std::chrono::steady_clock::time_point> times_;
+    std::vector<PendingWindow> pending_windows_;
 };
 
 // Sets `cancel` from inside the first successful body write. The engine checks the flag at the top
@@ -842,15 +856,15 @@ TEST_F(SplitEngineTest, NoSplitWithRateLimiter) {
 }
 
 // Test 7: a retry_pending task, and a task that is still waiting to start, both block the decision.
-// The retry case uses a 2 s Retry-After window and proves that no consider() call lands inside it.
+// The retry case uses a 2 s Retry-After window and proves that no consider() call lands inside the
+// interval the engine reported as retry_pending.
 TEST_F(SplitEngineTest, NoSplitWhileRetryPendingOrTaskWaiting) {
     {
         constexpr std::int64_t kTotal = 2 * kMiB;
         constexpr std::size_t kDrop = 512 * 1024;
         const std::string payload = make_payload(static_cast<std::size_t>(kTotal));
         std::atomic<int> attempts{0};
-        std::atomic<std::int64_t> throttled_at_ns{0};
-        HttpTestServer server([&payload, &attempts, &throttled_at_ns](const Request&) {
+        HttpTestServer server([&payload, &attempts](const Request&) {
             Response response;
             response.body = payload;
             const int attempt = attempts.fetch_add(1);
@@ -864,9 +878,6 @@ TEST_F(SplitEngineTest, NoSplitWhileRetryPendingOrTaskWaiting) {
                 response.status = 503;
                 response.headers["Retry-After"] = "2";
                 response.body = "busy";
-                throttled_at_ns.store(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                          std::chrono::steady_clock::now().time_since_epoch())
-                                          .count());
                 return response;
             }
             response.status = 200;
@@ -890,15 +901,22 @@ TEST_F(SplitEngineTest, NoSplitWhileRetryPendingOrTaskWaiting) {
         EXPECT_EQ(read_file(download.output_path), payload);
         EXPECT_GT(policy.calls(), 0);
 
-        const std::int64_t throttled_ns = throttled_at_ns.load();
-        ASSERT_GT(throttled_ns, 0);
-        const auto throttled_at =
-            std::chrono::steady_clock::time_point{std::chrono::nanoseconds{throttled_ns}};
-        const auto window_end = throttled_at + std::chrono::seconds{1};
-        for (const auto& observed : policy.times()) {
-            EXPECT_FALSE(observed >= throttled_at && observed < window_end)
-                << "consider() was called while the task was retry_pending";
+        const auto& windows = policy.pending_windows();
+        ASSERT_FALSE(windows.empty());
+        bool saw_retry_after_window = false;
+        for (const auto& window : windows) {
+            const auto duration = window.second - window.first;
+            if (duration >= std::chrono::seconds{1}) {
+                saw_retry_after_window = true;
+            }
+            for (const auto& observed : policy.times()) {
+                EXPECT_FALSE(observed >= window.first && observed < window.second)
+                    << "consider() was called while the task was retry_pending";
+            }
         }
+        // The 503 Retry-After: 2 response must produce a real multi-second pending interval; the
+        // dropped first attempt alone (1 ms backoff) would not.
+        EXPECT_TRUE(saw_retry_after_window);
     }
 
     // connections = 1 means two tasks are waiting while the first one runs. The policy offers a

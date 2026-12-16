@@ -999,6 +999,9 @@ struct Session {
                 continue;
             }
             if (verdict.kind == VerdictKind::retry) {
+                if (split_policy != nullptr) {
+                    split_policy->on_retry_pending(transfer->task_index, task.retry_at);
+                }
                 continue;
             }
             abort_verdict = verdict;

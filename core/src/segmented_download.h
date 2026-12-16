@@ -44,6 +44,13 @@ public:
     virtual void on_progress(std::size_t id, std::int64_t position) = 0;
     // The task's range is complete; it is no longer a donor candidate.
     virtual void on_finished(std::size_t id) = 0;
+
+    // A failed attempt was scheduled for a retry: the task stays retry_pending until `retry_at` and
+    // the engine will not call consider() during that interval (S7b D2). Reported after the engine
+    // state changes so tests can anchor their assertions on engine state instead of server timing.
+    virtual void on_retry_pending(std::size_t /*id*/,
+                                  std::chrono::steady_clock::time_point /*retry_at*/) {}
+
     // `idle_slot` is true when the connection budget allows another worker and nothing is waiting.
     [[nodiscard]] virtual std::optional<SplitDecision>
     consider(const std::vector<SplitCandidate>& active, bool idle_slot) = 0;
