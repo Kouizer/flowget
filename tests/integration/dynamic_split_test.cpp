@@ -755,7 +755,11 @@ TEST_F(DynamicSplitTest, NoValidatorSplitStillCorrect) {
 // limit() == 2 at the end proves the split path did not call on_throttle. The split must actually
 // happen, otherwise the test would prove nothing.
 TEST_F(DynamicSplitTest, SplitAfterThrottleDoesNotRaiseBudget) {
-    StragglerFixture fixture(static_cast<std::size_t>(kTotal));
+    // A 1 MiB/s donor keeps the ETA well above min_eta (2 s) when the first free slot appears.
+    // With the default 2 MiB/s rate the ETA margin is only 25%: under ASan or host load the test
+    // server's cumulative-deadline pacing can catch up in a burst, the EWMA speed sample spikes and
+    // the splitter correctly rejects the split (observed once in the Linux ASan gate).
+    StragglerFixture fixture(static_cast<std::size_t>(kTotal), kMiB, kFastRate);
     DownloadOptions download = options(fixture.server(), "throttled-budget.bin");
     const std::vector<SegmentTask> tasks = fresh_tasks(kTotal, kConnections);
     const ProbeResult probe = make_probe(download.url, kTotal, "\"v1\"");
