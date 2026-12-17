@@ -266,16 +266,30 @@ struct DownloadManager::Impl {
         return db::DbResult{};
     }
 
+    std::thread take_worker(db::JobId id) {
+        const auto it = workers_.find(id);
+        if (it == workers_.end()) {
+            return std::thread{};
+        }
+        if (it->second.cancel) {
+            it->second.cancel->store(true);
+        }
+        std::thread worker = std::move(it->second.thread);
+        workers_.erase(it);
+        return worker;
+    }
+
+    void cancel_and_join_worker(db::JobId id) {
+        std::thread worker = take_worker(id);
+        if (worker.joinable()) {
+            worker.join();
+        }
+    }
+
     void shutdown_on_manager_thread() {
         while (!workers_.empty()) {
-            auto it = workers_.begin();
-            const db::JobId id = it->first;
-            it->second.cancel->store(true);
-            std::thread worker = std::move(it->second.thread);
-            workers_.erase(it);
-            if (worker.joinable()) {
-                worker.join();
-            }
+            const db::JobId id = workers_.begin()->first;
+            cancel_and_join_worker(id);
             const auto job = find_job(id);
             if (job.has_value()) {
                 const std::int64_t now = now_ms();
@@ -550,15 +564,7 @@ struct DownloadManager::Impl {
             return db_error(db::DbErrorCode::invalid_argument,
                             "job state transition is not allowed");
         }
-        const auto worker_it = workers_.find(id);
-        if (worker_it != workers_.end()) {
-            worker_it->second.cancel->store(true);
-            std::thread worker = std::move(worker_it->second.thread);
-            workers_.erase(worker_it);
-            if (worker.joinable()) {
-                worker.join();
-            }
-        }
+        cancel_and_join_worker(id);
         return write_transition(
             *job, DownloadState::paused, ErrorCode::ok, std::string{}, now_ms());
     }
@@ -602,15 +608,7 @@ struct DownloadManager::Impl {
                             "job state transition is not allowed");
         }
         if (job->state == DownloadState::running) {
-            const auto worker_it = workers_.find(id);
-            if (worker_it != workers_.end()) {
-                worker_it->second.cancel->store(true);
-                std::thread worker = std::move(worker_it->second.thread);
-                workers_.erase(worker_it);
-                if (worker.joinable()) {
-                    worker.join();
-                }
-            }
+            cancel_and_join_worker(id);
         }
         db::DbResult updated = write_transition(
             *job, DownloadState::cancelled, ErrorCode::cancelled, std::string{}, now_ms());
@@ -629,15 +627,7 @@ struct DownloadManager::Impl {
             return db_error(db::DbErrorCode::not_found, "job was not found");
         }
         if (job->state == DownloadState::running) {
-            const auto worker_it = workers_.find(id);
-            if (worker_it != workers_.end()) {
-                worker_it->second.cancel->store(true);
-                std::thread worker = std::move(worker_it->second.thread);
-                workers_.erase(worker_it);
-                if (worker.joinable()) {
-                    worker.join();
-                }
-            }
+            cancel_and_join_worker(id);
             db::DbResult cancelled = write_transition(
                 *job, DownloadState::cancelled, ErrorCode::cancelled, std::string{}, now_ms());
             if (!cancelled.ok()) {
