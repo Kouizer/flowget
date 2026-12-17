@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -22,6 +23,7 @@
 #include <new>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -35,6 +37,25 @@ db::DbError make_db_error(db::DbErrorCode code, std::string message) {
 
 db::DbResult db_error(db::DbErrorCode code, std::string message) {
     return db::DbResult{make_db_error(code, std::move(message))};
+}
+
+bool state_is_active(DownloadState state) noexcept {
+    return state == DownloadState::queued || state == DownloadState::running ||
+           state == DownloadState::paused;
+}
+
+std::string normalize_output_path(std::string_view path) {
+    std::string normalized{path};
+#ifdef _WIN32
+    for (char& character : normalized) {
+        if (character == '/') {
+            character = '\\';
+        } else if (character >= 'A' && character <= 'Z') {
+            character = static_cast<char>(character - 'A' + 'a');
+        }
+    }
+#endif
+    return normalized;
 }
 
 } // namespace
@@ -77,6 +98,7 @@ struct DownloadManager::Impl {
         }
         max_concurrent_ = std::max(1, options.max_concurrent);
         default_connections_ = std::max(1, options.default_connections);
+        total_connection_cap_ = std::max(0, options.total_connection_cap);
         thread_ = std::thread([this] { run_loop(); });
     }
 
@@ -368,6 +390,13 @@ struct DownloadManager::Impl {
             download_options.connections = default_connections_;
         }
         download_options.connections = std::max(1, download_options.connections);
+        if (total_connection_cap_ > 0) {
+            const std::int64_t divisor = static_cast<std::int64_t>(workers_.size()) + 1;
+            const std::int64_t allowed = std::max<std::int64_t>(
+                1, static_cast<std::int64_t>(total_connection_cap_) / divisor);
+            download_options.connections =
+                static_cast<int>(std::min<std::int64_t>(download_options.connections, allowed));
+        }
 
         const std::int64_t now = now_ms();
         db::DbResult updated =
@@ -467,6 +496,18 @@ struct DownloadManager::Impl {
         out_id = 0;
         if (!repository_) {
             return db_error(db::DbErrorCode::internal, "manager is not running");
+        }
+        const std::string normalized = normalize_output_path(job.output_path);
+        {
+            std::lock_guard lock(snapshot_mutex_);
+            for (const auto& [id, entry] : snapshots_) {
+                static_cast<void>(id);
+                if (state_is_active(entry.job.state) &&
+                    normalize_output_path(entry.job.output_path) == normalized) {
+                    return db_error(db::DbErrorCode::invalid_argument,
+                                    "output path is already used by an active job");
+                }
+            }
         }
         const std::int64_t now = now_ms();
         db::JobId id = 0;
@@ -583,15 +624,35 @@ struct DownloadManager::Impl {
     }
 
     db::DbResult do_remove(db::JobId id, bool delete_files) {
-        if (delete_files) {
-            return db_error(db::DbErrorCode::internal, "not implemented");
-        }
-        const auto job = find_job(id);
+        auto job = find_job(id);
         if (!job.has_value()) {
             return db_error(db::DbErrorCode::not_found, "job was not found");
         }
         if (job->state == DownloadState::running) {
-            return db_error(db::DbErrorCode::internal, "not implemented");
+            const auto worker_it = workers_.find(id);
+            if (worker_it != workers_.end()) {
+                worker_it->second.cancel->store(true);
+                std::thread worker = std::move(worker_it->second.thread);
+                workers_.erase(worker_it);
+                if (worker.joinable()) {
+                    worker.join();
+                }
+            }
+            db::DbResult cancelled = write_transition(
+                *job, DownloadState::cancelled, ErrorCode::cancelled, std::string{}, now_ms());
+            if (!cancelled.ok()) {
+                return cancelled;
+            }
+            job = find_job(id);
+            if (!job.has_value()) {
+                return db_error(db::DbErrorCode::not_found, "job was not found");
+            }
+        }
+        if (delete_files) {
+            db::DbResult deleted = delete_job_files(job->output_path);
+            if (!deleted.ok()) {
+                return deleted;
+            }
         }
         db::DbResult removed = repository_->remove(id);
         if (!removed.ok()) {
@@ -651,6 +712,7 @@ struct DownloadManager::Impl {
     std::uint64_t next_generation_ = 1;
     int max_concurrent_ = 3;
     int default_connections_ = 8;
+    int total_connection_cap_ = 0;
 
     std::mutex command_mutex_;
     std::condition_variable cv_;
