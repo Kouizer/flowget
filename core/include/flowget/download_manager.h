@@ -117,8 +117,8 @@ public:
     db::DbResult set_max_concurrent(int max_concurrent);
 
     // In-memory snapshots in ascending job-id order. `snapshot` returns nullopt for unknown ids.
-    std::optional<JobSnapshot> snapshot(db::JobId id) const;
-    std::vector<JobSnapshot> list_snapshots() const;
+    [[nodiscard]] std::optional<JobSnapshot> snapshot(db::JobId id) const;
+    [[nodiscard]] std::vector<JobSnapshot> list_snapshots() const;
 
 private:
     struct Impl;

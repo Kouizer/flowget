@@ -109,6 +109,11 @@ struct DownloadManager::Impl {
         }
     }
 
+    Impl(const Impl&) = delete;
+    Impl& operator=(const Impl&) = delete;
+    Impl(Impl&&) = delete;
+    Impl& operator=(Impl&&) = delete;
+
     std::int64_t now_ms() const {
         if (options.now) {
             return options.now();
@@ -142,7 +147,7 @@ struct DownloadManager::Impl {
                 }
             }
             if (has_event) {
-                handle_completion(std::move(event));
+                handle_completion(event);
             } else if (has_command) {
                 command();
             }
@@ -157,11 +162,11 @@ struct DownloadManager::Impl {
         auto promise = std::make_shared<std::promise<db::DbResult>>();
         std::future<db::DbResult> future = promise->get_future();
         {
-            std::lock_guard lock(command_mutex_);
+            const std::lock_guard lock(command_mutex_);
             if (shutdown_requested_ || !running_.load() || !thread_.joinable()) {
                 return db_error(db::DbErrorCode::internal, "manager is not running");
             }
-            commands_.push_back(
+            commands_.emplace_back(
                 [promise = std::move(promise), action = std::move(action)]() mutable {
                     db::DbResult result;
                     try {
@@ -180,12 +185,12 @@ struct DownloadManager::Impl {
         auto promise = std::make_shared<std::promise<db::DbResult>>();
         std::future<db::DbResult> future = promise->get_future();
         {
-            std::lock_guard lock(command_mutex_);
+            const std::lock_guard lock(command_mutex_);
             if (start_requested_ || shutdown_requested_ || !thread_.joinable()) {
                 return db_error(db::DbErrorCode::invalid_argument, "manager is already started");
             }
             start_requested_ = true;
-            commands_.push_back([this, promise = std::move(promise)]() mutable {
+            commands_.emplace_back([this, promise = std::move(promise)]() mutable {
                 db::DbResult result =
                     db_error(db::DbErrorCode::internal, "manager failed to start");
                 try {
@@ -202,18 +207,18 @@ struct DownloadManager::Impl {
     }
 
     void request_stop() {
-        std::lock_guard stop_lock(stop_mutex_);
+        const std::lock_guard stop_lock(stop_mutex_);
         if (!thread_.joinable()) {
             running_.store(false);
             return;
         }
         shutting_down_.store(true);
         auto promise = std::make_shared<std::promise<void>>();
-        std::future<void> future = promise->get_future();
+        const std::future<void> future = promise->get_future();
         {
-            std::lock_guard lock(command_mutex_);
+            const std::lock_guard lock(command_mutex_);
             shutdown_requested_ = true;
-            commands_.push_back([this, promise = std::move(promise)]() mutable {
+            commands_.emplace_back([this, promise = std::move(promise)]() mutable {
                 try {
                     shutdown_on_manager_thread();
                 } catch (...) {
@@ -252,7 +257,7 @@ struct DownloadManager::Impl {
             return listed;
         }
         {
-            std::lock_guard lock(snapshot_mutex_);
+            const std::lock_guard lock(snapshot_mutex_);
             snapshots_.clear();
             for (const DownloadJob& job : jobs) {
                 SnapshotEntry entry;
@@ -293,7 +298,7 @@ struct DownloadManager::Impl {
             const auto job = find_job(id);
             if (job.has_value()) {
                 const std::int64_t now = now_ms();
-                db::DbResult updated = write_transition(
+                const db::DbResult updated = write_transition(
                     *job, DownloadState::queued, ErrorCode::ok, std::string{}, now);
                 if (!updated.ok()) {
                     update_snapshot_job(
@@ -302,7 +307,7 @@ struct DownloadManager::Impl {
             }
         }
         {
-            std::lock_guard lock(command_mutex_);
+            const std::lock_guard lock(command_mutex_);
             completions_.clear();
         }
         repository_.reset();
@@ -310,7 +315,7 @@ struct DownloadManager::Impl {
     }
 
     std::optional<DownloadJob> find_job(db::JobId id) const {
-        std::lock_guard lock(snapshot_mutex_);
+        const std::lock_guard lock(snapshot_mutex_);
         const auto it = snapshots_.find(id);
         if (it == snapshots_.end()) {
             return std::nullopt;
@@ -321,9 +326,9 @@ struct DownloadManager::Impl {
     void update_snapshot_job(db::JobId id,
                              DownloadState state,
                              ErrorCode code,
-                             std::string message,
+                             const std::string& message,
                              std::int64_t updated_at) {
-        std::lock_guard lock(snapshot_mutex_);
+        const std::lock_guard lock(snapshot_mutex_);
         const auto it = snapshots_.find(id);
         if (it == snapshots_.end()) {
             return;
@@ -337,7 +342,7 @@ struct DownloadManager::Impl {
     db::DbResult write_transition(const DownloadJob& job,
                                   DownloadState state,
                                   ErrorCode code,
-                                  std::string message,
+                                  const std::string& message,
                                   std::int64_t updated_at) {
         if (!repository_) {
             return db_error(db::DbErrorCode::internal, "manager is not running");
@@ -350,13 +355,13 @@ struct DownloadManager::Impl {
         change.updated_at_ms = updated_at;
         db::DbResult updated = repository_->update(change);
         if (updated.ok()) {
-            update_snapshot_job(job.id, state, code, std::move(message), updated_at);
+            update_snapshot_job(job.id, state, code, message, updated_at);
         }
         return updated;
     }
 
     std::optional<DownloadJob> next_queued_job() const {
-        std::lock_guard lock(snapshot_mutex_);
+        const std::lock_guard lock(snapshot_mutex_);
         const DownloadJob* best = nullptr;
         for (const auto& [id, entry] : snapshots_) {
             static_cast<void>(id);
@@ -413,7 +418,7 @@ struct DownloadManager::Impl {
         }
 
         const std::int64_t now = now_ms();
-        db::DbResult updated =
+        const db::DbResult updated =
             write_transition(job, DownloadState::running, ErrorCode::ok, std::string{}, now);
         if (!updated.ok()) {
             return false;
@@ -421,7 +426,7 @@ struct DownloadManager::Impl {
 
         auto counters = std::make_shared<ProgressCounters>();
         {
-            std::lock_guard lock(snapshot_mutex_);
+            const std::lock_guard lock(snapshot_mutex_);
             const auto snapshot_it = snapshots_.find(job.id);
             if (snapshot_it == snapshots_.end()) {
                 return false;
@@ -465,7 +470,7 @@ struct DownloadManager::Impl {
                 summary = detail::download_failure(false, std::string{});
             }
             {
-                std::lock_guard lock(command_mutex_);
+                const std::lock_guard lock(command_mutex_);
                 completions_.push_back(CompletionEvent{id, generation, std::move(summary)});
             }
             cv_.notify_all();
@@ -473,7 +478,7 @@ struct DownloadManager::Impl {
         return true;
     }
 
-    void handle_completion(CompletionEvent event) {
+    void handle_completion(const CompletionEvent& event) {
         const auto it = workers_.find(event.id);
         if (it == workers_.end() || it->second.generation != event.generation) {
             return;
@@ -495,7 +500,7 @@ struct DownloadManager::Impl {
             return;
         }
         const std::int64_t now = now_ms();
-        db::DbResult recorded = repository_->record_result(event.id, event.summary, now);
+        const db::DbResult recorded = repository_->record_result(event.id, event.summary, now);
         if (recorded.ok()) {
             const DownloadJobResult mapped = job_result_from_summary(event.summary);
             update_snapshot_job(
@@ -513,7 +518,7 @@ struct DownloadManager::Impl {
         }
         const std::string normalized = normalize_output_path(job.output_path);
         {
-            std::lock_guard lock(snapshot_mutex_);
+            const std::lock_guard lock(snapshot_mutex_);
             for (const auto& [id, entry] : snapshots_) {
                 static_cast<void>(id);
                 if (state_is_active(entry.job.state) &&
@@ -540,7 +545,7 @@ struct DownloadManager::Impl {
         stored.updated_at_ms = now;
         stored.error_code = ErrorCode::ok;
         {
-            std::lock_guard lock(snapshot_mutex_);
+            const std::lock_guard lock(snapshot_mutex_);
             SnapshotEntry entry;
             entry.job = std::move(stored);
             entry.counters = std::make_shared<ProgressCounters>();
@@ -587,7 +592,7 @@ struct DownloadManager::Impl {
         return db::DbResult{};
     }
 
-    db::DbResult delete_job_files(const std::string& output_path) {
+    static db::DbResult delete_job_files(const std::string& output_path) {
         std::string error;
         if (!detail::remove_file(output_path, error)) {
             return db_error(db::DbErrorCode::io, "could not delete job files: " + error);
@@ -649,7 +654,7 @@ struct DownloadManager::Impl {
             return removed;
         }
         {
-            std::lock_guard lock(snapshot_mutex_);
+            const std::lock_guard lock(snapshot_mutex_);
             snapshots_.erase(id);
         }
         return db::DbResult{};
@@ -665,7 +670,7 @@ struct DownloadManager::Impl {
     }
 
     std::optional<JobSnapshot> snapshot(db::JobId id) const {
-        std::lock_guard lock(snapshot_mutex_);
+        const std::lock_guard lock(snapshot_mutex_);
         const auto it = snapshots_.find(id);
         if (it == snapshots_.end()) {
             return std::nullopt;
@@ -678,7 +683,7 @@ struct DownloadManager::Impl {
     }
 
     std::vector<JobSnapshot> list_snapshots() const {
-        std::lock_guard lock(snapshot_mutex_);
+        const std::lock_guard lock(snapshot_mutex_);
         std::vector<JobSnapshot> result;
         result.reserve(snapshots_.size());
         for (const auto& [id, entry] : snapshots_) {
