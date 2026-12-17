@@ -33,11 +33,24 @@ Kararlarla çelişen bir şey çıkarsa dur ve sor (AGENTS.md).
 | **S9f** | CLI `queue` komutları + 500 indirmelik sahte-transport benzetimi + çökme kurtarma property testi |
 | **S9g** | 200 indirmelik 8 saatlik soak (RSS artışı <%10, DB tutarlı, tüm hash doğru) + M2 kapanışı |
 
-Durum (2026-12-15): **S9a ve S9b tamamlandı** (kanıt: [S9a.md](archive/S9a.md),
-[S9b.md](archive/S9b.md)); sıradaki **S9c** (`DownloadManager`/zamanlayıcı).
+Durum (2026-12-17): **S9a, S9b ve S9c tamamlandı** (kanıt: [S9a.md](archive/S9a.md),
+[S9b.md](archive/S9b.md), [S9c.md](archive/S9c.md)); sıradaki **S9d** (global + indirme başına
+hız limiti, saat zamanlayıcısı).
 
-Devirler: HTTP/1.1 pin testi → S9c. Windows-özel dosyaların clang-tidy kapsamı → S9a'da yalnız
-**değerlendirme notu** (uygulama yok).
+S9c notları:
+- **Bağlantı bütçesi sınırlaması:** `total_connection_cap` yalnız **yeni başlayan** işin bağlantı
+  sayısını `min(istenen, max(1, cap / (çalışan_iş_sayısı + 1)))` ile sınırlar; çalışan işlerin
+  bağlantıları yeniden ayarlanmaz/azaltılmaz. Bu bir sert toplam üst sınır değildir (ör. `cap=8`,
+  4 iş: 8 + 4 + 2 + 2 = 16 toplam bağlantı). Dinamik yeniden dengeleme S9c kapsamı dışında bırakıldı;
+  M2 ertelenenlerine yazıldı.
+- **HTTP/1.1 pin testi:** S9c'de denendi; test sunucusu istek satırı sürümü ~4 satırla
+  kaydedilebiliyor ve test yeşil geçiyor, ancak `CURLOPT_HTTP_VERSION` pin'i kaldırıldığında test
+  **düşmüyor** (libcurl düz HTTP'de zaten varsayılan `HTTP/1.1` gönderiyor). Kırmızı-önce koşulu
+  sağlanamadığı için değişiklikler geri alındı ve test M2 ertelenenlerine gerekçesiyle taşındı;
+  gerçek kapsama için HTTPS/ALPN h2 test sunucusu veya doğrudan `configure_easy` birim dikişi gerekir.
+
+Devirler: HTTP/1.1 pin testi S9c'de denendi, M2 ertelenenlerinde (yukarıdaki gerekçe). Windows-özel
+dosyaların clang-tidy kapsamı → S9a'da yalnız **değerlendirme notu** (uygulama yok).
 
 ## M2 DoD
 

@@ -8,7 +8,8 @@
 > [S8d.md](archive/S8d.md)), S8e tamamlandı (2026-12-13, [S8e.md](archive/S8e.md)),
 > S8f tamamlandı ve **M1 kapandı** (2026-12-13, [S8f.md](archive/S8f.md)); **M2 devam ediyor,
 > S9a tamamlandı** (2026-12-14, [S9a.md](archive/S9a.md)), **S9b tamamlandı** (2026-12-15,
-> [S9b.md](archive/S9b.md)), sıradaki S9c ([S9-plan.md](S9-plan.md)).
+> [S9b.md](archive/S9b.md)), **S9c tamamlandı** (2026-12-17, [S9c.md](archive/S9c.md)), sıradaki
+> S9d ([S9-plan.md](S9-plan.md)).
 > Ayrıntı:
 > [S6-plan.md](S6-plan.md), [S7-plan.md](S7-plan.md),
 > kapanışlar: [S6e.md](archive/S6e.md), [S7a.md](archive/S7a.md), [S7b.md](archive/S7b.md),
@@ -54,6 +55,7 @@
 | S8f | M1 kapanışı: retry kök nedeni, doküman/karar kapanışı, temizlik envanteri | **TAMAMLANDI** | [S8f.md](archive/S8f.md) |
 | S9a | M2 kararları (ADR-0008/0009) + `core/db/` SQLite temeli | **TAMAMLANDI** | [S9a.md](archive/S9a.md) |
 | S9b | `DownloadRepository` + iş modeli + açılış kurtarma + şema v2 | **TAMAMLANDI** | [S9b.md](archive/S9b.md) |
+| S9c | `DownloadManager`: iş parçacığı havuzu, eşzamanlılık/bağlantı bütçesi, duraklat/devam/iptal/sil | **TAMAMLANDI** | [S9c.md](archive/S9c.md) |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | **M1 kapandı**; kalanlar M2/M3 listelerinde | [M1-design.md](archive/M1-design.md) |
 | M2–M7 | Kuyruk, UI, eklenti, medya, Android, sürüm | | [roadmap-M2-M7.md](archive/roadmap-M2-M7.md) |
 
@@ -337,12 +339,27 @@ tarafı durum/hata alanı tutarlılığı `corrupt` kapısına bağlandı (kırm
 `synchronous=FULL` tek geçiş commit gecikmesi ölçüldü (bilgilendirici). Ayrıntı:
 [S9b-debt.md](archive/S9b-debt.md), ölçüm: `measurements.md` → `S9b-DB-commit`.
 
-## S9 — M2 planı (devam ediyor, sıradaki S9c)
+## S9c - `DownloadManager`: kuyruk, eşzamanlılık, bağlantı bütçesi, duraklat/devam/iptal/sil (TAMAMLANDI 2026-12-17)
 
-M2 dilimleri S9a–S9g; sahibin K1–K4 kararları ve DoD: [S9-plan.md](S9-plan.md).
+`DownloadManager` (tek yönetici iş parçacığı + iş başına işçi), `DownloadRepository::remove`,
+16 kırmızı-önce testle: en fazla `max_concurrent` işçi, FIFO/öncelik sırası, `set_max_concurrent`,
+niyet tabanlı duraklat/devam/iptal (sidecar korunur), `stop()` → `running -> queued` + sonraki
+yönetici devamı, açılış kurtarma, hata/istisna, `output_path` çakışması, dosyalı `remove` (silme
+hatasında satır korunur), başlangıçta bağlantı bütçesi, anlık görüntüler, `OptionsProvider`,
+stres testi. Windows `ctest` **3/3** (234,94 s), Linux üç preset **PASSED** (22,3 dk), tidy
+**2 ≤ baseline 3**, TSan 0 rapor/yeni bastırma yok; son kodla tekrarlar Windows 50/50, ASan 50/50,
+TSan 30/30 flake 0; stres tek koşu 650-692 ms (<2 s); yedi mutantın yedisi yakalandı; 50× koşuda
+yakalanan test runner yarışı düzeltildi (`d97330e`); HTTP/1.1 pin testi kırmızı-önce
+sağlanamadığı için gerekçeli ertelendi. Plan, kanıt ve sapmalar: [S9c.md](archive/S9c.md).
+Sıradaki **S9d** (hız limiti + saat zamanlayıcısı).
+
+## S9 - M2 planı (devam ediyor, sıradaki S9d)
+
+M2 dilimleri S9a-S9g; sahibin K1-K4 kararları ve DoD: [S9-plan.md](S9-plan.md).
 S9a: ADR-0008 (eşzamanlı model), ADR-0003 güncellemesi, ADR-0009 (gizli veri) + `core/db/` SQLite
 temeli (açma, pragma doğrulama, yalnız-ileri migration, `Database`/`Statement`/`Transaction`).
-S9b: iş modeli + repository + kurtarma + şema v2. M2 kapanışı S9g'nin 8 saatlik soak'ına bağlıdır.
+S9b: iş modeli + repository + kurtarma + şema v2. S9c: `DownloadManager`/zamanlayıcı. M2 kapanışı
+S9g'nin 8 saatlik soak'ına bağlıdır.
 
 ## Sıradaki adımlar
 
@@ -571,14 +588,22 @@ Tam metin: [roadmap-M2-M7.md](archive/roadmap-M2-M7.md).
 ## M2 — ertelenenler
 
 - [ ] Aynı `-o` dosyasına iki süreç yazarsa dosya bozulur: tek örnek (single instance) veya dosya kilidi.
+- [ ] Toplam bağlantı bütçesi (`total_connection_cap`) yalnız yeni başlayan işe uygulanıyor;
+      çalışan işlerin bağlantıları yeniden ayarlanmıyor/azaltılmıyor ve bütçe sert toplam üst sınır
+      değil (S9c; ör. `cap=8` 4 iş → 8+4+2+2=16). Dinamik yeniden dengeleme S9d/sonrası için
+      değerlendirilecek.
 - [ ] Sidecar ve M2 kuyruk DB'sinde URL sorgu token'ları ham saklanıyor; M2 başında ADR ile karar ver
       (maskeleme/şifreleme biçimi). → **Karar: [ADR-0009](../docs/adr/0009-request-secrets.md)**
       (2026-12-14): DB'de düz metin, log/hata/UI'da maskeli; sorgu-dizesi maskeleme kuralı S9e'de
       uygulanacak, şifreleme M3 UI veya M4 eklenti öncesi yeniden değerlendirilecek.
 - [ ] HTTPS-CONNECT proxy ve gerçek kurumsal proxy doğrulanmadı; M2'de ölç/doğrula. Destek iddia
       edilmiyor (README "Known limits").
-- [ ] S6c HTTP/1.1 pininin protokol düzeyinde testi yok; test sunucusu istek satırı sürümünü
-      kaydetmiyor. M2'de küçük, kırmızı-önce bir test ekle.
+- [ ] S6c HTTP/1.1 pininin protokol düzeyinde testi yok (S9c'de denendi, ertelendi): test
+      sunucusuna istek satırı sürüm kaydı (~4 satır) eklenip segment isteklerinin `HTTP/1.1`
+      olduğu doğrulandı, ancak `CURLOPT_HTTP_VERSION` pin'i kaldırıldığında test düşmedi — libcurl
+      düz HTTP'de zaten varsayılan `HTTP/1.1` gönderiyor. Kırmızı-önce kapsama için HTTPS/ALPN ile
+      h2 sunan test sunucusu veya doğrudan `configure_easy` birim dikişi gerekir; S9c değişiklikleri
+      geri alındı.
 - [ ] Windows'a özel dosyalar (`storage_win32.cpp` vb.) Linux CI clang-tidy kapsamı dışında;
       MSVC clang-tidy'yi CI'a ekleme maliyeti M2'de değerlendirilsin (tek cümle: ayrı iş, düşük kazanç).
 - [ ] `default_queue_database_path()` için `XDG_DATA_HOME` yokken `HOME/.local/share` ve hiçbir
