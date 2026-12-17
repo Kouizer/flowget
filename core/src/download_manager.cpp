@@ -1,8 +1,10 @@
 #include <flowget/download_manager.h>
 #include <flowget/downloader.h>
 #include <flowget/http_client.h>
+#include <flowget/resume_state.h>
 #include <flowget/secret_mask.h>
 
+#include "download_util.h"
 #include "exception_boundary.h"
 
 #include <algorithm>
@@ -495,19 +497,89 @@ struct DownloadManager::Impl {
     }
 
     db::DbResult do_pause(db::JobId id) {
-        static_cast<void>(id);
-        return db_error(db::DbErrorCode::internal, "not implemented");
+        const auto job = find_job(id);
+        if (!job.has_value()) {
+            return db_error(db::DbErrorCode::not_found, "job was not found");
+        }
+        if (job->state == DownloadState::queued) {
+            return write_transition(
+                *job, DownloadState::paused, ErrorCode::ok, std::string{}, now_ms());
+        }
+        if (job->state != DownloadState::running) {
+            return db_error(db::DbErrorCode::invalid_argument,
+                            "job state transition is not allowed");
+        }
+        const auto worker_it = workers_.find(id);
+        if (worker_it != workers_.end()) {
+            worker_it->second.cancel->store(true);
+            std::thread worker = std::move(worker_it->second.thread);
+            workers_.erase(worker_it);
+            if (worker.joinable()) {
+                worker.join();
+            }
+        }
+        return write_transition(
+            *job, DownloadState::paused, ErrorCode::ok, std::string{}, now_ms());
     }
 
     db::DbResult do_resume(db::JobId id) {
-        static_cast<void>(id);
-        return db_error(db::DbErrorCode::internal, "not implemented");
+        const auto job = find_job(id);
+        if (!job.has_value()) {
+            return db_error(db::DbErrorCode::not_found, "job was not found");
+        }
+        if (job->state != DownloadState::paused && job->state != DownloadState::failed) {
+            return db_error(db::DbErrorCode::invalid_argument,
+                            "job state transition is not allowed");
+        }
+        db::DbResult updated =
+            write_transition(*job, DownloadState::queued, ErrorCode::ok, std::string{}, now_ms());
+        if (!updated.ok()) {
+            return updated;
+        }
+        schedule();
+        return db::DbResult{};
+    }
+
+    db::DbResult delete_job_files(const std::string& output_path) {
+        std::string error;
+        if (!detail::remove_file(output_path, error)) {
+            return db_error(db::DbErrorCode::io, "could not delete job files: " + error);
+        }
+        if (!detail::remove_file(resume_sidecar_path(output_path), error)) {
+            return db_error(db::DbErrorCode::io, "could not delete job files: " + error);
+        }
+        return db::DbResult{};
     }
 
     db::DbResult do_cancel(db::JobId id, bool delete_partial) {
-        static_cast<void>(id);
-        static_cast<void>(delete_partial);
-        return db_error(db::DbErrorCode::internal, "not implemented");
+        const auto job = find_job(id);
+        if (!job.has_value()) {
+            return db_error(db::DbErrorCode::not_found, "job was not found");
+        }
+        if (job->state == DownloadState::completed || job->state == DownloadState::cancelled) {
+            return db_error(db::DbErrorCode::invalid_argument,
+                            "job state transition is not allowed");
+        }
+        if (job->state == DownloadState::running) {
+            const auto worker_it = workers_.find(id);
+            if (worker_it != workers_.end()) {
+                worker_it->second.cancel->store(true);
+                std::thread worker = std::move(worker_it->second.thread);
+                workers_.erase(worker_it);
+                if (worker.joinable()) {
+                    worker.join();
+                }
+            }
+        }
+        db::DbResult updated = write_transition(
+            *job, DownloadState::cancelled, ErrorCode::cancelled, std::string{}, now_ms());
+        if (!updated.ok()) {
+            return updated;
+        }
+        if (delete_partial) {
+            return delete_job_files(job->output_path);
+        }
+        return db::DbResult{};
     }
 
     db::DbResult do_remove(db::JobId id, bool delete_files) {
