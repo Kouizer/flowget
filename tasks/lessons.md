@@ -261,3 +261,9 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
 - **2026-12-16 — Yazma değişmezi okuma tarafında yoktu:** `state=queued` + `error_code=network` gibi
   satırlar geçerli dönüyordu. `error_fields_agree` ile maskelemeden önce `corrupt` döndür; tüm
   okuyucuları 10 tutarsız + 6 tutarlı satırla kırmızı-önce test et, mutantla doğrula.
+
+- **2026-12-17 - Test runner'ı "başladı" saymadan önce kurulum hook'u yazıyordu (nadir flake):**
+  `gated_runner` `stats->begin()` (`started_count++`) çağrısını `on_start`'tan önce yapıyordu;
+  `PauseRunningKeepsSidecarAndResumeStartsAgain` sayaç artınca sidecar dosyasını hemen bekliyordu
+  ve 50× Windows koşusunun 1'inde dosya henüz yazılmamışken düştü. Kontrol: "başladı" sayacı
+  kurulum hook'u tamamlandıktan sonra artmalı; 50× tekrar nadir yarışları yakalar.

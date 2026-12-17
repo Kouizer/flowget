@@ -1205,3 +1205,23 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: yazma tarafındaki her alan-arası değişmezi okuma tarafında da aynı
   kuralla (`corrupt`) doğrula; yeni bir çapraz alan kuralı eklenince hem tutarlı hem tutarsız
   satırlarla kırmızı-önce test yaz, mutantla testin gerçekten hedefi ölçtüğünü doğrula.
+
+### 2026-12-17 - DownloadManager test runner'ı "başladı" saymadan önce kurulum hook'u yazıyordu
+
+- Belirti: Windows'ta `DownloadManagerTest.*` 50× koşusunun 30.'sunda
+  `PauseRunningKeepsSidecarAndResumeStartsAgain` 240. satırda düştü:
+  `std::filesystem::exists(sidecar_for(output))` false (beklenen true). Tek başına önceki
+  koşularda yeşildi; sonraki 50× koşu 50/50 yeşildi.
+- Kök neden: `tests/unit/download_manager_support.h` içindeki `gated_runner` önce `stats->begin()`
+  (`started_count++`) çağırıyor, sonra testin `on_start` hook'unu çalıştırıyordu. Test
+  `started_count() == 1` görünce sidecar dosyasının var olduğunu varsayıyordu; hook henüz
+  `write_file` yapmadan önce polling döngüsü uyanabiliyordu. Üretim kodu doğru davranıyordu,
+  test dikişi "başladı" anlamını kurulumdan önce yayımlıyordu. Aynı yarış `CancelRunning...`
+  testinde de vardı (çift dosya kontrolü).
+- Düzeltme: `gated_runner` içinde `on_start` çağrısı `stats->begin(options)` öncesine alındı;
+  artık `started_count` yalnız hook tamamlandıktan sonra artıyor. Davranış/iddia gevşetilmedi.
+- Kanıt: düzeltme sonrası Windows Debug `DownloadManagerTest.*` **50/50** geçti
+  (`build/s9c_win50_one.log`); ayrıca son kodla `ctest` 3/3 yeşil.
+- Tekrarını önleyen kontrol: testlerde "başladı" sayacını dosya/durum hazır olma sinyali olarak
+  kullanacaksan, sayaç kurulumun (hook/fixture) **tamamlanmasından sonra** artmalı. Yeni çok
+  iş parçacıklı test dikişlerinde hook'u `begin`/kayıt öncesine koy; 50× tekrar koş.
