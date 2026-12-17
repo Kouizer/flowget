@@ -206,9 +206,12 @@ TEST(DownloadManagerTest, SetMaxConcurrentFillsNewSlotsAndNeverInterruptsRunning
     EXPECT_EQ(stats->started_count(), 3);
     EXPECT_EQ(stats->active_count(), 1);
 
-    gate->permit(10);
+    gate->permit(1);
     ASSERT_TRUE(wait_until([&] { return stats->started_count() == 4; }));
-    EXPECT_TRUE(wait_until([&] { return stats->finished_count() >= 3; }));
+    EXPECT_EQ(stats->active_count(), 1);
+    gate->permit(10);
+    ASSERT_TRUE(wait_until([&] { return stats->finished_count() == 5; }));
+    EXPECT_EQ(stats->started_count(), 5);
     manager.stop();
 }
 
@@ -243,6 +246,7 @@ TEST(DownloadManagerTest, PauseRunningKeepsSidecarAndResumeStartsAgain) {
     EXPECT_EQ(paused->job.state, DownloadState::paused);
     EXPECT_TRUE(std::filesystem::exists(path_from_utf8(sidecar_for(output))));
 
+    gate->permit(1);
     require_ok(manager.resume(id));
     ASSERT_TRUE(wait_state(manager, id, DownloadState::completed));
     ASSERT_TRUE(wait_until([&] { return stats->started_count() == 2; }));
