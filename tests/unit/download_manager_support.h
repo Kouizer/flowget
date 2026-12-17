@@ -216,10 +216,10 @@ inline DownloadRunner gated_runner(std::shared_ptr<RunnerStats> stats,
                           const ProgressCallback& progress,
                           const std::atomic<bool>* cancel) -> DownloadSummary {
         const int index = call_counter->fetch_add(1);
-        stats->begin(options);
         if (on_start) {
             on_start(index, options, progress);
         }
+        stats->begin(options);
         const bool released = gate->wait_turn(cancel);
         if (!released) {
             stats->end(true);
