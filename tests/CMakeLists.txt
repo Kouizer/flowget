@@ -51,6 +51,7 @@ add_executable(flowget_unit_tests
                unit/db_repository_test.cpp
                unit/db_recovery_test.cpp
                unit/db_crash_property_test.cpp
+               unit/download_manager_test.cpp
                support/temp_dir.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/get_args.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/probe_args.cpp

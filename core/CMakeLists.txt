@@ -28,6 +28,7 @@ add_library(
     src/file_replace.cpp
     src/storage.cpp
     src/download_job.cpp
+    src/download_manager.cpp
     src/db/database.cpp
     src/db/migrations.cpp
     src/db/download_repository.cpp)
