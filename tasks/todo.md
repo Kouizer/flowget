@@ -378,8 +378,11 @@ Tek görev tanımı: `build/sonraki.md`. Tamamlanınca plan + kanıt `tasks/arch
       bekleme zaman aşımı; kırmızı-önce testler (dışarıda başlamama, girişte başlama, çıkışta
       running→queued + sidecar, gece yarısı, gün maskesi, paused çalışanı durdurmaz, yeniden açılışta
       ayarlar, geçersiz schedule reddi, 1 KiB/s iptal ≤2 s).
-- [ ] **Adım 5 — ön-kayıtlı ölçüm:** `tasks/measurements.md`'ye RL-G, RL-J, RL-F, RL-C ölçütlerini
-      uygulamadan önce yaz + commit; ölçüm sonuçları aynı tabloya etiketleriyle.
+- [x] **Adım 5 - ön-kayıtlı ölçüm:** `tasks/measurements.md`'ye RL-G, RL-J, RL-F, RL-C ölçütlerini
+      uygulamadan önce yaz + commit; ölçüm sonuçları aynı tabloya etiketleriyle. Kanıt:
+      `tasks/measurements.md` "S9d — sonuç"; 160/160 görev kabul, 2 deneme CPU >%10 nedeniyle
+      tekrar; RL-G/RL-J/RL-C tüm hücreler **karşılandı**, RL-F bilgi amaçlı beklenti içinde
+      (min 0,9672–max 1,1502). Ham veri `build/perf/s9d_*` (commit edilmez).
 - [ ] **Adım 6 — kapılar:** Windows build + `ctest` 3/3; `scripts\check_linux.ps1` (linux-x64,
       ASan/UBSan, TSan, tidy ≤3); tekrarlar (birim 50×, thread/entegrasyon 30× Windows+ASan,
       TSan 20–30×); `tests/tsan.supp` değişmedi; `tmp ≈ 0`; pre-commit 2× temiz.

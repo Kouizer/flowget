@@ -877,3 +877,30 @@ yüklenmez. Ölçüm boyunca derleme, test, WSL, `check_linux` ve `pre-commit` �
 şüphesinde ilgili koşu gerekçesiyle tekrarlanır (veri silinmez). Ham CSV/JSON ve günlükler `build/`
 altında tutulur (commit edilmez). Ölçüm sonuçları aynı dosyaya etiketleriyle işlenir; hiçbir hücrenin
 etiketi sonuç görüldükten sonra değiştirilmez.
+
+### S9d — sonuç (2026-12-18, Windows Release, sessiz makine)
+
+**Koşu.** Ön kayıtlı 160 görevin tamamı kabul edildi (160/160); iki deneme boş-iş CPU >%10
+(10,8 ve 10,1) nedeniyle reddedilip yeniden koşuldu (toplam 162 deneme). Her kabul edilen görevde
+çıktı dosyası **tam 67.108.864 bayt** ve **SHA-256 kaynakla eşit**; 280 iş çıktısının tamamı doğrulandı.
+Ölçüm sırasında derleme/test/WSL/pre-commit çalıştırılmadı. Ham veri (commit edilmez):
+`build/perf/s9d_jobs.csv`, `s9d_tasks.csv`, `s9d_attempts.log`, `s9d_summary.json`, `s9d_analysis.log`.
+
+| Ölçüm | Hedef MiB/s | n | Medyan hız MiB/s | Medyan r | Min–max r | %95 GA | Karar |
+|---|---:|---:|---:|---:|---|---|---|
+| RL-G (L=1) | 1 | 20 | 1,000018 | 1,000018 | 0,999816–1,000155 | [0,999985; 1,000068] | **karşılandı** |
+| RL-G (L=4) | 4 | 20 | 4,000046 | 1,000011 | 0,999805–1,000182 | [0,999932; 1,000056] | **karşılandı** |
+| RL-G (L=16) | 16 | 20 | 15,999707 | 0,999982 | 0,999555–1,000409 | [0,999933; 1,000008] | **karşılandı** |
+| RL-J (L=1) | 1 | 20 | 1,000041 | 1,000041 | 0,999829–1,000194 | [0,999984; 1,000074] | **karşılandı** |
+| RL-J (L=4) | 4 | 20 | 4,000018 | 1,000005 | 0,999797–1,000092 | [0,999937; 1,000048] | **karşılandı** |
+| RL-J (L=16) | 16 | 20 | 16,000514 | 1,000032 | 0,999661–1,000213 | [0,999892; 1,000109] | **karşılandı** |
+| RL-C (toplam, L=2 × 4) | 8 | 20 | 8,000048 | 1,000006 | 0,999931–1,000084 | [0,999970; 1,000025] | **karşılandı** |
+
+**RL-F — adillik (bilgi amaçlı; geçti/kaldı değil).** 4 eşzamanlı iş, global 16 MiB/s: 80 normalize
+pay örneği min **0,9672**, max **1,1502**, medyan **1,0134**; 20/20 görevin min–max'ı
+**[0,7; 1,3]** içinde. Toplam hız medyanı **16,2574 MiB/s** (hedef 16). Beklenti dışına çıkan görev
+yok; eşik değiştirilmedi.
+
+**Analiz notu.** RL-C oranı ön kayıtta tanımlandığı gibi **toplam hız / 8 MiB/s**'dir. Analiz
+betiğinin ilk sürümü yanlışlıkla 2 MiB/s'ye bölüyordu; ham veri değiştirilmeden, ön kayıtlı tanıma
+göre düzeltildi ve tablo yeniden üretildi. Hiçbir ölçüt/eşik sonuç görüldükten sonra değiştirilmedi.
