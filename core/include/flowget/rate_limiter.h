@@ -5,28 +5,33 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 
 namespace flowget {
 
-// Global token bucket for the S6c body throttling (S6 plan §9).
+// Token bucket for body throttling (S6 plan §9) with an optional parent bucket for hierarchical
+// limits (S9d: a per-download child under one shared global parent).
 //
-// The limiter is shared state: M2 may run several downloads on their own engine threads against one
-// limiter, so every read and write of the bucket is guarded by one mutex. libcurl handles stay on
-// the engine thread (ADR-0001); only the bucket crosses threads.
-//
-// The mutex is a leaf lock: while it is held nothing else runs (no libcurl call, no disk I/O, no
+// The limiter is shared state: several downloads run on their own engine threads against one or
+// more limiters, so every read and write of a bucket is guarded by one mutex. Lock order is always
+// child -> parent; a parent never locks a child, so the hierarchy cannot deadlock. Each mutex is
+// effectively a leaf lock: while it is held nothing else runs (no libcurl call, no disk I/O, no
 // logging). The clock is injectable so the unit tests are deterministic; production uses
 // `RateLimiter::now`.
 //
 // Semantics:
-//  * `RateLimiter(0)` is an unlimited object: `unlimited()` is true, `try_consume()` always
-//    succeeds and consumes nothing.
+//  * `RateLimiter(0)` (and a child with rate 0 whose ancestors are unlimited) is an unlimited
+//    object: `unlimited()` is true, `try_consume()` always succeeds and consumes nothing.
 //  * Tokens refill continuously at `rate()` per second and never exceed `capacity()`.
 //  * `try_consume(bytes)` only requires a positive balance, then subtracts `bytes` even if that
 //    makes the balance negative (debt). A 256 KiB chunk is larger than the capacity at any speed
 //    below ~2.6 MiB/s; requiring `tokens >= bytes` would deadlock instead of smoothing.
-//  * The rate is fixed at construction; there is no `set_rate()`.
+//  * With a parent, `try_consume(bytes)` is atomic across the pair: both limited buckets must have
+//    a positive balance, and only then are both charged. An unlimited child only charges its
+//    parent. A failed call charges neither.
+//  * The rate is adjustable at runtime via `set_rate()`; decreasing it clamps the balance to the
+//    new capacity, and switching from unlimited to limited starts from a full bucket.
 class RateLimiter {
 public:
     using Clock = std::function<std::chrono::steady_clock::time_point()>;
@@ -41,27 +46,46 @@ public:
     // wait arithmetic below can never overflow a 64-bit token count.
     explicit RateLimiter(std::uint64_t bytes_per_second, Clock clock = &RateLimiter::now);
 
+    // Child bucket under `parent`; the child keeps the parent alive. Pass a null parent for a
+    // standalone limiter.
+    RateLimiter(std::uint64_t bytes_per_second,
+                std::shared_ptr<RateLimiter> parent,
+                Clock clock = &RateLimiter::now);
+
     RateLimiter(const RateLimiter&) = delete;
     RateLimiter& operator=(const RateLimiter&) = delete;
     RateLimiter(RateLimiter&&) = delete;
     RateLimiter& operator=(RateLimiter&&) = delete;
     ~RateLimiter() = default;
 
+    // True only when this bucket and every parent are unlimited.
     [[nodiscard]] bool unlimited() const;
     [[nodiscard]] std::uint64_t rate() const;
     // Burst budget: clamp(rate / 10, 1 KiB, 1 MiB). One chunk may overshoot it into debt.
     [[nodiscard]] std::int64_t capacity() const;
+    // Smallest capacity along the limited part of the chain, or 0 when effectively unlimited.
+    // Used by the engine receive-buffer sizing so an unlimited child under a limited parent still
+    // gets the parent's pace.
+    [[nodiscard]] std::int64_t effective_capacity() const;
 
-    // True when the bucket had a positive balance; the bytes are then subtracted (possibly going
-    // negative). False consumes nothing, so the caller can retry the same chunk later unchanged.
+    // Changes the rate and therefore the capacity; thread-safe. The balance is clamped to the new
+    // capacity. Switching from unlimited (or to unlimited) resets the bucket: a later switch back
+    // to limited starts full.
+    void set_rate(std::uint64_t bytes_per_second);
+
+    // True when this bucket and its parent (if any) each had a positive balance or are unlimited;
+    // the bytes are then subtracted from every limited bucket (possibly going negative). False
+    // consumes nothing, so the caller can retry the same chunk later unchanged.
     bool try_consume(std::size_t bytes);
 
-    // Time until the bucket holds a positive balance again: 0 when it already does, otherwise
+    // Time until both this bucket and its parent hold a positive balance again: the maximum of the
+    // two waits (an unlimited bucket contributes 0). 0 when both are already positive, otherwise
     // ceil((-tokens + 1) / rate * 1000) ms, never below 1 ms.
     [[nodiscard]] std::chrono::milliseconds time_until_available();
 
 private:
     void refill_locked(std::chrono::steady_clock::time_point now);
+    [[nodiscard]] std::chrono::milliseconds wait_locked() const;
 
     mutable std::mutex mutex_;
     Clock clock_;
@@ -71,6 +95,7 @@ private:
     // Fractional tokens need a floating type: a 1 B/s bucket gains one token per second, and an
     // integer balance would either lose those fractions or round every sub-second refill to zero.
     double tokens_ = 0.0;
+    std::shared_ptr<RateLimiter> parent_;
 };
 
 } // namespace flowget

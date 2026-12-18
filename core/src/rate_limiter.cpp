@@ -14,24 +14,71 @@ constexpr std::uint64_t kMaxRate = std::uint64_t{1} << 40;
 constexpr std::int64_t kMinCapacity = 1024;
 constexpr std::int64_t kMaxCapacity = std::int64_t{1024} * 1024;
 
+std::int64_t capacity_for(std::uint64_t rate) {
+    return std::clamp<std::int64_t>(
+        static_cast<std::int64_t>(rate / 10U), kMinCapacity, kMaxCapacity);
+}
+
 } // namespace
 
 RateLimiter::RateLimiter(std::uint64_t bytes_per_second, Clock clock)
+    : RateLimiter(bytes_per_second, nullptr, std::move(clock)) {}
+
+RateLimiter::RateLimiter(std::uint64_t bytes_per_second,
+                         std::shared_ptr<RateLimiter> parent,
+                         Clock clock)
     : clock_(std::move(clock)), last_refill_(clock_()), rate_(std::min(bytes_per_second, kMaxRate)),
-      capacity_(std::clamp<std::int64_t>(
-          static_cast<std::int64_t>(rate_ / 10U), kMinCapacity, kMaxCapacity)),
-      tokens_(static_cast<double>(capacity_)) {}
+      capacity_(capacity_for(rate_)), tokens_(static_cast<double>(capacity_)),
+      parent_(std::move(parent)) {}
 
 bool RateLimiter::unlimited() const {
-    return rate_ == 0;
+    const std::lock_guard<std::mutex> guard(mutex_);
+    if (rate_ != 0) {
+        return false;
+    }
+    // Lock order child -> parent; the parent never calls back into the child.
+    return !parent_ || parent_->unlimited();
 }
 
 std::uint64_t RateLimiter::rate() const {
+    const std::lock_guard<std::mutex> guard(mutex_);
     return rate_;
 }
 
 std::int64_t RateLimiter::capacity() const {
+    const std::lock_guard<std::mutex> guard(mutex_);
     return capacity_;
+}
+
+std::int64_t RateLimiter::effective_capacity() const {
+    const std::lock_guard<std::mutex> guard(mutex_);
+    if (rate_ == 0) {
+        return parent_ ? parent_->effective_capacity() : 0;
+    }
+    const std::int64_t parent_capacity = parent_ ? parent_->effective_capacity() : 0;
+    if (parent_capacity == 0) {
+        return capacity_;
+    }
+    return std::min(capacity_, parent_capacity);
+}
+
+void RateLimiter::set_rate(std::uint64_t bytes_per_second) {
+    const std::lock_guard<std::mutex> guard(mutex_);
+    // Account for the old rate up to now before the rate and capacity change.
+    refill_locked(clock_());
+    const bool was_unlimited = rate_ == 0;
+    rate_ = std::min(bytes_per_second, kMaxRate);
+    capacity_ = capacity_for(rate_);
+    if (rate_ == 0) {
+        // An unlimited bucket carries no meaningful balance; keep it full for a later switch back.
+        tokens_ = static_cast<double>(capacity_);
+        return;
+    }
+    if (was_unlimited) {
+        tokens_ = static_cast<double>(capacity_);
+        return;
+    }
+    tokens_ = std::min(tokens_, static_cast<double>(capacity_));
 }
 
 void RateLimiter::refill_locked(std::chrono::steady_clock::time_point now) {
@@ -52,6 +99,27 @@ void RateLimiter::refill_locked(std::chrono::steady_clock::time_point now) {
 bool RateLimiter::try_consume(std::size_t bytes) {
     const std::lock_guard<std::mutex> guard(mutex_);
     refill_locked(clock_());
+    if (parent_) {
+        // Lock order child -> parent. Both balances are checked before either is charged, so a
+        // refusal leaves both buckets untouched.
+        const std::lock_guard<std::mutex> parent_guard(parent_->mutex_);
+        parent_->refill_locked(parent_->clock_());
+        const bool self_limited = rate_ != 0;
+        const bool parent_limited = parent_->rate_ != 0;
+        if (self_limited && !(tokens_ > 0.0)) {
+            return false;
+        }
+        if (parent_limited && !(parent_->tokens_ > 0.0)) {
+            return false;
+        }
+        if (self_limited) {
+            tokens_ -= static_cast<double>(bytes);
+        }
+        if (parent_limited) {
+            parent_->tokens_ -= static_cast<double>(bytes);
+        }
+        return true;
+    }
     if (rate_ == 0) {
         return true;
     }
@@ -63,9 +131,7 @@ bool RateLimiter::try_consume(std::size_t bytes) {
     return true;
 }
 
-std::chrono::milliseconds RateLimiter::time_until_available() {
-    const std::lock_guard<std::mutex> guard(mutex_);
-    refill_locked(clock_());
+std::chrono::milliseconds RateLimiter::wait_locked() const {
     if (rate_ == 0 || tokens_ > 0.0) {
         return std::chrono::milliseconds{0};
     }
@@ -78,6 +144,21 @@ std::chrono::milliseconds RateLimiter::time_until_available() {
         static_cast<double>(std::numeric_limits<std::chrono::milliseconds::rep>::max());
     const auto clamped = static_cast<std::int64_t>(std::min(rounded, kMaxMillis));
     return std::chrono::milliseconds{std::max<std::int64_t>(clamped, 1)};
+}
+
+std::chrono::milliseconds RateLimiter::time_until_available() {
+    const std::lock_guard<std::mutex> guard(mutex_);
+    refill_locked(clock_());
+    auto wait = wait_locked();
+    if (parent_) {
+        const std::lock_guard<std::mutex> parent_guard(parent_->mutex_);
+        parent_->refill_locked(parent_->clock_());
+        const auto parent_wait = parent_->wait_locked();
+        if (parent_wait > wait) {
+            wait = parent_wait;
+        }
+    }
+    return wait;
 }
 
 } // namespace flowget

@@ -357,10 +357,10 @@ Sıradaki **S9d** (hız limiti + saat zamanlayıcısı).
 
 Tek görev tanımı: `build/sonraki.md`. Tamamlanınca plan + kanıt `tasks/archive/S9d.md`'ye taşınır.
 
-- [ ] **Adım 0 — plan:** S9d adımlarını `tasks/todo.md`'ye yaz (bu bölüm). Tasarımdan sapma yok;
+- [x] **Adım 0 — plan:** S9d adımlarını `tasks/todo.md`'ye yaz (bu bölüm). Tasarımdan sapma yok;
       `SettingsRepository` yönetici iş parçacığındaki `DownloadRepository` bağlantısını paylaşır
       (`DownloadRepository::connection()` erişimi + `SettingsRepository(Database&)`), ayrı yazıcı açılmaz.
-- [ ] **Adım 1 — `RateLimiter` hiyerarşisi + `set_rate`:** önce kırmızı testler (çift düşüm, biri boşsa
+- [x] **Adım 1 — `RateLimiter` hiyerarşisi + `set_rate`:** önce kırmızı testler (çift düşüm, biri boşsa
       hiçbiri, sınırsız çocuk/sınırlı parent ve tersi, `time_until_available` max, `set_rate`
       artır/azalt/0↔sınırlı/kırpma, 4 çocuk × 1 parent çok iş parçacıklı gerçek kısa süre sınırı);
       sonra kod; mutasyonlar (a) parent düşümü sil, (b) çocuk boşken parent düş, (c) max yerine çocuk
