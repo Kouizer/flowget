@@ -353,6 +353,39 @@ yakalanan test runner yarışı düzeltildi (`d97330e`); HTTP/1.1 pin testi kır
 sağlanamadığı için gerekçeli ertelendi. Plan, kanıt ve sapmalar: [S9c.md](archive/S9c.md).
 Sıradaki **S9d** (hız limiti + saat zamanlayıcısı).
 
+## S9d — global + indirme-başı hız sınırı, zaman çizelgesi, `SettingsRepository` (devam ediyor)
+
+Tek görev tanımı: `build/sonraki.md`. Tamamlanınca plan + kanıt `tasks/archive/S9d.md`'ye taşınır.
+
+- [ ] **Adım 0 — plan:** S9d adımlarını `tasks/todo.md`'ye yaz (bu bölüm). Tasarımdan sapma yok;
+      `SettingsRepository` yönetici iş parçacığındaki `DownloadRepository` bağlantısını paylaşır
+      (`DownloadRepository::connection()` erişimi + `SettingsRepository(Database&)`), ayrı yazıcı açılmaz.
+- [ ] **Adım 1 — `RateLimiter` hiyerarşisi + `set_rate`:** önce kırmızı testler (çift düşüm, biri boşsa
+      hiçbiri, sınırsız çocuk/sınırlı parent ve tersi, `time_until_available` max, `set_rate`
+      artır/azalt/0↔sınırlı/kırpma, 4 çocuk × 1 parent çok iş parçacıklı gerçek kısa süre sınırı);
+      sonra kod; mutasyonlar (a) parent düşümü sil, (b) çocuk boşken parent düş, (c) max yerine çocuk
+      dön, (d) `set_rate` kapasite güncelleme — dördü de yakalanıp geri alınacak.
+- [ ] **Adım 2 — `SettingsRepository`:** önce kırmızı testler; ortak `settings` tablosu, API ve anahtar
+      sabitleri (`queue.max_concurrent`, `queue.paused`, `rate.global_bps`, `schedule.*`); tek yazıcı
+      bağlantısı; batch atomikliği, bozuk tamsayı → `corrupt`, kalıcılık, boş anahtar reddi.
+- [ ] **Adım 3 — Manager hız entegrasyonu + şema v3:** önce kırmızı testler (sahte runner/saat);
+      `ManagerOptions::global_rate_bps`, `rate_limit_bps` (v2→v3 migration, negatif → `corrupt`),
+      iş başına child limiter + global parent, `set_global_rate`, `set_job_rate`, `global_rate`,
+      `start()` ayarları (rate + `queue.max_concurrent`), sağlayıcı limiter'ına dokunmama,
+      kilit hiyerarşisi yorumları.
+- [ ] **Adım 4 — Zaman çizelgesi + kuyruk duraklatma:** `Schedule` (pencere, gece yarısı, gün maskesi,
+      DST notu), `set_queue_paused`, `set_schedule`, `schedule_poll_ms`, tek yönetici iş parçacığında
+      bekleme zaman aşımı; kırmızı-önce testler (dışarıda başlamama, girişte başlama, çıkışta
+      running→queued + sidecar, gece yarısı, gün maskesi, paused çalışanı durdurmaz, yeniden açılışta
+      ayarlar, geçersiz schedule reddi, 1 KiB/s iptal ≤2 s).
+- [ ] **Adım 5 — ön-kayıtlı ölçüm:** `tasks/measurements.md`'ye RL-G, RL-J, RL-F, RL-C ölçütlerini
+      uygulamadan önce yaz + commit; ölçüm sonuçları aynı tabloya etiketleriyle.
+- [ ] **Adım 6 — kapılar:** Windows build + `ctest` 3/3; `scripts\check_linux.ps1` (linux-x64,
+      ASan/UBSan, TSan, tidy ≤3); tekrarlar (birim 50×, thread/entegrasyon 30× Windows+ASan,
+      TSan 20–30×); `tests/tsan.supp` değişmedi; `tmp ≈ 0`; pre-commit 2× temiz.
+- [ ] **Adım 7 — kapanış:** `tasks/archive/S9d.md`, `tasks/todo.md`, `tasks/S9-plan.md`, ADR-0008
+      notu, `rate_limiter.h` yorumları, `build/ozet.md` ve `build/rapor.txt` (Türkçe, ≤30 satır/bölüm).
+
 ## S9 - M2 planı (devam ediyor, sıradaki S9d)
 
 M2 dilimleri S9a-S9g; sahibin K1-K4 kararları ve DoD: [S9-plan.md](S9-plan.md).
