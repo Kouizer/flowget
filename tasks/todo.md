@@ -373,7 +373,7 @@ Tek görev tanımı: `build/sonraki.md`. Tamamlanınca plan + kanıt `tasks/arch
       iş başına child limiter + global parent, `set_global_rate`, `set_job_rate`, `global_rate`,
       `start()` ayarları (rate + `queue.max_concurrent`), sağlayıcı limiter'ına dokunmama,
       kilit hiyerarşisi yorumları.
-- [ ] **Adım 4 — Zaman çizelgesi + kuyruk duraklatma:** `Schedule` (pencere, gece yarısı, gün maskesi,
+- [x] **Adım 4 — Zaman çizelgesi + kuyruk duraklatma:** `Schedule` (pencere, gece yarısı, gün maskesi,
       DST notu), `set_queue_paused`, `set_schedule`, `schedule_poll_ms`, tek yönetici iş parçacığında
       bekleme zaman aşımı; kırmızı-önce testler (dışarıda başlamama, girişte başlama, çıkışta
       running→queued + sidecar, gece yarısı, gün maskesi, paused çalışanı durdurmaz, yeniden açılışta

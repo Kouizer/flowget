@@ -5,8 +5,10 @@
 #include <flowget/download.h>
 #include <flowget/download_job.h>
 #include <flowget/rate_limiter.h>
+#include <flowget/schedule.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -58,6 +60,11 @@ struct ManagerOptions {
     OptionsProvider options_provider;
     DownloadRunner runner;
     std::function<std::int64_t()> now;
+    // Local wall-clock provider for the schedule; empty uses the system local time. Tests inject a
+    // fixed/controllable reading.
+    std::function<LocalTime()> local_time;
+    // How often the manager thread wakes from its wait to re-evaluate the schedule. Must be >= 1.
+    std::chrono::milliseconds schedule_poll_ms{1000};
 };
 
 // S9c queue manager (ADR-0003 update, ADR-0008).
@@ -77,8 +84,13 @@ struct ManagerOptions {
 //     held while calling a limiter; the limiter mutex is a leaf. Its own lock order is child ->
 //     parent and a parent never locks a child, so no cycle exists.
 //   * start() loads persisted settings over the same writer connection (rate.global_bps,
-//     queue.max_concurrent). An absent setting falls back to ManagerOptions; a corrupt value fails
-//     start() with DbErrorCode::corrupt.
+//     queue.max_concurrent, queue.paused and schedule.*). An absent setting falls back to defaults
+//     or ManagerOptions; a corrupt value fails start() with DbErrorCode::corrupt.
+//   * The single manager thread also re-evaluates the schedule on its condition-variable wait
+//     timeout (schedule_poll_ms); no extra polling thread is created. While an enabled schedule is
+//     outside its window, new jobs do not start and running jobs are cancelled, joined and written
+//     back as queued (sidecar kept) so they restart automatically when the window opens. Pausing
+//     the queue only blocks new starts and never touches running jobs.
 //
 // States follow DownloadRepository's transition table. A pause or cancel of a running job sets the
 // engine cancellation flag and waits for the worker to return before writing `paused`/`cancelled`.
@@ -141,6 +153,18 @@ public:
     db::DbResult set_global_rate(std::uint64_t bytes_per_second);
     db::DbResult set_job_rate(db::JobId id, std::uint64_t bytes_per_second);
     [[nodiscard]] std::uint64_t global_rate() const;
+
+    // Persists queue.paused (load()ed by start()). True stops NEW starts only: running jobs are
+    // never interrupted or cancelled by pausing the queue. False starts eligible queued jobs when
+    // the schedule window allows it.
+    db::DbResult set_queue_paused(bool paused);
+
+    // Validates and persists schedule.enabled/start_min/end_min/days_mask in one batch (loaded by
+    // start()). Invalid minutes (< 0 or >= 1440) or mask bits above bit 6 are invalid_argument and
+    // change nothing. If the new schedule is enabled and currently outside its window, running jobs
+    // are immediately cancelled, joined and returned to queued (sidecars kept); if it allows work
+    // now, queued jobs start immediately.
+    db::DbResult set_schedule(Schedule schedule);
 
     // In-memory snapshots in ascending job-id order. `snapshot` returns nullopt for unknown ids.
     [[nodiscard]] std::optional<JobSnapshot> snapshot(db::JobId id) const;

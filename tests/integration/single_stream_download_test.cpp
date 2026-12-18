@@ -453,7 +453,9 @@ TEST_F(SingleStreamDownload, PausedTimeDoesNotCountTowardsStall) {
 }
 
 TEST_F(SingleStreamDownload, CancelsDuringAPauseWithinTwoSeconds) {
-    const std::string payload = make_payload(1024 * 1024);
+    // 1 KiB/s makes the pause after the first chunk last tens of seconds. Cancellation must wake
+    // the transfer loop within 2 s instead of sleeping until the limiter allows the next chunk.
+    const std::string payload = make_payload(32 * 1024);
     HttpTestServer server([&payload](const flowget::test::Request&) {
         flowget::test::Response response;
         response.status = 200;
@@ -466,22 +468,42 @@ TEST_F(SingleStreamDownload, CancelsDuringAPauseWithinTwoSeconds) {
     flowget::DownloadOptions options;
     options.url = server.url("/pause-cancel.bin");
     options.output_path = to_utf8(temp_dir_.path() / "pause-cancel.bin");
-    options.rate_limiter = std::make_shared<flowget::RateLimiter>(64 * 1024);
+    options.rate_limiter = std::make_shared<flowget::RateLimiter>(1024);
 
+    std::atomic<bool> progress_seen{false};
+    std::atomic<bool> download_finished{false};
     std::atomic<bool> cancel{false};
-    const auto started = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::time_point cancel_time{};
+    bool cancel_was_set = false;
+    std::thread canceller([&] {
+        while (!progress_seen.load(std::memory_order_relaxed) &&
+               !download_finished.load(std::memory_order_relaxed)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
+        if (download_finished.load(std::memory_order_relaxed)) {
+            return;
+        }
+        // Give the sink time to advance to the next chunk and enter its limiter pause.
+        std::this_thread::sleep_for(std::chrono::milliseconds{100});
+        cancel_time = std::chrono::steady_clock::now();
+        cancel_was_set = true;
+        cancel.store(true, std::memory_order_relaxed);
+    });
     const flowget::DownloadSummary summary = downloader.download(
         options,
-        [&cancel](const flowget::DownloadProgress& progress) {
-            if (progress.bytes_written > 8 * 1024) {
-                cancel.store(true);
+        [&progress_seen](const flowget::DownloadProgress& progress) {
+            if (progress.bytes_written > 0) {
+                progress_seen.store(true, std::memory_order_relaxed);
             }
         },
         &cancel);
-    const auto elapsed = std::chrono::steady_clock::now() - started;
+    const auto returned_at = std::chrono::steady_clock::now();
+    download_finished.store(true, std::memory_order_relaxed);
+    canceller.join();
 
     EXPECT_EQ(summary.http.error, HttpError::aborted);
-    EXPECT_LT(elapsed, std::chrono::seconds{2});
+    ASSERT_TRUE(cancel_was_set);
+    EXPECT_LT(returned_at - cancel_time, std::chrono::seconds{2});
 }
 
 TEST_F(SingleStreamDownload, AnUnlimitedLimiterBehavesLikeNoLimiter) {

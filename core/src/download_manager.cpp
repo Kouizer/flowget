@@ -14,6 +14,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <ctime>
 #include <deque>
 #include <exception>
 #include <functional>
@@ -60,6 +61,26 @@ std::string normalize_output_path(std::string_view path) {
     return normalized;
 }
 
+// Local wall-clock reading from the system clock. The thread-safe variants are used because the
+// manager thread is the only caller today, but the function stays safe if that ever changes.
+LocalTime system_local_time() {
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+#ifdef _WIN32
+    if (localtime_s(&local, &now) != 0) {
+        return {};
+    }
+#else
+    if (localtime_r(&now, &local) == nullptr) {
+        return {};
+    }
+#endif
+    LocalTime result;
+    result.weekday = (local.tm_wday + 6) % 7; // tm_wday: 0 = Sunday -> 0 = Monday
+    result.minute_of_day = local.tm_hour * 60 + local.tm_min;
+    return result;
+}
+
 } // namespace
 
 struct DownloadManager::Impl {
@@ -102,6 +123,8 @@ struct DownloadManager::Impl {
         max_concurrent_ = std::max(1, options.max_concurrent);
         default_connections_ = std::max(1, options.default_connections);
         total_connection_cap_ = std::max(0, options.total_connection_cap);
+        schedule_poll_ms_ =
+            std::chrono::milliseconds{std::max<std::int64_t>(1, options.schedule_poll_ms.count())};
         global_limiter_ = std::make_shared<RateLimiter>(options.global_rate_bps);
         thread_ = std::thread([this] { run_loop(); });
     }
@@ -133,11 +156,13 @@ struct DownloadManager::Impl {
             CompletionEvent event;
             bool has_event = false;
             bool has_command = false;
+            bool timed_out = false;
             {
                 std::unique_lock lock(command_mutex_);
-                cv_.wait(lock, [this] {
+                const bool woken = cv_.wait_for(lock, schedule_poll_ms_, [this] {
                     return !completions_.empty() || !commands_.empty() || shutdown_requested_;
                 });
+                timed_out = !woken;
                 if (!completions_.empty()) {
                     event = std::move(completions_.front());
                     completions_.pop_front();
@@ -154,6 +179,8 @@ struct DownloadManager::Impl {
                 handle_completion(event);
             } else if (has_command) {
                 command();
+            } else if (timed_out) {
+                schedule();
             }
         }
     }
@@ -272,6 +299,55 @@ struct DownloadManager::Impl {
         } else {
             max_concurrent_ = std::max(1, options.max_concurrent);
         }
+
+        std::optional<bool> stored_paused;
+        db::DbResult paused_read =
+            settings_->get_bool(db::settings_keys::kQueuePaused, stored_paused);
+        if (!paused_read.ok()) {
+            return paused_read;
+        }
+        queue_paused_ = stored_paused.value_or(false);
+
+        std::optional<bool> stored_enabled;
+        db::DbResult enabled_read =
+            settings_->get_bool(db::settings_keys::kScheduleEnabled, stored_enabled);
+        if (!enabled_read.ok()) {
+            return enabled_read;
+        }
+        std::optional<std::int64_t> stored_start;
+        db::DbResult start_read =
+            settings_->get_int64(db::settings_keys::kScheduleStartMin, stored_start);
+        if (!start_read.ok()) {
+            return start_read;
+        }
+        std::optional<std::int64_t> stored_end;
+        db::DbResult end_read =
+            settings_->get_int64(db::settings_keys::kScheduleEndMin, stored_end);
+        if (!end_read.ok()) {
+            return end_read;
+        }
+        std::optional<std::int64_t> stored_mask;
+        db::DbResult mask_read =
+            settings_->get_int64(db::settings_keys::kScheduleDaysMask, stored_mask);
+        if (!mask_read.ok()) {
+            return mask_read;
+        }
+        const std::int64_t start_value = stored_start.value_or(0);
+        const std::int64_t end_value = stored_end.value_or(0);
+        const std::int64_t mask_value = stored_mask.value_or(0x7F);
+        if (start_value < 0 || start_value > 1439 || end_value < 0 || end_value > 1439 ||
+            mask_value < 0 || mask_value > 0x7F) {
+            return db_error(db::DbErrorCode::corrupt, "stored schedule is invalid");
+        }
+        Schedule loaded_schedule;
+        loaded_schedule.enabled = stored_enabled.value_or(false);
+        loaded_schedule.start_min = static_cast<int>(start_value);
+        loaded_schedule.end_min = static_cast<int>(end_value);
+        loaded_schedule.days_mask = static_cast<std::uint8_t>(mask_value);
+        if (!loaded_schedule.valid()) {
+            return db_error(db::DbErrorCode::corrupt, "stored schedule is invalid");
+        }
+        schedule_ = loaded_schedule;
         return db::DbResult{};
     }
 
@@ -430,8 +506,49 @@ struct DownloadManager::Impl {
         return *best;
     }
 
+    LocalTime current_local_time() const {
+        if (options.local_time) {
+            return options.local_time();
+        }
+        return system_local_time();
+    }
+
+    void preempt_running_for_schedule() {
+        if (workers_.empty()) {
+            return;
+        }
+        std::vector<db::JobId> ids;
+        ids.reserve(workers_.size());
+        for (const auto& [id, slot] : workers_) {
+            static_cast<void>(slot);
+            ids.push_back(id);
+        }
+        for (const db::JobId id : ids) {
+            cancel_and_join_worker(id);
+            const auto job = find_job(id);
+            if (!job.has_value()) {
+                continue;
+            }
+            const std::int64_t now = now_ms();
+            const db::DbResult updated =
+                write_transition(*job, DownloadState::queued, ErrorCode::ok, std::string{}, now);
+            if (!updated.ok()) {
+                update_snapshot_job(id, DownloadState::queued, ErrorCode::ok, std::string{}, now);
+            }
+        }
+    }
+
     void schedule() {
         if (shutting_down_.load()) {
+            return;
+        }
+        const bool schedule_inactive =
+            schedule_.enabled && !schedule_.is_active(current_local_time());
+        if (schedule_inactive) {
+            preempt_running_for_schedule();
+            return;
+        }
+        if (queue_paused_) {
             return;
         }
         while (static_cast<int>(workers_.size()) < max_concurrent_) {
@@ -786,6 +903,46 @@ struct DownloadManager::Impl {
         return global_limiter_->rate();
     }
 
+    db::DbResult do_set_queue_paused(bool paused) {
+        if (!settings_) {
+            return db_error(db::DbErrorCode::internal, "manager is not running");
+        }
+        db::DbResult saved = settings_->set(db::settings_keys::kQueuePaused, paused ? "1" : "0");
+        if (!saved.ok()) {
+            return saved;
+        }
+        queue_paused_ = paused;
+        if (!paused) {
+            schedule();
+        }
+        return db::DbResult{};
+    }
+
+    db::DbResult do_set_schedule(Schedule value) {
+        if (!value.valid()) {
+            return db_error(db::DbErrorCode::invalid_argument, "schedule is invalid");
+        }
+        if (!settings_) {
+            return db_error(db::DbErrorCode::internal, "manager is not running");
+        }
+        std::vector<std::pair<std::string, std::string>> entries;
+        entries.emplace_back(std::string(db::settings_keys::kScheduleEnabled),
+                             value.enabled ? "1" : "0");
+        entries.emplace_back(std::string(db::settings_keys::kScheduleStartMin),
+                             std::to_string(value.start_min));
+        entries.emplace_back(std::string(db::settings_keys::kScheduleEndMin),
+                             std::to_string(value.end_min));
+        entries.emplace_back(std::string(db::settings_keys::kScheduleDaysMask),
+                             std::to_string(static_cast<unsigned>(value.days_mask)));
+        db::DbResult saved = settings_->set_batch(entries);
+        if (!saved.ok()) {
+            return saved;
+        }
+        schedule_ = value;
+        schedule();
+        return db::DbResult{};
+    }
+
     std::optional<JobSnapshot> snapshot(db::JobId id) const {
         const std::lock_guard lock(snapshot_mutex_);
         const auto it = snapshots_.find(id);
@@ -827,6 +984,9 @@ struct DownloadManager::Impl {
     int max_concurrent_ = 3;
     int default_connections_ = 8;
     int total_connection_cap_ = 0;
+    std::chrono::milliseconds schedule_poll_ms_{1000};
+    Schedule schedule_;
+    bool queue_paused_ = false;
 
     std::mutex command_mutex_;
     std::condition_variable cv_;
@@ -898,6 +1058,15 @@ db::DbResult DownloadManager::set_job_rate(db::JobId id, std::uint64_t bytes_per
 
 std::uint64_t DownloadManager::global_rate() const {
     return impl_->global_rate();
+}
+
+db::DbResult DownloadManager::set_queue_paused(bool paused) {
+    return impl_->submit([this, paused] { return impl_->do_set_queue_paused(paused); });
+}
+
+db::DbResult DownloadManager::set_schedule(Schedule schedule) {
+    return impl_->submit(
+        [this, schedule = std::move(schedule)] { return impl_->do_set_schedule(schedule); });
 }
 
 std::optional<JobSnapshot> DownloadManager::snapshot(db::JobId id) const {
