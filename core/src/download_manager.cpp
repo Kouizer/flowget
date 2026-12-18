@@ -1,3 +1,4 @@
+#include <flowget/db/settings_repository.h>
 #include <flowget/download_manager.h>
 #include <flowget/downloader.h>
 #include <flowget/http_client.h>
@@ -17,6 +18,7 @@
 #include <exception>
 #include <functional>
 #include <future>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -81,6 +83,7 @@ struct DownloadManager::Impl {
         std::thread thread;
         std::shared_ptr<std::atomic<bool>> cancel;
         std::shared_ptr<ProgressCounters> counters;
+        std::shared_ptr<RateLimiter> managed_limiter;
         std::uint64_t generation = 0;
     };
 
@@ -99,6 +102,7 @@ struct DownloadManager::Impl {
         max_concurrent_ = std::max(1, options.max_concurrent);
         default_connections_ = std::max(1, options.default_connections);
         total_connection_cap_ = std::max(0, options.total_connection_cap);
+        global_limiter_ = std::make_shared<RateLimiter>(options.global_rate_bps);
         thread_ = std::thread([this] { run_loop(); });
     }
 
@@ -197,6 +201,7 @@ struct DownloadManager::Impl {
                     result = open_and_recover();
                 } catch (...) {
                     running_.store(false);
+                    settings_.reset();
                     repository_.reset();
                 }
                 promise->set_value(std::move(result));
@@ -236,6 +241,40 @@ struct DownloadManager::Impl {
         running_.store(false);
     }
 
+    db::DbResult load_settings() {
+        std::optional<std::int64_t> stored_rate;
+        db::DbResult rate_read =
+            settings_->get_int64(db::settings_keys::kRateGlobalBps, stored_rate);
+        if (!rate_read.ok()) {
+            return rate_read;
+        }
+        if (stored_rate.has_value()) {
+            if (*stored_rate < 0) {
+                return db_error(db::DbErrorCode::corrupt, "stored global rate limit is invalid");
+            }
+            global_limiter_->set_rate(static_cast<std::uint64_t>(*stored_rate));
+        } else {
+            global_limiter_->set_rate(options.global_rate_bps);
+        }
+
+        std::optional<std::int64_t> stored_concurrency;
+        db::DbResult concurrency_read =
+            settings_->get_int64(db::settings_keys::kQueueMaxConcurrent, stored_concurrency);
+        if (!concurrency_read.ok()) {
+            return concurrency_read;
+        }
+        if (stored_concurrency.has_value()) {
+            if (*stored_concurrency < 1 ||
+                *stored_concurrency > static_cast<std::int64_t>(std::numeric_limits<int>::max())) {
+                return db_error(db::DbErrorCode::corrupt, "stored max_concurrent is invalid");
+            }
+            max_concurrent_ = static_cast<int>(*stored_concurrency);
+        } else {
+            max_concurrent_ = std::max(1, options.max_concurrent);
+        }
+        return db::DbResult{};
+    }
+
     db::DbResult open_and_recover() {
         std::unique_ptr<db::DownloadRepository> repository;
         db::DbResult opened = db::DownloadRepository::open(options.db_path, repository);
@@ -243,16 +282,25 @@ struct DownloadManager::Impl {
             return opened;
         }
         repository_ = std::move(repository);
+        settings_ = std::make_unique<db::SettingsRepository>(repository_->connection());
+        db::DbResult loaded = load_settings();
+        if (!loaded.ok()) {
+            settings_.reset();
+            repository_.reset();
+            return loaded;
+        }
         db::RecoveryReport report;
         db::DbResult recovered = repository_->recover_on_startup(now_ms(), report);
         static_cast<void>(report);
         if (!recovered.ok()) {
+            settings_.reset();
             repository_.reset();
             return recovered;
         }
         std::vector<DownloadJob> jobs;
         db::DbResult listed = repository_->list(jobs);
         if (!listed.ok()) {
+            settings_.reset();
             repository_.reset();
             return listed;
         }
@@ -310,6 +358,7 @@ struct DownloadManager::Impl {
             const std::lock_guard lock(command_mutex_);
             completions_.clear();
         }
+        settings_.reset();
         repository_.reset();
         running_.store(false);
     }
@@ -416,6 +465,14 @@ struct DownloadManager::Impl {
             download_options.connections =
                 static_cast<int>(std::min<std::int64_t>(download_options.connections, allowed));
         }
+        // A provider-supplied limiter is kept as-is (S9e seam); otherwise the job gets a child
+        // bucket under the manager's shared global limiter.
+        std::shared_ptr<RateLimiter> managed_limiter;
+        if (!download_options.rate_limiter) {
+            managed_limiter = std::make_shared<RateLimiter>(
+                static_cast<std::uint64_t>(job.rate_limit_bps), global_limiter_);
+            download_options.rate_limiter = managed_limiter;
+        }
 
         const std::int64_t now = now_ms();
         const db::DbResult updated =
@@ -441,6 +498,7 @@ struct DownloadManager::Impl {
         WorkerSlot& slot = workers_[id];
         slot.cancel = cancel;
         slot.counters = counters;
+        slot.managed_limiter = std::move(managed_limiter);
         slot.generation = generation;
         slot.thread = std::thread([this,
                                    id,
@@ -544,6 +602,7 @@ struct DownloadManager::Impl {
         stored.created_at_ms = now;
         stored.updated_at_ms = now;
         stored.error_code = ErrorCode::ok;
+        stored.rate_limit_bps = job.rate_limit_bps;
         {
             const std::lock_guard lock(snapshot_mutex_);
             SnapshotEntry entry;
@@ -664,9 +723,67 @@ struct DownloadManager::Impl {
         if (value < 1) {
             return db_error(db::DbErrorCode::invalid_argument, "max_concurrent must be at least 1");
         }
+        if (!settings_) {
+            return db_error(db::DbErrorCode::internal, "manager is not running");
+        }
+        db::DbResult saved =
+            settings_->set(db::settings_keys::kQueueMaxConcurrent, std::to_string(value));
+        if (!saved.ok()) {
+            return saved;
+        }
         max_concurrent_ = value;
         schedule();
         return db::DbResult{};
+    }
+
+    db::DbResult do_set_global_rate(std::uint64_t bytes_per_second) {
+        if (bytes_per_second >
+            static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+            return db_error(db::DbErrorCode::invalid_argument, "rate limit is too large");
+        }
+        if (!settings_) {
+            return db_error(db::DbErrorCode::internal, "manager is not running");
+        }
+        db::DbResult saved =
+            settings_->set(db::settings_keys::kRateGlobalBps,
+                           std::to_string(static_cast<unsigned long long>(bytes_per_second)));
+        if (!saved.ok()) {
+            return saved;
+        }
+        global_limiter_->set_rate(bytes_per_second);
+        return db::DbResult{};
+    }
+
+    db::DbResult do_set_job_rate(db::JobId id, std::uint64_t bytes_per_second) {
+        if (bytes_per_second >
+            static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+            return db_error(db::DbErrorCode::invalid_argument, "rate limit is too large");
+        }
+        if (!repository_) {
+            return db_error(db::DbErrorCode::internal, "manager is not running");
+        }
+        const std::int64_t now = now_ms();
+        db::DbResult updated = repository_->set_rate_limit(id, bytes_per_second, now);
+        if (!updated.ok()) {
+            return updated;
+        }
+        {
+            const std::lock_guard lock(snapshot_mutex_);
+            const auto it = snapshots_.find(id);
+            if (it != snapshots_.end()) {
+                it->second.job.rate_limit_bps = bytes_per_second;
+                it->second.job.updated_at_ms = now;
+            }
+        }
+        const auto worker = workers_.find(id);
+        if (worker != workers_.end() && worker->second.managed_limiter) {
+            worker->second.managed_limiter->set_rate(bytes_per_second);
+        }
+        return db::DbResult{};
+    }
+
+    std::uint64_t global_rate() const {
+        return global_limiter_->rate();
     }
 
     std::optional<JobSnapshot> snapshot(db::JobId id) const {
@@ -699,6 +816,8 @@ struct DownloadManager::Impl {
 
     ManagerOptions options;
     std::unique_ptr<db::DownloadRepository> repository_;
+    std::unique_ptr<db::SettingsRepository> settings_;
+    std::shared_ptr<RateLimiter> global_limiter_;
 
     std::map<db::JobId, SnapshotEntry> snapshots_;
     mutable std::mutex snapshot_mutex_;
@@ -765,6 +884,20 @@ db::DbResult DownloadManager::remove(db::JobId id, bool delete_files) {
 db::DbResult DownloadManager::set_max_concurrent(int max_concurrent) {
     return impl_->submit(
         [this, max_concurrent] { return impl_->do_set_max_concurrent(max_concurrent); });
+}
+
+db::DbResult DownloadManager::set_global_rate(std::uint64_t bytes_per_second) {
+    return impl_->submit(
+        [this, bytes_per_second] { return impl_->do_set_global_rate(bytes_per_second); });
+}
+
+db::DbResult DownloadManager::set_job_rate(db::JobId id, std::uint64_t bytes_per_second) {
+    return impl_->submit(
+        [this, id, bytes_per_second] { return impl_->do_set_job_rate(id, bytes_per_second); });
+}
+
+std::uint64_t DownloadManager::global_rate() const {
+    return impl_->global_rate();
 }
 
 std::optional<JobSnapshot> DownloadManager::snapshot(db::JobId id) const {

@@ -53,12 +53,20 @@ ALTER TABLE downloads ADD COLUMN error_message TEXT NOT NULL DEFAULT '';
 CREATE INDEX downloads_by_state_priority ON downloads(state, priority DESC, created_at, id);
 )sql";
 
+// Schema v3 (S9d): per-download throttle in bytes per second. Existing rows get 0 (unlimited).
+// Negative values are rejected on every read as corrupt instead of a CHECK, matching the existing
+// state/error validation style.
+constexpr std::string_view kSchemaV3 = R"sql(
+ALTER TABLE downloads ADD COLUMN rate_limit_bps INTEGER NOT NULL DEFAULT 0;
+)sql";
+
 } // namespace
 
 std::span<const Migration> default_migrations() noexcept {
-    static constexpr std::array<Migration, 2> kMigrations{
+    static constexpr std::array<Migration, 3> kMigrations{
         Migration{1, kSchemaV1},
         Migration{2, kSchemaV2},
+        Migration{3, kSchemaV3},
     };
     return kMigrations;
 }

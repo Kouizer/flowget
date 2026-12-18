@@ -66,6 +66,8 @@ struct DownloadJob {
     ErrorCode error_code = ErrorCode::ok;
     // Masked message; only failed/cancelled jobs carry one.
     std::string error_message;
+    // Per-download throttle in bytes per second; 0 means unlimited (schema v3).
+    std::uint64_t rate_limit_bps = 0;
 };
 
 // Input for a new queued job (id/timestamps/state are assigned by the repository).
@@ -73,6 +75,7 @@ struct NewJob {
     std::string url;
     std::string output_path;
     int priority = 0;
+    std::uint64_t rate_limit_bps = 0;
 };
 
 // One state transition inside a batch. Changing to a non-error state requires error_code == ok and

@@ -86,7 +86,7 @@ TEST(Database, FreshDatabaseHasLatestSchemaAndVerifiedPragmas) {
 
     EXPECT_EQ(database->schema_version(),
               flowget::db::latest_schema_version(flowget::db::default_migrations()));
-    EXPECT_EQ(database->schema_version(), 2);
+    EXPECT_EQ(database->schema_version(), 3);
 
     EXPECT_EQ(query_int(*database,
                         "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "
@@ -94,8 +94,8 @@ TEST(Database, FreshDatabaseHasLatestSchemaAndVerifiedPragmas) {
               3);
     EXPECT_EQ(query_int(*database,
                         "SELECT count(*) FROM pragma_table_info('downloads') WHERE name IN "
-                        "('error_code', 'error_message')"),
-              2);
+                        "('error_code', 'error_message', 'rate_limit_bps')"),
+              3);
     EXPECT_EQ(query_int(*database,
                         "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = "
                         "'downloads_by_state_priority'"),
@@ -126,7 +126,7 @@ TEST(Database, ReopeningIsIdempotentAndKeepsData) {
 
     const auto reopened = open_database(path);
     ASSERT_NE(reopened, nullptr);
-    EXPECT_EQ(reopened->schema_version(), 2);
+    EXPECT_EQ(reopened->schema_version(), 3);
     EXPECT_EQ(query_text(*reopened, "SELECT value FROM settings WHERE key = 'kb'"), "20");
     EXPECT_EQ(query_int(*reopened,
                         "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "

@@ -5,6 +5,7 @@
 #include "../resume_sidecar.h"
 
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -17,10 +18,11 @@ namespace {
 
 constexpr const char* kListJobsSql =
     "SELECT id, url, output_path, state, priority, created_at, updated_at, error_code, "
-    "error_message FROM downloads ORDER BY priority DESC, created_at ASC, id ASC";
+    "error_message, rate_limit_bps FROM downloads ORDER BY priority DESC, created_at ASC, id ASC";
 constexpr const char* kListJobsByStateSql =
     "SELECT id, url, output_path, state, priority, created_at, updated_at, error_code, "
-    "error_message FROM downloads WHERE state = ? ORDER BY priority DESC, created_at ASC, id ASC";
+    "error_message, rate_limit_bps FROM downloads WHERE state = ? "
+    "ORDER BY priority DESC, created_at ASC, id ASC";
 
 DbError make_error(DbErrorCode code, std::string message) {
     return DbError{code, 0, std::move(message)};
@@ -99,6 +101,11 @@ DbResult read_job_row(const Statement& statement, DownloadJob& out) {
         return DbResult{corrupt_error("stored job state and error fields disagree")};
     }
     out.error_message = mask_urls_in_text(raw_message);
+    const std::int64_t rate_limit = statement.column_int64(9);
+    if (rate_limit < 0) {
+        return DbResult{corrupt_error("stored job rate limit is invalid")};
+    }
+    out.rate_limit_bps = static_cast<std::uint64_t>(rate_limit);
     return DbResult{};
 }
 
@@ -191,7 +198,7 @@ DbResult load_job(Database& database, JobId id, std::optional<DownloadJob>& out)
     Statement statement;
     DbResult prepared = database.prepare(
         "SELECT id, url, output_path, state, priority, created_at, updated_at, error_code, "
-        "error_message FROM downloads WHERE id = ?",
+        "error_message, rate_limit_bps FROM downloads WHERE id = ?",
         statement);
     if (!prepared.ok()) {
         return prepared;
@@ -279,11 +286,14 @@ DbResult DownloadBatch::enqueue(std::int64_t now_ms, const NewJob& job, JobId& o
     if (job.output_path.empty()) {
         return fail(invalid_argument_error("job output path is empty"));
     }
+    if (job.rate_limit_bps > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+        return fail(invalid_argument_error("job rate limit is too large"));
+    }
 
     Statement insert;
     DbResult prepared = database_->prepare(
         "INSERT INTO downloads (url, output_path, state, priority, created_at, updated_at, "
-        "error_code, error_message) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "error_code, error_message, rate_limit_bps) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         insert);
     if (!prepared.ok()) {
         return fail(prepared.error());
@@ -297,6 +307,8 @@ DbResult DownloadBatch::enqueue(std::int64_t now_ms, const NewJob& job, JobId& o
     bound = bound.ok() ? insert.bind_int64(6, now_ms) : bound;
     bound = bound.ok() ? insert.bind_text(7, "") : bound;
     bound = bound.ok() ? insert.bind_text(8, "") : bound;
+    bound =
+        bound.ok() ? insert.bind_int64(9, static_cast<std::int64_t>(job.rate_limit_bps)) : bound;
     if (!bound.ok()) {
         return fail(bound.error());
     }
@@ -589,6 +601,58 @@ DbResult DownloadRepository::remove(JobId id) {
         return removed;
     }
     return batch.commit();
+}
+
+DbResult
+DownloadRepository::set_rate_limit(JobId id, std::uint64_t rate_limit_bps, std::int64_t now_ms) {
+    if (rate_limit_bps > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+        return DbResult{invalid_argument_error("job rate limit is too large")};
+    }
+    if (!is_open()) {
+        return DbResult{internal_error("repository is not open")};
+    }
+    Transaction transaction;
+    DbResult begun = database_->begin(transaction);
+    if (!begun.ok()) {
+        return begun;
+    }
+    {
+        Statement existing;
+        DbResult prepared = database_->prepare("SELECT id FROM downloads WHERE id = ?", existing);
+        if (!prepared.ok()) {
+            return prepared;
+        }
+        DbResult bound = existing.bind_int64(1, id);
+        if (!bound.ok()) {
+            return bound;
+        }
+        const StepOutcome looked_up = existing.step();
+        if (looked_up == StepOutcome::done) {
+            return DbResult{not_found_error("job was not found")};
+        }
+        if (looked_up == StepOutcome::error) {
+            return DbResult{existing.last_error()};
+        }
+    }
+    {
+        Statement apply;
+        DbResult prepared = database_->prepare(
+            "UPDATE downloads SET rate_limit_bps = ?, updated_at = ? WHERE id = ?", apply);
+        if (!prepared.ok()) {
+            return prepared;
+        }
+        DbResult bound = apply.bind_int64(1, static_cast<std::int64_t>(rate_limit_bps));
+        bound = bound.ok() ? apply.bind_int64(2, now_ms) : bound;
+        bound = bound.ok() ? apply.bind_int64(3, id) : bound;
+        if (!bound.ok()) {
+            return bound;
+        }
+        const StepOutcome updated = apply.step();
+        if (updated != StepOutcome::done) {
+            return DbResult{apply.last_error()};
+        }
+    }
+    return transaction.commit();
 }
 
 DbResult DownloadRepository::recover_on_startup(std::int64_t now_ms, RecoveryReport& report) {

@@ -754,7 +754,7 @@ TEST(DownloadManagerTest, SnapshotsExposeProgressAndDisappearAfterRemove) {
     manager.stop();
 }
 
-TEST(DownloadManagerTest, OptionsProviderFeedsRunnerAndRateLimiterStaysEmpty) {
+TEST(DownloadManagerTest, OptionsProviderFeedsRunnerAndManagerAddsDefaultLimiter) {
     TempDir directory;
     {
         auto provider_calls = std::make_shared<std::atomic<int>>(0);
@@ -793,7 +793,9 @@ TEST(DownloadManagerTest, OptionsProviderFeedsRunnerAndRateLimiterStaysEmpty) {
         EXPECT_EQ(captured[0].output_path, output);
         EXPECT_EQ(captured[0].connections, 5);
         EXPECT_EQ(captured[0].user_agent, "Custom/1");
-        EXPECT_EQ(captured[0].rate_limiter, nullptr);
+        ASSERT_NE(captured[0].rate_limiter, nullptr);
+        EXPECT_EQ(captured[0].rate_limiter->rate(), 0U);
+        EXPECT_TRUE(captured[0].rate_limiter->unlimited());
         manager.stop();
     }
     {
@@ -818,7 +820,9 @@ TEST(DownloadManagerTest, OptionsProviderFeedsRunnerAndRateLimiterStaysEmpty) {
         EXPECT_EQ(captured[0].url, "https://example.test/default");
         EXPECT_EQ(captured[0].output_path, output);
         EXPECT_EQ(captured[0].connections, 6);
-        EXPECT_EQ(captured[0].rate_limiter, nullptr);
+        ASSERT_NE(captured[0].rate_limiter, nullptr);
+        EXPECT_EQ(captured[0].rate_limiter->rate(), 0U);
+        EXPECT_TRUE(captured[0].rate_limiter->unlimited());
         manager.stop();
     }
 }

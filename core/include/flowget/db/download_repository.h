@@ -111,6 +111,9 @@ public:
     DbResult update(const JobUpdate& change);
     DbResult record_result(JobId id, const DownloadSummary& summary, std::int64_t now_ms);
     DbResult remove(JobId id);
+    // Changes the per-download throttle and bumps updated_at in one transaction. A rate that does
+    // not fit SQLite's signed 64-bit integer is invalid_argument; a missing id is not_found.
+    DbResult set_rate_limit(JobId id, std::uint64_t rate_limit_bps, std::int64_t now_ms);
 
     // Startup recovery (S9b): every running job becomes queued in one transaction; queued, paused,
     // completed, failed and cancelled rows keep their state. Sidecars are inspected read-only and

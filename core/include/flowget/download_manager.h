@@ -4,6 +4,7 @@
 #include <flowget/db/download_repository.h>
 #include <flowget/download.h>
 #include <flowget/download_job.h>
+#include <flowget/rate_limiter.h>
 
 #include <atomic>
 #include <cstdint>
@@ -32,6 +33,11 @@ using DownloadRunner = std::function<DownloadSummary(
 
 // S9e seam: builds the engine options for a job when it starts (including a resume/retry start).
 // The manager applies the S9c total-connection budget on top of the returned `connections`.
+//
+// Speed limiter seam: when the returned DownloadOptions::rate_limiter is null, the manager installs
+// a child limiter (job.rate_limit_bps) under its shared global limiter. A provider-supplied limiter
+// is used as-is and is NOT parented under the global limiter or retuned by set_job_rate(); an S9e
+// provider that supplies its own limiter is responsible for any global limits itself.
 using OptionsProvider = std::function<DownloadOptions(const DownloadJob&)>;
 
 // ManagerOptions::now returns Unix milliseconds (UTC), matching the queue schema. An empty
@@ -46,6 +52,9 @@ struct ManagerOptions {
     // min(requested, max(1, cap / (running_jobs_before_start + 1))) connections.
     // Running jobs are never rebalanced or reduced: the budget only limits the next start.
     int total_connection_cap = 0;
+    // 0 means unlimited. Shared by every job as the parent of its per-job limiter. start() prefers
+    // the persisted rate.global_bps setting and uses this value only when the setting is absent.
+    std::uint64_t global_rate_bps = 0;
     OptionsProvider options_provider;
     DownloadRunner runner;
     std::function<std::int64_t()> now;
@@ -63,6 +72,13 @@ struct ManagerOptions {
 //     synchronous from the caller's point of view. The command queue mutex and the snapshot mutex
 //     are leaf locks: no database call, runner invocation, thread join or logging happens while
 //     either is held.
+//   * The manager owns one global RateLimiter and hands each job a child limiter as
+//     DownloadOptions::rate_limiter. Lock hierarchy: manager locks (command/snapshot) are never
+//     held while calling a limiter; the limiter mutex is a leaf. Its own lock order is child ->
+//     parent and a parent never locks a child, so no cycle exists.
+//   * start() loads persisted settings over the same writer connection (rate.global_bps,
+//     queue.max_concurrent). An absent setting falls back to ManagerOptions; a corrupt value fails
+//     start() with DbErrorCode::corrupt.
 //
 // States follow DownloadRepository's transition table. A pause or cancel of a running job sets the
 // engine cancellation flag and waits for the worker to return before writing `paused`/`cancelled`.
@@ -114,7 +130,17 @@ public:
 
     // At least 1. Increasing starts queued jobs immediately; decreasing never interrupts running
     // jobs and simply prevents new starts until the active count drops below the new limit.
+    // The value is persisted (queue.max_concurrent) and loaded by the next start().
     db::DbResult set_max_concurrent(int max_concurrent);
+
+    // Runtime-adjustable speed limits. 0 means unlimited. set_global_rate retunes the shared parent
+    // limiter immediately (all running jobs see it) and persists rate.global_bps; set_job_rate
+    // updates the job row, snapshot and, when the job is running with a manager-created limiter,
+    // its child limiter immediately. A rate above INT64_MAX is invalid_argument. A
+    // provider-supplied limiter is never retuned.
+    db::DbResult set_global_rate(std::uint64_t bytes_per_second);
+    db::DbResult set_job_rate(db::JobId id, std::uint64_t bytes_per_second);
+    [[nodiscard]] std::uint64_t global_rate() const;
 
     // In-memory snapshots in ascending job-id order. `snapshot` returns nullopt for unknown ids.
     [[nodiscard]] std::optional<JobSnapshot> snapshot(db::JobId id) const;

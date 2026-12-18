@@ -368,7 +368,7 @@ Tek görev tanımı: `build/sonraki.md`. Tamamlanınca plan + kanıt `tasks/arch
 - [x] **Adım 2 — `SettingsRepository`:** önce kırmızı testler; ortak `settings` tablosu, API ve anahtar
       sabitleri (`queue.max_concurrent`, `queue.paused`, `rate.global_bps`, `schedule.*`); tek yazıcı
       bağlantısı; batch atomikliği, bozuk tamsayı → `corrupt`, kalıcılık, boş anahtar reddi.
-- [ ] **Adım 3 — Manager hız entegrasyonu + şema v3:** önce kırmızı testler (sahte runner/saat);
+- [x] **Adım 3 — Manager hız entegrasyonu + şema v3:** önce kırmızı testler (sahte runner/saat);
       `ManagerOptions::global_rate_bps`, `rate_limit_bps` (v2→v3 migration, negatif → `corrupt`),
       iş başına child limiter + global parent, `set_global_rate`, `set_job_rate`, `global_rate`,
       `start()` ayarları (rate + `queue.max_concurrent`), sağlayıcı limiter'ına dokunmama,

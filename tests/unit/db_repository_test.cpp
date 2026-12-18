@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -698,6 +699,79 @@ TEST(DownloadRepository, RemoveDeletesJobAndKeepsHistoryWithNullDownloadId) {
     const DbResult missing_again = repository->remove(removed);
     ASSERT_FALSE(missing_again.ok());
     EXPECT_EQ(missing_again.error().code, DbErrorCode::not_found);
+}
+
+TEST(DownloadRepository, RateLimitIsPersistedUpdatedAndValidated) {
+    flowget::test::TempDir directory;
+    const auto repository = open_repository(directory.path() / "queue.db");
+    ASSERT_NE(repository, nullptr);
+
+    NewJob job = make_job("rate");
+    job.rate_limit_bps = 200 * 1024;
+    const JobId id = enqueue_job(*repository, 100, job);
+    const DownloadJob stored = require_job(*repository, id);
+    EXPECT_EQ(stored.rate_limit_bps, 200U * 1024U);
+
+    ASSERT_TRUE(repository->set_rate_limit(id, 300 * 1024, 150).ok());
+    const DownloadJob updated = require_job(*repository, id);
+    EXPECT_EQ(updated.rate_limit_bps, 300U * 1024U);
+    EXPECT_EQ(updated.updated_at_ms, 150);
+
+    const DbResult missing = repository->set_rate_limit(999, 1, 200);
+    ASSERT_FALSE(missing.ok());
+    EXPECT_EQ(missing.error().code, DbErrorCode::not_found);
+
+    const std::uint64_t too_large =
+        static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) + 1U;
+    NewJob huge = make_job("huge-rate");
+    huge.rate_limit_bps = too_large;
+    JobId unused = 0;
+    const DbResult enqueue_huge = repository->enqueue(100, huge, unused);
+    ASSERT_FALSE(enqueue_huge.ok());
+    EXPECT_EQ(enqueue_huge.error().code, DbErrorCode::invalid_argument);
+    const DbResult update_huge = repository->set_rate_limit(id, too_large, 200);
+    ASSERT_FALSE(update_huge.ok());
+    EXPECT_EQ(update_huge.error().code, DbErrorCode::invalid_argument);
+    EXPECT_EQ(require_job(*repository, id).rate_limit_bps, 300U * 1024U);
+}
+
+TEST(DownloadRepository, ReadersRejectNegativeStoredRateLimitAsCorrupt) {
+    flowget::test::TempDir directory;
+    const std::filesystem::path path = directory.path() / "queue.db";
+    const auto repository = open_repository(path);
+    ASSERT_NE(repository, nullptr);
+    const JobId id = enqueue_job(*repository, 100, make_job("negative-rate"));
+
+    std::unique_ptr<Database> raw;
+    ASSERT_TRUE(Database::open(db_to_utf8(path), raw).ok());
+    Statement update;
+    ASSERT_TRUE(raw->prepare("UPDATE downloads SET rate_limit_bps = -1 WHERE id = ?", update).ok());
+    ASSERT_TRUE(update.bind_int64(1, id).ok());
+    ASSERT_EQ(update.step(), StepOutcome::done);
+
+    std::optional<DownloadJob> loaded;
+    const DbResult load_result = repository->load(id, loaded);
+    ASSERT_FALSE(load_result.ok());
+    EXPECT_EQ(load_result.error().code, DbErrorCode::corrupt);
+    EXPECT_FALSE(loaded.has_value());
+
+    std::vector<DownloadJob> listed;
+    const DbResult list_result = repository->list(listed);
+    ASSERT_FALSE(list_result.ok());
+    EXPECT_EQ(list_result.error().code, DbErrorCode::corrupt);
+    EXPECT_TRUE(listed.empty());
+
+    std::vector<DownloadJob> by_state;
+    const DbResult state_result = repository->list_by_state(DownloadState::queued, by_state);
+    ASSERT_FALSE(state_result.ok());
+    EXPECT_EQ(state_result.error().code, DbErrorCode::corrupt);
+    EXPECT_TRUE(by_state.empty());
+
+    std::optional<DownloadJob> free_loaded;
+    const DbResult free_result = flowget::db::load_job(*raw, id, free_loaded);
+    ASSERT_FALSE(free_result.ok());
+    EXPECT_EQ(free_result.error().code, DbErrorCode::corrupt);
+    EXPECT_FALSE(free_loaded.has_value());
 }
 
 } // namespace

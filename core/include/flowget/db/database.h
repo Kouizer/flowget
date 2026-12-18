@@ -84,8 +84,8 @@ struct Migration {
     std::string_view sql;
 };
 
-// The production list. S9a ships v1; S9b appends v2. Tests inject their own lists to simulate an
-// upgrade and to break a migration on purpose.
+// The production list. S9a ships v1, S9b appends v2 and S9d appends v3. Tests inject their own
+// lists to simulate an upgrade and to break a migration on purpose.
 [[nodiscard]] std::span<const Migration> default_migrations() noexcept;
 
 // Highest version in `migrations`; 0 for an empty list.
