@@ -794,3 +794,86 @@ derleme/WSL/test arka planda yoktu; geçici DB dizini koşu sonunda silindi. De�
 altında tek geçişlik commit bu makinede medyan ~0,27 ms, p99 ~0,44 ms; bu bir kabul/red kapısı
 değildir. Ham 1000 örnek `build/s9b_db_commit_latency.csv`, çıktı `build/s9b_debt_step4_measurement.log`
 (commit edilmez).
+
+### S9d ön kayıt — hız doğruluğu ve adillik ölçütleri (2026-12-18, ölçümden ÖNCE)
+
+Bu bölüm `build/sonraki.md` S9d Adım 5 uyarınca **ölçüm kodu yazılmadan önce** yazıldı ve commit'lendi.
+Ölçütler sonuçlar görüldükten sonra değiştirilmez; sağlanmazsa kök neden araştırılır (gerekirse tasarım
+düzeltilir), eşik oynatılmaz. Değerler koddan doğrulandı (lessons 2026-12-14).
+
+**Koddan doğrulanan sabitler.**
+- Dosya boyutu **64 MiB = 67.108.864 bayt**; hız birimi ikili MiB/sn (1 MiB = 1.048.576 bayt).
+  `L ∈ {1, 4, 16}` MiB/s = `{1.048.576; 4.194.304; 16.777.216}` B/s; 2 MiB/s = `2.097.152` B/s;
+  global 16 MiB/s altında 4 eşit payın hedefi **4 MiB/s = 4.194.304 B/s**; RL-C hedefi **8 MiB/s**.
+- `RateLimiter` kodu: kapasite `clamp(rate / 10, 1024, 1.048.576)` (tamsayı bölme; sıfır hızda 0),
+  kova başlangıçta tam kapasite dolu; `try_consume` önce pozitif bakiye arar, sonra baytı düşer
+  (bakiye negatife düşebilir); dolum süreklidir, saniyede `rate` bayt; bekleme
+  `ceil((-tokens + 1) / rate * 1000)` ms. Bu hızlar için kapasiteler: 1 MiB/s → **104.857 B**,
+  4 MiB/s → **419.430 B**, 16 MiB/s → 1.677.721 kırpılır **1.048.576 B**, 2 MiB/s → **209.715 B**.
+  Giriş tamponu `min(256 KiB, max(1 KiB, effective_capacity))`; 1/2/4 MiB/s'de 104.857/209.715/
+  419.430 B, 16 MiB/s'de 256 KiB olur.
+- Yönetici varsayılanları (`ManagerOptions`): `max_concurrent = 3`, `default_connections = 8`,
+  `total_connection_cap = 0`, `global_rate_bps = 0`, `schedule_poll_ms = 1000`, zaman çizelgesi
+  varsayılan kapalı; varsayılan `OptionsProvider` `connections = 8` verir ve `dynamic_split`
+  varsayılanı açıktır. Loopback sunucusu Range + ETag + Accept-Ranges destekler; tek indirme bu
+  nedenle segmentli yoldan geçer, limiter tüm bağlantıların ortak çocuk limitidir. Global limit
+  `start()` sonrası `set_global_rate` ile uygulanır (temiz DB; sınırsız → sınırlı `set_rate`
+  geçişi kovayı yeni kapasiteye doldurur). İndirme-başı limit `NewJob::rate_limit_bps` ile verilir.
+  RL-F/RL-C'de dört işin birlikte başlaması için `set_queue_paused(true)` → 4 enqueue →
+  `set_queue_paused(false)` kullanılır; `max_concurrent = 4`.
+
+**Düzenek (sonuçtan önce sabit).** Windows **Release** (`windows-x64-release`), `FlowGet::core` ve
+üretim `DownloadManager`/`Downloader`/`RateLimiter`/`DownloadRepository` kodu. CLI komutları S9f
+kapsamı dışında olduğu için üretim CLI'sine manager komutu eklenmez; ölçüm, commit edilmeyen geçici
+bir harness (`build/perf/s9d_*`) ile yapılır. Harness yalnız gerçek `Downloader::download` çağrısını
+saran ince bir `DownloadRunner` ile ilerleme zaman damgalarını kaydeder; limiter/motor/yönetici
+üretim kodudur. Her koşu: yeni geçici DB + yeni çıktı yolu, yeni `DownloadManager` (temiz limiter),
+loopback HTTP range sunucusu; işler tamamlanıp `stop()` edildikten sonra çıktı boyutu **tam
+67.108.864 bayt** ve **SHA-256** (kaynak SHA-256 ile eşitlik) doğrulanır; uyuşmazlık koşuyu
+geçersiz kılar. Başarısız iş, yanlış boyut/hash, 2 sn sınırını saran ilerleme örneği eksikliği veya
+sıfır/negatif sabit-durum penceresi koşuyu geçersiz kılar; gerekçe ham günlükte kalır, veri silinmez
+ve hücre 20 geçerli koşuya tamamlanır.
+
+**Zaman ve sabit-durum hızı (tüm RL-G/RL-J/RL-F/RL-C için aynı).** İşin `t0`'ı runner'ın gerçek
+`Downloader::download` çağrısına girdiği `steady_clock` anıdır. İlerleme geri çağrısı her çağrıldığında
+`(zaman, bytes_written)` örneği alınır (motor ilerlemeyi en fazla 100 ms'de bir bildirir; son zorunlu
+tamamlama bildirimi bitirme flush'ını içerdiği için sabit-durum sonu olarak `bytes_written < total`
+olan **son** örnek kullanılır). Sınır noktası `t0 + 2.000 s`: bu andaki bayt sayısı, `t0+2s`'yi
+çevreleyen son önceki ve ilk sonraki örnek arasında doğrusal interpolasyonla bulunur. Sabit-durum hızı
+`hız = (bytes_son − bytes_2s) / (t_son − (t0 + 2.000 s))` bayt/sn'dir. İlk 2 s, başlangıçta dolu
+kovanın kapasitesi (bu hızlarda en çok 1 MiB ≈ 0.06–0.1 s'lik debi) ve istek/DB/başlatma gecikmesi
+nedeniyle ısınma sayılır. Her koşu için oran `r = hız / hedef`; raporda medyan `r`, min–max, medyan
+hız (MiB/s) ve **%95 bootstrap GA** (10.000 yeniden örnekleme, sabit tohum **20261218**, yüzdelik
+yöntemi) verilir.
+
+**RL-G — global doğruluk (1 indirme, global limit, indirme-başı 0).** `L ∈ {1, 4, 16}` MiB/s, her
+hücrede **20 geçerli koşu** (toplam 60). Ölçüt: medyan `r` için `|r − 1| ≤ 0,05` **ve** %95 GA üst
+sınırı `≤ 1,05` → **karşılandı**. Medyan ±%5 içinde ama GA üst sınırı >1,05 → **belirsiz**. Medyan
+±%5 dışında → **karşılanmadı**. GA alt sınırı da tabloda raporlanır; alt sınır <0,95 ise sonuca
+"belirsiz (alt GA <0,95)" notu eklenir (eşik değişmez).
+
+**RL-J — indirme-başı doğruluk (1 indirme, global 0/sınırsız, iş limiti L).** RL-G ile aynı hızlar,
+64 MiB, 20 geçerli koşu/hücre (toplam 60) ve aynı hız/sonuç ölçütü; iş `NewJob::rate_limit_bps = L`
+taşır. Bu, sınırsız global parent altındaki sınırlı çocuk yolunu sınar.
+
+**RL-F — adillik (bilgi amaçlı; geçti/kaldı DEĞİL).** 4 eşzamanlı iş, her biri 64 MiB, global
+**16 MiB/s**, indirme-başı limit **0**; **20 koşu**. Her işin sabit-durum hızı yukarıdaki tanımla
+hesaplanır; normalize pay `p_i = hız_i / 4 MiB/s`. Her koşuda 4 işin `p_i` min–max'ı, tüm 20 koşuda
+(80 örnek) min–max ve medyan; ayrıca toplam hız raporlanır. **Beklenti [0,7; 1,3]**; bu bir
+kabul/red kapısı **değildir**, eşik değiştirilmez. Dışına çıkarsa kök neden araştırılır (limiter
+sırası/kilit yarışı, ısınma, parça borcu, zamanlayıcı) ve sonuç olduğu gibi raporlanır.
+
+**RL-C — çift limit (indirme-başı 2 MiB/s × 4 iş, global 16 MiB/s).** Her iş 64 MiB, toplam hedef
+**≈ 8 MiB/s** (indirme-başı bağlayıcı; 4 × 2 = 8 < 16), **20 geçerli koşu**. Her koşuda dört işin
+sabit-durum hızı ayrı ayrı hesaplanır; tekrar toplam hızı = dört hızın toplamı, oran
+`r = toplam hız / 8 MiB/s`. Ölçüt RL-G/RL-J ile aynı: medyan `|r−1| ≤ 0,05` ve GA üst sınırı
+`≤ 1,05` → **karşılandı**; medyan içeride ama GA üstü >1,05 → **belirsiz**; medyan dışarıda →
+**karşılanmadı**; GA alt sınırı raporlanır.
+
+**Sıra, gürültü ve geçerlilik.** 160 görev (RL-G 60 + RL-J 60 + RL-F 20 + RL-C 20) sabit tohum
+20261218 ile karıştırılmış sırada, serpiştirilmiş koşulur; böylece zamanla makine kayması tek hücreye
+yüklenmez. Ölçüm boyunca derleme, test, WSL, `check_linux` ve `pre-commit` çalıştırılmaz; her koşu
+öncesi/sonrası boş-iş CPU yüzdesi (`GetSystemTimes` farkı, 250 ms) kaydedilir, belirgin yük (>%10)
+şüphesinde ilgili koşu gerekçesiyle tekrarlanır (veri silinmez). Ham CSV/JSON ve günlükler `build/`
+altında tutulur (commit edilmez). Ölçüm sonuçları aynı dosyaya etiketleriyle işlenir; hiçbir hücrenin
+etiketi sonuç görüldükten sonra değiştirilmez.
