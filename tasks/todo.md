@@ -365,7 +365,7 @@ Tek görev tanımı: `build/sonraki.md`. Tamamlanınca plan + kanıt `tasks/arch
       artır/azalt/0↔sınırlı/kırpma, 4 çocuk × 1 parent çok iş parçacıklı gerçek kısa süre sınırı);
       sonra kod; mutasyonlar (a) parent düşümü sil, (b) çocuk boşken parent düş, (c) max yerine çocuk
       dön, (d) `set_rate` kapasite güncelleme — dördü de yakalanıp geri alınacak.
-- [ ] **Adım 2 — `SettingsRepository`:** önce kırmızı testler; ortak `settings` tablosu, API ve anahtar
+- [x] **Adım 2 — `SettingsRepository`:** önce kırmızı testler; ortak `settings` tablosu, API ve anahtar
       sabitleri (`queue.max_concurrent`, `queue.paused`, `rate.global_bps`, `schedule.*`); tek yazıcı
       bağlantısı; batch atomikliği, bozuk tamsayı → `corrupt`, kalıcılık, boş anahtar reddi.
 - [ ] **Adım 3 — Manager hız entegrasyonu + şema v3:** önce kırmızı testler (sahte runner/saat);

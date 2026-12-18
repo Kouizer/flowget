@@ -49,6 +49,7 @@ add_executable(flowget_unit_tests
                unit/db_transaction_test.cpp
                unit/download_job_test.cpp
                unit/db_repository_test.cpp
+               unit/settings_repository_test.cpp
                unit/db_recovery_test.cpp
                unit/db_crash_property_test.cpp
                unit/download_manager_test.cpp

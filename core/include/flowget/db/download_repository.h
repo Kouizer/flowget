@@ -125,6 +125,12 @@ public:
 
     [[nodiscard]] bool is_open() const noexcept;
 
+    // The single writer connection. Sharing it with SettingsRepository on the same (manager) thread
+    // respects ADR-0003: no second writer connection is ever opened. Precondition: is_open().
+    [[nodiscard]] Database& connection() noexcept {
+        return *database_;
+    }
+
     // Prefer open()/open_default(). Public only so make_unique can build the wrapper around an
     // already-opened Database connection.
     explicit DownloadRepository(std::unique_ptr<Database> database) noexcept;

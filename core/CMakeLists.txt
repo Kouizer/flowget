@@ -31,7 +31,8 @@ add_library(
     src/download_manager.cpp
     src/db/database.cpp
     src/db/migrations.cpp
-    src/db/download_repository.cpp)
+    src/db/download_repository.cpp
+    src/db/settings_repository.cpp)
 
 # One interface, one implementation per platform. Keeping the POSIX code out of the Windows build (and
 # vice versa) means a wrong include cannot hide behind an #if that nobody compiles.
