@@ -904,3 +904,27 @@ yok; eşik değiştirilmedi.
 **Analiz notu.** RL-C oranı ön kayıtta tanımlandığı gibi **toplam hız / 8 MiB/s**'dir. Analiz
 betiğinin ilk sürümü yanlışlıkla 2 MiB/s'ye bölüyordu; ham veri değiştirilmeden, ön kayıtlı tanıma
 göre düzeltildi ve tablo yeniden üretildi. Hiçbir ölçüt/eşik sonuç görüldükten sonra değiştirilmedi.
+
+**Sapmalar (sonuç sonrası; ham veri ve eşikler değişmedi).**
+- **RL-F toplam hız tanımı:** İlk analizdeki 16,2574 MiB/s, dört işin **kendi** sabit-durum
+  pencerelerindeki (`[t0_i+2s, t_end_i]`) hızlarının toplamıdır. İşler aynı anda başlasa da (başlangıç
+  farkı ≤0,69 ms) son ilerleme örneklemleri farklı anlarda gelir (bitiş farkı 20 koşuda en çok
+  **1,99 s**); bu nedenle dört farklı pencerenin hızını toplamak tek bir ortak aralığın ortalama
+  toplam hızı değildir ve global 16 MiB/s üst sınırını aşabilir. Aynı ham `s9d_jobs.csv` kullanılarak
+  **ortak duvar-saati penceresi** `[max_i(t0_i+2s), max_i(t_end_i)]` (≈13,85–13,92 s) içinde toplam
+  bayt / ortak süre yeniden hesaplandı (her işin kendi penceresinde sabit hızla aktardığı varsayımıyla;
+  başlangıç farkı ≤0,69 ms olduğundan düzeltme ihmal edilebilir): 20/20 koşu **16 MiB/s altında**,
+  medyan **15,9402 MiB/s** (min 15,8766, max 15,9827; 16'ya göre −%0,37). Ham veride iş başına zaman
+  serisi yoktur; bu yüzden ortak-pencere değeri uç noktalardan türetilmiş bir yaklaşımdır. İş payları
+  (ön kayıtlı tanımla, kendi pencerelerinden) min 0,9672–max 1,1502 ve [0,7;1,3] değerlendirmesi
+  değişmedi; RL-F bilgi amaçlıdır, eşik yoktur. Ham veri değişmedi; hesap betiği/çıktısı commit
+  edilmez (`build/perf/s9d_rlf_common_deviation.log`).
+- **İptal edilen "busy" koşusu:** İlk tam koşu makine meşgulken başlatıldı; ilk görev (task 1, RL-J
+  L=4 rep=15) art arda üç denemede idle CPU >%10 (46,5/24,2; 34,4/59,4; 38,3/19,2) reddedilince
+  sürücü durduruldu. Bu denemeler nihai 162 deneme/günlüğüne dahil değildir ve ham veri silinmedi
+  (`s9d_attempts_aborted_busy.log`, `s9d_measure_aborted_busy.log`); makine sessizken ölçüm baştan
+  koşturuldu.
+- **Boş-iş CPU >%10 kuralı ön kayıtta açıkça "ret" değildi:** Ön kayıt her koşu öncesi/sonrası
+  boş-iş CPU yüzdesinin kaydedildiğini ve "belirgin yük (>%10) şüphesinde ilgili koşunun gerekçesiyle
+  tekrarlanacağını (veri silinmez)" söylüyordu; katı bir ">%10 ise reddet" cümlesi yoktu. Uygulamada
+  >%10 olan iki koşu (10,8 ve 10,1) reddedilip tekrarlandı; bu yorum farkı sapma olarak kaydedilir.
