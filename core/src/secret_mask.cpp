@@ -27,6 +27,13 @@ std::size_t authority_end(std::string_view url, std::size_t authority_start) {
     return found == std::string_view::npos ? url.size() : found;
 }
 
+// Characters that end an embedded URL token in free text. Whitespace and quotes/brackets around a
+// URL in an error line are prose, not part of the address.
+bool ends_url_token(unsigned char character) {
+    return character <= 0x20 || character == '"' || character == '\'' || character == '<' ||
+           character == '>' || character == '`';
+}
+
 } // namespace
 
 bool is_sensitive_header(std::string_view name) {
@@ -57,23 +64,68 @@ std::string mask_url_userinfo(std::string_view url) {
     return masked;
 }
 
+std::string mask_url_query(std::string_view url) {
+    const std::size_t question = url.find('?');
+    if (question == std::string_view::npos) {
+        return std::string{url};
+    }
+    // A '?' after '#' is part of the fragment, not a query.
+    const std::size_t hash = url.find('#');
+    if (hash != std::string_view::npos && hash < question) {
+        return std::string{url};
+    }
+    const std::size_t query_end = hash == std::string_view::npos ? url.size() : hash;
+    if (query_end == question + 1) {
+        return std::string{url};
+    }
+
+    std::string masked;
+    masked.reserve(url.size());
+    masked.append(url.substr(0, question + 1));
+    std::size_t position = question + 1;
+    while (position < query_end) {
+        std::size_t separator = position;
+        while (separator < query_end && url[separator] != '&' && url[separator] != ';') {
+            ++separator;
+        }
+        const std::string_view pair = url.substr(position, separator - position);
+        const std::size_t equals = pair.find('=');
+        if (equals == std::string_view::npos) {
+            masked.append(pair);
+        } else {
+            masked.append(pair.substr(0, equals + 1));
+            masked.append("***");
+        }
+        if (separator < query_end) {
+            masked.push_back(url[separator]);
+            position = separator + 1;
+        } else {
+            position = separator;
+        }
+    }
+    masked.append(url.substr(query_end));
+    return masked;
+}
+
 std::string mask_urls_in_text(std::string_view text) {
-    std::string masked{text};
-    std::size_t search = 0;
-    while (true) {
-        const std::size_t scheme = masked.find("://", search);
-        if (scheme == std::string::npos) {
+    std::string masked;
+    masked.reserve(text.size());
+    std::size_t cursor = 0;
+    while (cursor < text.size()) {
+        const std::size_t scheme = text.find("://", cursor);
+        if (scheme == std::string_view::npos) {
+            masked.append(text.substr(cursor));
             break;
         }
-        const std::size_t authority_start = scheme + 3;
-        const std::size_t end = authority_end(masked, authority_start);
-        const std::size_t at = masked.rfind('@', end);
-        if (at != std::string::npos && at >= authority_start) {
-            masked.replace(authority_start, at + 1 - authority_start, "***@");
-            search = authority_start + 4; // past "***@"
-        } else {
-            search = authority_start;
+        // The scheme name before "://" is copied untouched; the URL token starts at the separator
+        // so the two masking helpers see an ordinary "://..." string.
+        masked.append(text.substr(cursor, scheme - cursor));
+        std::size_t end = scheme;
+        while (end < text.size() && !ends_url_token(static_cast<unsigned char>(text[end]))) {
+            ++end;
         }
+        masked.append(mask_url_query(mask_url_userinfo(text.substr(scheme, end - scheme))));
+        cursor = end;
     }
     return masked;
 }

@@ -274,8 +274,10 @@ int run_probe(const std::vector<std::string>& args) {
         return flowget::cli::exit_code_for(flowget::classify(result));
     }
 
-    // The effective URL can carry userinfo (the request URL did); mask it like every other output.
-    std::printf("url: %s\n", flowget::mask_url_userinfo(result.effective_url).c_str());
+    // The effective URL can carry userinfo or query tokens (the request URL did); mask both like
+    // every other output (S9e).
+    std::printf("url: %s\n",
+                flowget::mask_url_query(flowget::mask_url_userinfo(result.effective_url)).c_str());
     std::printf("status: %ld\n", result.status);
     std::printf("range_support: %s\n", flowget::range_support_name(result.range_support));
     if (result.content_length >= 0) {

@@ -368,8 +368,8 @@ Plan, kanıt, ölçüm tablosu ve sapmalar: [S9d.md](archive/S9d.md).
 
 Plan `build/sonraki.md`; kapanışta `tasks/archive/S9e.md`.
 
-- [ ] Adım 1a: `is_valid_proxy_url` → `core/include/flowget/proxy_url.h` (`flowget::`), CLI onu kullanır; CLI testleri değişmeden geçer.
-- [ ] Adım 1b: `mask_url_query` + `mask_urls_in_text` entegrasyonu (önce kırmızı testler).
+- [x] Adım 1a: `is_valid_proxy_url` → `core/include/flowget/proxy_url.h` (`flowget::`), CLI onu kullanır; CLI testleri değişmeden geçer.
+- [x] Adım 1b: `mask_url_query` + `mask_urls_in_text` entegrasyonu (önce kırmızı testler).
 - [ ] Adım 2: şema v4 (`job_options`, `job_headers`), `JobOptions`/`NewJob::options`, repository doğrulama (başlık enjeksiyonu, yasak başlıklar, proxy, sha256, connections), `load_job_options`, `mask_job_options_for_display`, CASCADE, manager enqueue atomikliği.
 - [ ] Adım 3: genel ayar anahtarları (`net.*`, `retry.*`, `log.*`) + manager API + varsayılan `OptionsProvider` (iş > genel > yerleşik) + bozuk ayarda `start()` reddi.
 - [ ] Adım 4: URL sorgu dizesi maskeleme kararı (ADR-0009) + sidecar seçenek notu `archive/S9e.md` (a uygulanır, b kodu yazılmaz).
