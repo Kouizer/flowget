@@ -1,5 +1,6 @@
 #include <flowget/download.h>
 #include <flowget/download_job.h>
+#include <flowget/secret_mask.h>
 
 #include <string>
 
@@ -95,6 +96,19 @@ DownloadJobResult job_result_from_summary(const DownloadSummary& summary) {
         result.error_message = describe_error(summary);
     }
     return result;
+}
+
+JobOptions mask_job_options_for_display(const JobOptions& options) {
+    JobOptions masked = options;
+    if (masked.proxy.has_value()) {
+        *masked.proxy = mask_url_query(mask_url_userinfo(*masked.proxy));
+    }
+    for (auto& entry : masked.headers) {
+        if (is_sensitive_header(entry.first)) {
+            entry.second = "***";
+        }
+    }
+    return masked;
 }
 
 } // namespace flowget

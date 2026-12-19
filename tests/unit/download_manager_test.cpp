@@ -37,6 +37,7 @@ using flowget::DownloadState;
 using flowget::DownloadSummary;
 using flowget::ErrorCode;
 using flowget::HttpError;
+using flowget::JobOptions;
 using flowget::JobSnapshot;
 using flowget::JobUpdate;
 using flowget::ManagerOptions;
@@ -49,6 +50,7 @@ using flowget::test::cancelled_summary;
 using flowget::test::gated_runner;
 using flowget::test::make_new_job;
 using flowget::test::network_failure_summary;
+using flowget::test::open_repository;
 using flowget::test::path_from_utf8;
 using flowget::test::require_enqueue;
 using flowget::test::require_ok;
@@ -988,6 +990,74 @@ TEST(DownloadManagerTest, StressRandomCommandsStopAndKeepTransitionsValid) {
         ASSERT_NE(snapshot, snapshot_states.end());
         EXPECT_EQ(snapshot->second, job.state);
     }
+}
+
+TEST(DownloadManagerTest, EnqueuePersistsJobOptionsAndRejectsInvalidOnesAtomically) {
+    TempDir directory;
+    const std::filesystem::path path = directory.path() / "options.db";
+    {
+        ManagerOptions options = base_options(path);
+        options.runner = [](const DownloadOptions&,
+                            const flowget::ProgressCallback&,
+                            const std::atomic<bool>*) { return DownloadSummary{}; };
+        DownloadManager manager(std::move(options));
+        require_ok(manager.start());
+
+        NewJob job = make_new_job("with-options", utf8_path(directory.path() / "opts.bin"));
+        job.options.user_agent = "Manager-UA/1";
+        job.options.proxy = "http://proxy.test:8080";
+        job.options.connections = 3;
+        job.options.expected_sha256 = std::string(64, 'b');
+        job.options.headers = {{"X-Token", "abc"}, {"Cookie", "session=1"}};
+        const JobId id = require_enqueue(manager, job);
+        ASSERT_TRUE(wait_state(manager, id, DownloadState::completed));
+        manager.stop();
+    }
+
+    const auto repository = open_repository(path);
+    ASSERT_NE(repository, nullptr);
+    JobOptions loaded;
+    const DbResult loaded_result = repository->load_job_options(1, loaded);
+    ASSERT_TRUE(loaded_result.ok()) << loaded_result.error().message;
+    EXPECT_EQ(loaded.user_agent, "Manager-UA/1");
+    ASSERT_TRUE(loaded.proxy.has_value());
+    EXPECT_EQ(*loaded.proxy, "http://proxy.test:8080");
+    EXPECT_EQ(loaded.connections, 3);
+    EXPECT_EQ(loaded.expected_sha256, std::string(64, 'b'));
+    ASSERT_EQ(loaded.headers.size(), std::size_t{2});
+    EXPECT_EQ(loaded.headers[0].first, "cookie");
+    EXPECT_EQ(loaded.headers[0].second, "session=1");
+    EXPECT_EQ(loaded.headers[1].first, "x-token");
+    EXPECT_EQ(loaded.headers[1].second, "abc");
+
+    // A rejected option set leaves neither a snapshot nor any job/option row behind.
+    const std::filesystem::path invalid_path = directory.path() / "invalid-options.db";
+    {
+        ManagerOptions options = base_options(invalid_path);
+        options.runner = [](const DownloadOptions&,
+                            const flowget::ProgressCallback&,
+                            const std::atomic<bool>*) { return DownloadSummary{}; };
+        DownloadManager manager(std::move(options));
+        require_ok(manager.start());
+        NewJob invalid = make_new_job("bad", utf8_path(directory.path() / "bad.bin"));
+        invalid.options.headers = {{"Content-Length", "5"}};
+        JobId id = 99;
+        const DbResult rejected = manager.enqueue(invalid, id);
+        ASSERT_FALSE(rejected.ok());
+        EXPECT_EQ(rejected.error().code, DbErrorCode::invalid_argument);
+        EXPECT_EQ(id, 0);
+        EXPECT_TRUE(manager.list_snapshots().empty());
+        manager.stop();
+    }
+    const auto empty_repository = open_repository(invalid_path);
+    ASSERT_NE(empty_repository, nullptr);
+    std::vector<DownloadJob> jobs;
+    ASSERT_TRUE(empty_repository->list(jobs).ok());
+    EXPECT_TRUE(jobs.empty());
+    JobOptions missing;
+    const DbResult missing_options = empty_repository->load_job_options(1, missing);
+    ASSERT_FALSE(missing_options.ok());
+    EXPECT_EQ(missing_options.error().code, DbErrorCode::not_found);
 }
 
 } // namespace

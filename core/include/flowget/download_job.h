@@ -7,6 +7,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace flowget {
 
@@ -54,6 +56,23 @@ struct DownloadJobResult {
 
 DownloadJobResult job_result_from_summary(const DownloadSummary& summary);
 
+// Persistent per-job request options (schema v4, S9e). Zero/empty/absent fields mean "not set":
+// the default OptionsProvider falls back to the global setting, then the built-in default.
+// `proxy` follows DownloadOptions::proxy: nullopt = no per-job choice, "" = explicitly disabled,
+// otherwise a validated proxy URL. Header names are case-insensitive; enqueue stores them
+// lowercase with the last spelling of a duplicate winning (same rule as the CLI header map).
+struct JobOptions {
+    std::string user_agent;
+    std::optional<std::string> proxy;
+    int connections = 0;
+    std::string expected_sha256;
+    std::vector<std::pair<std::string, std::string>> headers;
+};
+
+// Returns a copy safe for display: sensitive header values (authorization, cookie, ...) become
+// "***" and the proxy URL has its userinfo and query values masked. The input is left untouched.
+[[nodiscard]] JobOptions mask_job_options_for_display(const JobOptions& options);
+
 // One row of the queue. Timestamps are Unix milliseconds (UTC), matching the schema.
 struct DownloadJob {
     std::int64_t id = 0;
@@ -70,12 +89,14 @@ struct DownloadJob {
     std::uint64_t rate_limit_bps = 0;
 };
 
-// Input for a new queued job (id/timestamps/state are assigned by the repository).
+// Input for a new queued job (id/timestamps/state are assigned by the repository). `options` are
+// validated and written in the same transaction as the job row.
 struct NewJob {
     std::string url;
     std::string output_path;
     int priority = 0;
     std::uint64_t rate_limit_bps = 0;
+    JobOptions options;
 };
 
 // One state transition inside a batch. Changing to a non-error state requires error_code == ok and

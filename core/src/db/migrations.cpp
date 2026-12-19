@@ -60,13 +60,35 @@ constexpr std::string_view kSchemaV3 = R"sql(
 ALTER TABLE downloads ADD COLUMN rate_limit_bps INTEGER NOT NULL DEFAULT 0;
 )sql";
 
+// Schema v4 (S9e): persistent per-job options. `proxy` NULL means "no per-job choice" (fall back
+// to the global setting/environment), '' means "explicitly disabled" and any other value is the
+// proxy URL (DownloadOptions::proxy semantics). Header names are stored lowercase; both tables
+// cascade with the owning job row so a removed job leaves no option data behind.
+constexpr std::string_view kSchemaV4 = R"sql(
+CREATE TABLE job_options (
+    download_id INTEGER PRIMARY KEY REFERENCES downloads(id) ON DELETE CASCADE,
+    user_agent TEXT NOT NULL DEFAULT '',
+    proxy TEXT,
+    connections INTEGER NOT NULL DEFAULT 0 CHECK (connections BETWEEN 0 AND 64),
+    expected_sha256 TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE job_headers (
+    download_id INTEGER NOT NULL REFERENCES downloads(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (download_id, name)
+);
+)sql";
+
 } // namespace
 
 std::span<const Migration> default_migrations() noexcept {
-    static constexpr std::array<Migration, 3> kMigrations{
+    static constexpr std::array<Migration, 4> kMigrations{
         Migration{1, kSchemaV1},
         Migration{2, kSchemaV2},
         Migration{3, kSchemaV3},
+        Migration{4, kSchemaV4},
     };
     return kMigrations;
 }

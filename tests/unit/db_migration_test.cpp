@@ -170,7 +170,7 @@ TEST(Migration, RealMigrationsUpgradeV1RowsToLatestWithoutLoss) {
     const DbResult result = Database::open(to_utf8(path), upgraded);
     ASSERT_TRUE(result.ok()) << result.error().message;
     ASSERT_NE(upgraded, nullptr);
-    EXPECT_EQ(upgraded->schema_version(), 3);
+    EXPECT_EQ(upgraded->schema_version(), 4);
     EXPECT_EQ(query_text(*upgraded, "SELECT url FROM downloads"), "https://example.test/v1");
     EXPECT_EQ(query_text(*upgraded, "SELECT output_path FROM downloads"), "out/v1.bin");
     EXPECT_EQ(query_int(*upgraded, "SELECT state FROM downloads"), 2);
@@ -184,6 +184,61 @@ TEST(Migration, RealMigrationsUpgradeV1RowsToLatestWithoutLoss) {
     EXPECT_EQ(query_int(*upgraded,
                         "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = "
                         "'downloads_by_state_priority'"),
+              1);
+    // v4 adds the per-job option tables; old rows have no option rows and read as defaults.
+    EXPECT_EQ(query_int(*upgraded,
+                        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "
+                        "('job_options', 'job_headers')"),
+              2);
+    EXPECT_EQ(query_int(*upgraded, "SELECT count(*) FROM job_options"), 0);
+    EXPECT_EQ(query_int(*upgraded, "SELECT count(*) FROM job_headers"), 0);
+}
+
+TEST(Migration, RealV4MigrationCreatesJobOptionTablesAndKeepsV3Rows) {
+    flowget::test::TempDir directory;
+    const std::filesystem::path path = directory.path() / "queue.db";
+
+    std::vector<Migration> v1_v3 = first_migrations(3);
+    ASSERT_EQ(v1_v3.size(), std::size_t{3});
+    {
+        std::unique_ptr<Database> database;
+        const DbResult result = Database::open(to_utf8(path), database, options_for(v1_v3));
+        ASSERT_TRUE(result.ok()) << result.error().message;
+        ASSERT_EQ(database->schema_version(), 3);
+        Statement insert;
+        ASSERT_TRUE(database
+                        ->prepare("INSERT INTO downloads (url, output_path, state, priority, "
+                                  "created_at, updated_at, error_code, error_message, "
+                                  "rate_limit_bps) VALUES (?, ?, 2, 4, 21, 23, '', '', 777)",
+                                  insert)
+                        .ok());
+        ASSERT_TRUE(insert.bind_text(1, "https://example.test/v3").ok());
+        ASSERT_TRUE(insert.bind_text(2, "out/v3.bin").ok());
+        ASSERT_EQ(insert.step(), StepOutcome::done);
+    }
+
+    std::unique_ptr<Database> upgraded;
+    const DbResult result = Database::open(to_utf8(path), upgraded);
+    ASSERT_TRUE(result.ok()) << result.error().message;
+    ASSERT_NE(upgraded, nullptr);
+    EXPECT_EQ(upgraded->schema_version(), 4);
+    EXPECT_EQ(query_text(*upgraded, "SELECT url FROM downloads"), "https://example.test/v3");
+    EXPECT_EQ(query_text(*upgraded, "SELECT output_path FROM downloads"), "out/v3.bin");
+    EXPECT_EQ(query_int(*upgraded, "SELECT rate_limit_bps FROM downloads"), 777);
+    EXPECT_EQ(query_int(*upgraded,
+                        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "
+                        "('job_options', 'job_headers')"),
+              2);
+    EXPECT_EQ(query_int(*upgraded, "SELECT count(*) FROM job_options"), 0);
+    EXPECT_EQ(query_int(*upgraded, "SELECT count(*) FROM job_headers"), 0);
+    // Both new tables cascade deletes from downloads. A v3 row has no option row yet.
+    EXPECT_EQ(query_int(*upgraded,
+                        "SELECT count(*) FROM pragma_foreign_key_list('job_options') WHERE "
+                        "\"table\" = 'downloads' AND on_delete = 'CASCADE'"),
+              1);
+    EXPECT_EQ(query_int(*upgraded,
+                        "SELECT count(*) FROM pragma_foreign_key_list('job_headers') WHERE "
+                        "\"table\" = 'downloads' AND on_delete = 'CASCADE'"),
               1);
 }
 
@@ -214,7 +269,7 @@ TEST(Migration, RealV3MigrationAddsZeroRateLimitToV2RowsWithoutLoss) {
     const DbResult result = Database::open(to_utf8(path), upgraded);
     ASSERT_TRUE(result.ok()) << result.error().message;
     ASSERT_NE(upgraded, nullptr);
-    EXPECT_EQ(upgraded->schema_version(), 3);
+    EXPECT_EQ(upgraded->schema_version(), 4);
     EXPECT_EQ(query_text(*upgraded, "SELECT url FROM downloads"), "https://example.test/v2");
     EXPECT_EQ(query_text(*upgraded, "SELECT output_path FROM downloads"), "out/v2.bin");
     EXPECT_EQ(query_int(*upgraded, "SELECT state FROM downloads"), 2);
@@ -235,9 +290,9 @@ TEST(Migration, NewerSchemaIsRejectedBeforeTheFileIsTouched) {
         const DbResult result = Database::open(to_utf8(path), database);
         ASSERT_TRUE(result.ok()) << result.error().message;
         const int latest = flowget::db::latest_schema_version(flowget::db::default_migrations());
-        ASSERT_EQ(latest, 3);
+        ASSERT_EQ(latest, 4);
         // Simulate a database written by a newer FlowGet.
-        ASSERT_TRUE(database->execute("PRAGMA user_version = 4").ok());
+        ASSERT_TRUE(database->execute("PRAGMA user_version = 5").ok());
     }
 
     const std::string before = read_file(path);

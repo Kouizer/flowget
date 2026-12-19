@@ -1,10 +1,12 @@
 #include <flowget/db/download_repository.h>
+#include <flowget/proxy_url.h>
 #include <flowget/secret_mask.h>
 
 #include "../download_util.h"
 #include "../resume_sidecar.h"
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <optional>
 #include <string>
@@ -188,6 +190,139 @@ std::string stored_error_code(DownloadState state, ErrorCode code) {
     return {};
 }
 
+// --- Job option validation (S9e, schema v4) ------------------------------------------------------
+//
+// One validator for write and read: enqueue reports invalid_argument, loading a hand-edited row
+// reports corrupt. Nothing here echoes a header value, proxy credential or user agent in errors.
+constexpr std::size_t kMaxHeaderNameBytes = 128;
+constexpr std::size_t kMaxHeaderValueBytes = 16U * 1024U;
+constexpr std::size_t kMaxJobHeaders = 64;
+constexpr int kMaxJobConnections = 64;
+
+std::string ascii_lowercase(std::string_view text) {
+    std::string lowered;
+    lowered.reserve(text.size());
+    for (const char character : text) {
+        const unsigned char value = static_cast<unsigned char>(character);
+        lowered.push_back(value >= 'A' && value <= 'Z' ? static_cast<char>(value - 'A' + 'a')
+                                                       : character);
+    }
+    return lowered;
+}
+
+bool is_rfc_token_char(unsigned char character) {
+    if ((character >= '0' && character <= '9') || (character >= 'a' && character <= 'z') ||
+        (character >= 'A' && character <= 'Z')) {
+        return true;
+    }
+    switch (character) {
+    case '!':
+    case '#':
+    case '$':
+    case '%':
+    case '&':
+    case '\'':
+    case '*':
+    case '+':
+    case '-':
+    case '.':
+    case '^':
+    case '_':
+    case '`':
+    case '|':
+    case '~':
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool has_forbidden_control(std::string_view value) {
+    return value.find('\r') != std::string_view::npos ||
+           value.find('\n') != std::string_view::npos || value.find('\0') != std::string_view::npos;
+}
+
+bool is_lowercase_sha256(std::string_view text) {
+    if (text.size() != 64) {
+        return false;
+    }
+    for (const char character : text) {
+        if (!((character >= '0' && character <= '9') || (character >= 'a' && character <= 'f'))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool is_engine_managed_header(std::string_view lowered_name) {
+    // Headers set by libcurl or the download engines themselves: curl_common.cpp sets
+    // Accept-Encoding/User-Agent/Range, the engines set If-Range and libcurl frames the request
+    // with Host/Content-Length/Transfer-Encoding. Proxy-Authorization is deliberately allowed: the
+    // transport routes it through CURLOPT_PROXYHEADER only (S8d D2).
+    constexpr std::array<std::string_view, 7> kManagedHeaders = {"host",
+                                                                 "content-length",
+                                                                 "transfer-encoding",
+                                                                 "range",
+                                                                 "if-range",
+                                                                 "accept-encoding",
+                                                                 "user-agent"};
+    return std::ranges::any_of(kManagedHeaders, [lowered_name](std::string_view managed) {
+        return lowered_name == managed;
+    });
+}
+
+// Returns the invalid_argument error and fills `normalized_headers` (lowercase names, last
+// spelling of duplicates wins, insertion order kept) or nullopt when the options are valid.
+std::optional<DbError>
+validate_job_options(const JobOptions& options,
+                     std::vector<std::pair<std::string, std::string>>& normalized_headers) {
+    normalized_headers.clear();
+    if (options.connections < 0 || options.connections > kMaxJobConnections) {
+        return invalid_argument_error("job connections must be between 0 and 64");
+    }
+    if (has_forbidden_control(options.user_agent)) {
+        return invalid_argument_error("job user agent contains a forbidden control character");
+    }
+    if (options.proxy.has_value() && !is_valid_proxy_url(*options.proxy)) {
+        return invalid_argument_error("job proxy URL is invalid");
+    }
+    if (!options.expected_sha256.empty() && !is_lowercase_sha256(options.expected_sha256)) {
+        return invalid_argument_error("job expected SHA-256 must be 64 lowercase hex digits");
+    }
+    for (const auto& [name, value] : options.headers) {
+        if (name.empty() || name.size() > kMaxHeaderNameBytes ||
+            !std::ranges::all_of(name, [](char character) {
+                return is_rfc_token_char(static_cast<unsigned char>(character));
+            })) {
+            return invalid_argument_error("job header name is invalid");
+        }
+        const std::string lowered = ascii_lowercase(name);
+        if (is_engine_managed_header(lowered)) {
+            return invalid_argument_error("job header is managed by the engine");
+        }
+        if (value.size() > kMaxHeaderValueBytes) {
+            return invalid_argument_error("job header value is too long");
+        }
+        if (has_forbidden_control(value)) {
+            return invalid_argument_error(
+                "job header value contains a forbidden control character");
+        }
+        const auto existing = std::ranges::find_if(
+            normalized_headers, [&lowered](const std::pair<std::string, std::string>& entry) {
+                return entry.first == lowered;
+            });
+        if (existing != normalized_headers.end()) {
+            existing->second = value;
+        } else {
+            if (normalized_headers.size() >= kMaxJobHeaders) {
+                return invalid_argument_error("too many job headers");
+            }
+            normalized_headers.emplace_back(lowered, value);
+        }
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
 DbResult load_job(Database& database, JobId id, std::optional<DownloadJob>& out) {
@@ -289,6 +424,12 @@ DbResult DownloadBatch::enqueue(std::int64_t now_ms, const NewJob& job, JobId& o
     if (job.rate_limit_bps > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
         return fail(invalid_argument_error("job rate limit is too large"));
     }
+    std::vector<std::pair<std::string, std::string>> normalized_headers;
+    if (const std::optional<DbError> invalid =
+            validate_job_options(job.options, normalized_headers);
+        invalid.has_value()) {
+        return fail(*invalid);
+    }
 
     Statement insert;
     DbResult prepared = database_->prepare(
@@ -332,6 +473,61 @@ DbResult DownloadBatch::enqueue(std::int64_t now_ms, const NewJob& job, JobId& o
     out_id = last_id.column_int64(0);
     if (out_id <= 0) {
         return fail(internal_error("inserted job id is invalid"));
+    }
+
+    Statement options_insert;
+    prepared = database_->prepare(
+        "INSERT INTO job_options (download_id, user_agent, proxy, connections, expected_sha256) "
+        "VALUES (?, ?, ?, ?, ?)",
+        options_insert);
+    if (!prepared.ok()) {
+        return fail(prepared.error());
+    }
+    bound = options_insert.bind_int64(1, out_id);
+    bound = bound.ok() ? options_insert.bind_text(2, job.options.user_agent) : bound;
+    if (bound.ok()) {
+        if (job.options.proxy.has_value()) {
+            bound = options_insert.bind_text(3, *job.options.proxy);
+        } else {
+            bound = options_insert.bind_null(3);
+        }
+    }
+    bound = bound.ok()
+                ? options_insert.bind_int64(4, static_cast<std::int64_t>(job.options.connections))
+                : bound;
+    bound = bound.ok() ? options_insert.bind_text(5, job.options.expected_sha256) : bound;
+    if (!bound.ok()) {
+        return fail(bound.error());
+    }
+    if (options_insert.step() != StepOutcome::done) {
+        return fail(options_insert.last_error());
+    }
+
+    if (!normalized_headers.empty()) {
+        Statement header_insert;
+        prepared = database_->prepare(
+            "INSERT INTO job_headers (download_id, name, value) VALUES (?, ?, ?)", header_insert);
+        if (!prepared.ok()) {
+            return fail(prepared.error());
+        }
+        for (std::size_t index = 0; index < normalized_headers.size(); ++index) {
+            const auto& [name, value] = normalized_headers[index];
+            DbResult header_bound = header_insert.bind_int64(1, out_id);
+            header_bound = header_bound.ok() ? header_insert.bind_text(2, name) : header_bound;
+            header_bound = header_bound.ok() ? header_insert.bind_text(3, value) : header_bound;
+            if (!header_bound.ok()) {
+                return fail(header_bound.error());
+            }
+            if (header_insert.step() != StepOutcome::done) {
+                return fail(header_insert.last_error());
+            }
+            if (index + 1 < normalized_headers.size()) {
+                DbResult reset = header_insert.reset();
+                if (!reset.ok()) {
+                    return fail(reset.error());
+                }
+            }
+        }
     }
     return DbResult{};
 }
@@ -730,6 +926,78 @@ DbResult DownloadRepository::list_by_state(DownloadState state, std::vector<Down
         return DbResult{internal_error("repository is not open")};
     }
     return list_jobs_in_state(*database_, state, out);
+}
+
+DbResult DownloadRepository::load_job_options(JobId id, JobOptions& out) {
+    out = JobOptions{};
+    if (!is_open()) {
+        return DbResult{internal_error("repository is not open")};
+    }
+    Statement row;
+    DbResult prepared = database_->prepare(
+        "SELECT o.user_agent, o.proxy, o.connections, o.expected_sha256 "
+        "FROM downloads d LEFT JOIN job_options o ON o.download_id = d.id WHERE d.id = ?",
+        row);
+    if (!prepared.ok()) {
+        return prepared;
+    }
+    DbResult bound = row.bind_int64(1, id);
+    if (!bound.ok()) {
+        return bound;
+    }
+    const StepOutcome outcome = row.step();
+    if (outcome == StepOutcome::done) {
+        return DbResult{not_found_error("job was not found")};
+    }
+    if (outcome == StepOutcome::error) {
+        return DbResult{row.last_error()};
+    }
+    if (!row.column_is_null(0)) {
+        out.user_agent = row.column_text(0);
+        if (!row.column_is_null(1)) {
+            out.proxy = row.column_text(1);
+        }
+        const std::int64_t connections = row.column_int64(2);
+        if (connections < 0 || connections > kMaxJobConnections) {
+            out = JobOptions{};
+            return DbResult{corrupt_error("stored job connections are invalid")};
+        }
+        out.connections = static_cast<int>(connections);
+        out.expected_sha256 = row.column_text(3);
+    }
+
+    Statement headers;
+    prepared = database_->prepare(
+        "SELECT name, value FROM job_headers WHERE download_id = ? ORDER BY name ASC", headers);
+    if (!prepared.ok()) {
+        out = JobOptions{};
+        return prepared;
+    }
+    bound = headers.bind_int64(1, id);
+    if (!bound.ok()) {
+        out = JobOptions{};
+        return bound;
+    }
+    while (true) {
+        const StepOutcome header_outcome = headers.step();
+        if (header_outcome == StepOutcome::done) {
+            break;
+        }
+        if (header_outcome == StepOutcome::error) {
+            out = JobOptions{};
+            return DbResult{headers.last_error()};
+        }
+        out.headers.emplace_back(headers.column_text(0), headers.column_text(1));
+    }
+
+    std::vector<std::pair<std::string, std::string>> normalized_headers;
+    if (const std::optional<DbError> invalid = validate_job_options(out, normalized_headers);
+        invalid.has_value()) {
+        out = JobOptions{};
+        return DbResult{corrupt_error(invalid->message)};
+    }
+    out.headers = std::move(normalized_headers);
+    return DbResult{};
 }
 
 bool DownloadRepository::is_open() const noexcept {

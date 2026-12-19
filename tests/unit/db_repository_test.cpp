@@ -10,11 +10,14 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -31,6 +34,7 @@ using flowget::DownloadState;
 using flowget::DownloadSummary;
 using flowget::ErrorCode;
 using flowget::HttpError;
+using flowget::JobOptions;
 using flowget::JobUpdate;
 using flowget::NewJob;
 using flowget::db::Database;
@@ -50,6 +54,16 @@ using flowget::test::require_job;
 
 NewJob make_job(const std::string& name, int priority = 0) {
     return NewJob{"https://example.test/" + name, "out/" + name + ".bin", priority};
+}
+
+std::int64_t scalar_int(Database& database, std::string_view sql) {
+    Statement statement;
+    const DbResult prepared = database.prepare(sql, statement);
+    EXPECT_TRUE(prepared.ok()) << prepared.error().message;
+    if (!prepared.ok() || statement.step() != StepOutcome::row) {
+        return -1;
+    }
+    return statement.column_int64(0);
 }
 
 JobUpdate ok_update(JobId id, DownloadState state, std::int64_t now_ms) {
@@ -772,6 +786,284 @@ TEST(DownloadRepository, ReadersRejectNegativeStoredRateLimitAsCorrupt) {
     ASSERT_FALSE(free_result.ok());
     EXPECT_EQ(free_result.error().code, DbErrorCode::corrupt);
     EXPECT_FALSE(free_loaded.has_value());
+}
+
+TEST(DownloadRepository, EnqueuePersistsJobOptionsAndLoadsThemBack) {
+    flowget::test::TempDir directory;
+    const auto repository = open_repository(directory.path() / "queue.db");
+    ASSERT_NE(repository, nullptr);
+
+    NewJob job = make_job("with-options");
+    job.options.user_agent = "FlowGet-Test/2.0";
+    job.options.proxy = "http://proxy.test:8080";
+    job.options.connections = 12;
+    job.options.expected_sha256 = std::string(64, 'a');
+    job.options.headers = {{"Referer", "https://ref.test/x"},
+                           {"Authorization", "Bearer S3CR3T-xyz"},
+                           {"cookie", "session=S3CR3T-xyz"},
+                           {"X-Custom", "one"}};
+    const JobId id = enqueue_job(*repository, 100, job);
+
+    JobOptions loaded;
+    const DbResult result = repository->load_job_options(id, loaded);
+    ASSERT_TRUE(result.ok()) << result.error().message;
+    EXPECT_EQ(loaded.user_agent, "FlowGet-Test/2.0");
+    ASSERT_TRUE(loaded.proxy.has_value());
+    EXPECT_EQ(*loaded.proxy, "http://proxy.test:8080");
+    EXPECT_EQ(loaded.connections, 12);
+    EXPECT_EQ(loaded.expected_sha256, std::string(64, 'a'));
+    ASSERT_EQ(loaded.headers.size(), std::size_t{4});
+    // Header names are stored lowercase and loaded in name order; values are kept verbatim.
+    EXPECT_EQ(loaded.headers[0].first, "authorization");
+    EXPECT_EQ(loaded.headers[0].second, "Bearer S3CR3T-xyz");
+    EXPECT_EQ(loaded.headers[1].first, "cookie");
+    EXPECT_EQ(loaded.headers[1].second, "session=S3CR3T-xyz");
+    EXPECT_EQ(loaded.headers[2].first, "referer");
+    EXPECT_EQ(loaded.headers[2].second, "https://ref.test/x");
+    EXPECT_EQ(loaded.headers[3].first, "x-custom");
+    EXPECT_EQ(loaded.headers[3].second, "one");
+
+    // A job without option rows (upgraded v3 or defaults) reads as the neutral option set.
+    const JobId plain = enqueue_job(*repository, 100, make_job("plain"));
+    JobOptions defaults;
+    const DbResult defaults_result = repository->load_job_options(plain, defaults);
+    ASSERT_TRUE(defaults_result.ok()) << defaults_result.error().message;
+    EXPECT_EQ(defaults.user_agent, "");
+    EXPECT_FALSE(defaults.proxy.has_value());
+    EXPECT_EQ(defaults.connections, 0);
+    EXPECT_EQ(defaults.expected_sha256, "");
+    EXPECT_TRUE(defaults.headers.empty());
+
+    // Header names are case-insensitive: the last spelling wins, like the CLI header map.
+    NewJob duplicate = make_job("duplicate-header");
+    duplicate.options.headers = {{"X-One", "first"}, {"x-one", "second"}};
+    const JobId duplicate_id = enqueue_job(*repository, 100, duplicate);
+    JobOptions duplicate_loaded;
+    const DbResult duplicate_result = repository->load_job_options(duplicate_id, duplicate_loaded);
+    ASSERT_TRUE(duplicate_result.ok()) << duplicate_result.error().message;
+    ASSERT_EQ(duplicate_loaded.headers.size(), std::size_t{1});
+    EXPECT_EQ(duplicate_loaded.headers[0].first, "x-one");
+    EXPECT_EQ(duplicate_loaded.headers[0].second, "second");
+
+    // An engaged empty proxy means "explicitly disabled" and differs from SQL NULL.
+    NewJob disabled = make_job("proxy-disabled");
+    disabled.options.proxy = std::string{};
+    const JobId disabled_id = enqueue_job(*repository, 100, disabled);
+    JobOptions disabled_loaded;
+    const DbResult disabled_result = repository->load_job_options(disabled_id, disabled_loaded);
+    ASSERT_TRUE(disabled_result.ok()) << disabled_result.error().message;
+    ASSERT_TRUE(disabled_loaded.proxy.has_value());
+    EXPECT_TRUE(disabled_loaded.proxy->empty());
+
+    JobOptions missing;
+    const DbResult missing_result = repository->load_job_options(999, missing);
+    ASSERT_FALSE(missing_result.ok());
+    EXPECT_EQ(missing_result.error().code, DbErrorCode::not_found);
+}
+
+TEST(DownloadRepository, EnqueueRejectsInvalidJobOptionsAtomically) {
+    flowget::test::TempDir directory;
+    const auto repository = open_repository(directory.path() / "queue.db");
+    ASSERT_NE(repository, nullptr);
+
+    struct Case {
+        const char* label;
+        std::function<void(JobOptions&)> mutate;
+    };
+
+    const std::string long_name(129, 'x');
+    const std::string long_value(16 * 1024 + 1, 'v');
+    const std::string nul_value("bad\0value", 9);
+    const std::string nul_agent("bad\0agent", 9);
+    std::vector<std::pair<std::string, std::string>> too_many_headers;
+    for (int index = 0; index <= 64; ++index) {
+        too_many_headers.emplace_back("x-h" + std::to_string(index), "v");
+    }
+    const std::vector<Case> cases = {
+        {"connections-negative", [](JobOptions& o) { o.connections = -1; }},
+        {"connections-too-high", [](JobOptions& o) { o.connections = 65; }},
+        {"ua-crlf", [](JobOptions& o) { o.user_agent = "bad\r\nX-Evil: 1"; }},
+        {"ua-lf", [](JobOptions& o) { o.user_agent = "bad\nvalue"; }},
+        {"ua-nul", [&nul_agent](JobOptions& o) { o.user_agent = nul_agent; }},
+        {"proxy-scheme", [](JobOptions& o) { o.proxy = "ftp://proxy.test:21"; }},
+        {"proxy-no-scheme", [](JobOptions& o) { o.proxy = "127.0.0.1:8080"; }},
+        {"proxy-empty-host", [](JobOptions& o) { o.proxy = "http:///path"; }},
+        {"proxy-socks5-no-host", [](JobOptions& o) { o.proxy = "socks5://"; }},
+        {"sha-short", [](JobOptions& o) { o.expected_sha256 = "abc"; }},
+        {"sha-uppercase", [](JobOptions& o) { o.expected_sha256 = std::string(64, 'A'); }},
+        {"sha-nonhex", [](JobOptions& o) { o.expected_sha256 = std::string(64, 'g'); }},
+        {"header-empty-name", [](JobOptions& o) { o.headers = {{"", "v"}}; }},
+        {"header-space-name", [](JobOptions& o) { o.headers = {{"Bad Name", "v"}}; }},
+        {"header-colon-name", [](JobOptions& o) { o.headers = {{"Bad:Name", "v"}}; }},
+        {"header-long-name", [&long_name](JobOptions& o) { o.headers = {{long_name, "v"}}; }},
+        {"header-value-crlf", [](JobOptions& o) { o.headers = {{"X-A", "a\r\nX-Evil: 1"}}; }},
+        {"header-value-lf", [](JobOptions& o) { o.headers = {{"X-A", "a\nb"}}; }},
+        {"header-value-nul", [&nul_value](JobOptions& o) { o.headers = {{"X-A", nul_value}}; }},
+        {"header-value-too-long",
+         [&long_value](JobOptions& o) { o.headers = {{"X-A", long_value}}; }},
+        {"too-many-headers", [&too_many_headers](JobOptions& o) { o.headers = too_many_headers; }},
+        {"managed-host", [](JobOptions& o) { o.headers = {{"Host", "evil.test"}}; }},
+        {"managed-content-length", [](JobOptions& o) { o.headers = {{"content-length", "5"}}; }},
+        {"managed-transfer-encoding",
+         [](JobOptions& o) { o.headers = {{"Transfer-Encoding", "chunked"}}; }},
+        {"managed-range", [](JobOptions& o) { o.headers = {{"RANGE", "bytes=0-1"}}; }},
+        {"managed-if-range", [](JobOptions& o) { o.headers = {{"If-Range", "etag"}}; }},
+        {"managed-accept-encoding",
+         [](JobOptions& o) { o.headers = {{"Accept-Encoding", "gzip"}}; }},
+        {"managed-user-agent", [](JobOptions& o) { o.headers = {{"User-Agent", "x"}}; }},
+    };
+    for (std::size_t index = 0; index < cases.size(); ++index) {
+        SCOPED_TRACE(cases[index].label);
+        NewJob job = make_job("invalid-" + std::to_string(index));
+        cases[index].mutate(job.options);
+        JobId id = 42;
+        const DbResult result = repository->enqueue(100, job, id);
+        ASSERT_FALSE(result.ok()) << cases[index].label;
+        EXPECT_EQ(result.error().code, DbErrorCode::invalid_argument)
+            << cases[index].label << ": " << result.error().message;
+        EXPECT_EQ(id, 0);
+    }
+
+    Database& raw = repository->connection();
+    EXPECT_EQ(scalar_int(raw, "SELECT count(*) FROM downloads"), 0);
+    EXPECT_EQ(scalar_int(raw, "SELECT count(*) FROM job_options"), 0);
+    EXPECT_EQ(scalar_int(raw, "SELECT count(*) FROM job_headers"), 0);
+
+    // The repository stays usable after rejected batches.
+    const JobId valid = enqueue_job(*repository, 100, make_job("valid-after-invalid"));
+    EXPECT_EQ(require_job(*repository, valid).state, DownloadState::queued);
+}
+
+TEST(DownloadRepository, RemoveCascadesJobOptionsAndHeaders) {
+    flowget::test::TempDir directory;
+    const auto repository = open_repository(directory.path() / "queue.db");
+    ASSERT_NE(repository, nullptr);
+
+    NewJob job = make_job("cascade");
+    job.options.user_agent = "FlowGet-Test/1";
+    job.options.connections = 4;
+    job.options.headers = {{"X-One", "1"}, {"Cookie", "s=1"}, {"X-Two", "2"}};
+    const JobId id = enqueue_job(*repository, 100, job);
+
+    Database& raw = repository->connection();
+    EXPECT_EQ(scalar_int(raw, "SELECT count(*) FROM job_options"), 1);
+    EXPECT_EQ(scalar_int(raw, "SELECT count(*) FROM job_headers"), 3);
+
+    const DbResult removed = repository->remove(id);
+    ASSERT_TRUE(removed.ok()) << removed.error().message;
+    EXPECT_EQ(scalar_int(raw, "SELECT count(*) FROM downloads"), 0);
+    EXPECT_EQ(scalar_int(raw, "SELECT count(*) FROM job_options"), 0);
+    EXPECT_EQ(scalar_int(raw, "SELECT count(*) FROM job_headers"), 0);
+
+    JobOptions options;
+    const DbResult loaded = repository->load_job_options(id, options);
+    ASSERT_FALSE(loaded.ok());
+    EXPECT_EQ(loaded.error().code, DbErrorCode::not_found);
+}
+
+TEST(DownloadRepository, EnqueueManyRollsBackWhenALaterJobHasInvalidOptions) {
+    flowget::test::TempDir directory;
+    const auto repository = open_repository(directory.path() / "queue.db");
+    ASSERT_NE(repository, nullptr);
+
+    NewJob first = make_job("first");
+    first.options.user_agent = "FlowGet-Test/1";
+    first.options.headers = {{"X-One", "1"}};
+    NewJob second = make_job("second");
+    second.options.headers = {{"Host", "evil.test"}};
+    const std::vector<NewJob> jobs = {first, second};
+    std::vector<JobId> ids;
+    const DbResult result = repository->enqueue_many(100, jobs, ids);
+    ASSERT_FALSE(result.ok());
+    EXPECT_EQ(result.error().code, DbErrorCode::invalid_argument);
+    EXPECT_TRUE(ids.empty());
+
+    Database& raw = repository->connection();
+    EXPECT_EQ(scalar_int(raw, "SELECT count(*) FROM downloads"), 0);
+    EXPECT_EQ(scalar_int(raw, "SELECT count(*) FROM job_options"), 0);
+    EXPECT_EQ(scalar_int(raw, "SELECT count(*) FROM job_headers"), 0);
+}
+
+TEST(DownloadRepository, LoadJobOptionsRejectsCorruptStoredValues) {
+    flowget::test::TempDir directory;
+    const auto repository = open_repository(directory.path() / "queue.db");
+    ASSERT_NE(repository, nullptr);
+    Database& raw = repository->connection();
+
+    const JobId bad_sha = enqueue_job(*repository, 100, make_job("bad-sha"));
+    ASSERT_TRUE(raw.execute("UPDATE job_options SET expected_sha256 = 'abc' WHERE download_id = "
+                            "1")
+                    .ok());
+    const JobId bad_proxy = enqueue_job(*repository, 100, make_job("bad-proxy"));
+    ASSERT_TRUE(raw.execute("UPDATE job_options SET proxy = 'ftp://bad.test:21' WHERE download_id "
+                            "= 2")
+                    .ok());
+    const JobId bad_header = enqueue_job(*repository, 100, make_job("bad-header"));
+    {
+        Statement insert;
+        ASSERT_TRUE(
+            raw.prepare("INSERT INTO job_headers (download_id, name, value) VALUES (?, 'x-one', "
+                        "'1')",
+                        insert)
+                .ok());
+        ASSERT_TRUE(insert.bind_int64(1, bad_header).ok());
+        ASSERT_EQ(insert.step(), StepOutcome::done);
+        Statement update;
+        ASSERT_TRUE(
+            raw.prepare("UPDATE job_headers SET value = ? WHERE download_id = ?", update).ok());
+        ASSERT_TRUE(update.bind_text(1, "bad\r\nX-Evil: 1").ok());
+        ASSERT_TRUE(update.bind_int64(2, bad_header).ok());
+        ASSERT_EQ(update.step(), StepOutcome::done);
+    }
+
+    for (const JobId id : {bad_sha, bad_proxy, bad_header}) {
+        JobOptions options;
+        options.user_agent = "stale";
+        const DbResult result = repository->load_job_options(id, options);
+        ASSERT_FALSE(result.ok()) << id;
+        EXPECT_EQ(result.error().code, DbErrorCode::corrupt) << id;
+        // A failed read never surfaces partially loaded options.
+        EXPECT_EQ(options.user_agent, "");
+        EXPECT_TRUE(options.headers.empty());
+    }
+}
+
+TEST(DownloadRepository, V3JobsLoadDefaultOptionsAfterUpgrade) {
+    flowget::test::TempDir directory;
+    const std::filesystem::path path = directory.path() / "queue.db";
+    {
+        const auto all = flowget::db::default_migrations();
+        OpenOptions options;
+        options.migrations = all.first(3);
+        std::unique_ptr<Database> v3;
+        const DbResult opened = Database::open(db_to_utf8(path), v3, options);
+        ASSERT_TRUE(opened.ok()) << opened.error().message;
+        ASSERT_EQ(v3->schema_version(), 3);
+        Statement insert;
+        ASSERT_TRUE(v3->prepare("INSERT INTO downloads (url, output_path, state, priority, "
+                                "created_at, updated_at, error_code, error_message, "
+                                "rate_limit_bps) VALUES ('https://example.test/old', 'old.bin', "
+                                "0, 0, 1, 1, '', '', 1234)",
+                                insert)
+                        .ok());
+        ASSERT_EQ(insert.step(), StepOutcome::done);
+    }
+
+    const auto repository = open_repository(path);
+    ASSERT_NE(repository, nullptr);
+    ASSERT_EQ(repository->connection().schema_version(), 4);
+    const DownloadJob old = require_job(*repository, 1);
+    EXPECT_EQ(old.url, "https://example.test/old");
+    EXPECT_EQ(old.rate_limit_bps, 1234U);
+
+    JobOptions options;
+    const DbResult loaded = repository->load_job_options(1, options);
+    ASSERT_TRUE(loaded.ok()) << loaded.error().message;
+    EXPECT_EQ(options.user_agent, "");
+    EXPECT_FALSE(options.proxy.has_value());
+    EXPECT_EQ(options.connections, 0);
+    EXPECT_EQ(options.expected_sha256, "");
+    EXPECT_TRUE(options.headers.empty());
 }
 
 } // namespace

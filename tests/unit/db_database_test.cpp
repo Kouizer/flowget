@@ -86,12 +86,12 @@ TEST(Database, FreshDatabaseHasLatestSchemaAndVerifiedPragmas) {
 
     EXPECT_EQ(database->schema_version(),
               flowget::db::latest_schema_version(flowget::db::default_migrations()));
-    EXPECT_EQ(database->schema_version(), 3);
+    EXPECT_EQ(database->schema_version(), 4);
 
     EXPECT_EQ(query_int(*database,
                         "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "
-                        "('downloads', 'settings', 'log_events')"),
-              3);
+                        "('downloads', 'settings', 'log_events', 'job_options', 'job_headers')"),
+              5);
     EXPECT_EQ(query_int(*database,
                         "SELECT count(*) FROM pragma_table_info('downloads') WHERE name IN "
                         "('error_code', 'error_message', 'rate_limit_bps')"),
@@ -126,12 +126,12 @@ TEST(Database, ReopeningIsIdempotentAndKeepsData) {
 
     const auto reopened = open_database(path);
     ASSERT_NE(reopened, nullptr);
-    EXPECT_EQ(reopened->schema_version(), 3);
+    EXPECT_EQ(reopened->schema_version(), 4);
     EXPECT_EQ(query_text(*reopened, "SELECT value FROM settings WHERE key = 'kb'"), "20");
     EXPECT_EQ(query_int(*reopened,
                         "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN "
-                        "('downloads', 'settings', 'log_events')"),
-              3);
+                        "('downloads', 'settings', 'log_events', 'job_options', 'job_headers')"),
+              5);
 }
 
 TEST(Database, CorruptFileIsRejectedWithoutCrash) {

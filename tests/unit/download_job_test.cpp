@@ -1,6 +1,7 @@
 #include <flowget/download.h>
 #include <flowget/download_job.h>
 #include <flowget/error.h>
+#include <flowget/secret_mask.h>
 
 #include <array>
 #include <string>
@@ -138,6 +139,49 @@ TEST(DownloadJob, SummaryMappingUsesS8bClassifyAndMasksTheMessage) {
     EXPECT_EQ(hash_failure.state, DownloadState::failed);
     EXPECT_EQ(hash_failure.error_code, ErrorCode::checksum_mismatch);
     EXPECT_EQ(hash_failure.error_message, "checksum mismatch");
+}
+
+TEST(DownloadJob, MaskJobOptionsForDisplayHidesSensitiveHeadersAndProxySecrets) {
+    flowget::JobOptions options;
+    options.user_agent = "FlowGet-Test/1";
+    options.proxy = "http://user:S3CR3T-xyz@proxy.test:8080/path?token=S3CR3T-xyz#frag";
+    options.connections = 4;
+    options.expected_sha256 = std::string(64, 'a');
+    options.headers = {
+        {"authorization", "Bearer S3CR3T-xyz"},
+        {"Cookie", "session=S3CR3T-xyz"},
+        {"Proxy-Authorization", "Basic S3CR3T-xyz"},
+        {"Set-Cookie", "a=S3CR3T-xyz"},
+        {"x-api-key", "S3CR3T-xyz"},
+        {"x-auth-token", "S3CR3T-xyz"},
+        {"Referer", "https://ref.test/page"},
+        {"X-Custom", "visible"},
+    };
+
+    const flowget::JobOptions masked = flowget::mask_job_options_for_display(options);
+    EXPECT_EQ(masked.user_agent, "FlowGet-Test/1");
+    EXPECT_EQ(masked.connections, 4);
+    EXPECT_EQ(masked.expected_sha256, std::string(64, 'a'));
+    ASSERT_TRUE(masked.proxy.has_value());
+    EXPECT_EQ(*masked.proxy, "http://***@proxy.test:8080/path?token=***#frag");
+    ASSERT_EQ(masked.headers.size(), options.headers.size());
+    for (const auto& [name, value] : masked.headers) {
+        if (flowget::is_sensitive_header(name)) {
+            EXPECT_EQ(value, "***") << name;
+        } else {
+            EXPECT_EQ(value.find("S3CR3T-xyz"), std::string::npos) << name;
+        }
+    }
+    EXPECT_EQ(masked.headers[0].second, "***");
+    EXPECT_EQ(masked.headers[7].second, "visible");
+    // The input is not mutated; a proxy without secrets stays readable.
+    EXPECT_EQ(options.headers[0].second, "Bearer S3CR3T-xyz");
+    EXPECT_EQ(*options.proxy, "http://user:S3CR3T-xyz@proxy.test:8080/path?token=S3CR3T-xyz#frag");
+
+    flowget::JobOptions plain;
+    const flowget::JobOptions plain_masked = flowget::mask_job_options_for_display(plain);
+    EXPECT_FALSE(plain_masked.proxy.has_value());
+    EXPECT_TRUE(plain_masked.headers.empty());
 }
 
 } // namespace

@@ -126,6 +126,11 @@ public:
     DbResult list(std::vector<DownloadJob>& out);
     DbResult list_by_state(DownloadState state, std::vector<DownloadJob>& out);
 
+    // Per-job options (schema v4). A job without a job_options row (upgraded v3 rows) loads as
+    // neutral defaults. A missing job is not_found; corrupt stored values (bad hash/proxy/header
+    // injection) are rejected with corrupt and `out` is cleared.
+    DbResult load_job_options(JobId id, JobOptions& out);
+
     [[nodiscard]] bool is_open() const noexcept;
 
     // The single writer connection. Sharing it with SettingsRepository on the same (manager) thread
