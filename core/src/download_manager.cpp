@@ -348,6 +348,24 @@ struct DownloadManager::Impl {
             return db_error(db::DbErrorCode::corrupt, "stored schedule is invalid");
         }
         schedule_ = loaded_schedule;
+
+        // S9e: validate and load the global network/retry and log settings here so a corrupt
+        // stored value rejects start() instead of silently falling back. The log knobs are
+        // consumed by LogRepository in Adım 5; the network settings feed the default provider.
+        db::NetworkSettings loaded_network;
+        db::DbResult network_read = settings_->get_network_settings(loaded_network);
+        if (!network_read.ok()) {
+            return network_read;
+        }
+        db::LogSettings loaded_log;
+        db::DbResult log_read = settings_->get_log_settings(loaded_log);
+        if (!log_read.ok()) {
+            return log_read;
+        }
+        {
+            const std::lock_guard lock(snapshot_mutex_);
+            network_settings_ = std::move(loaded_network);
+        }
         return db::DbResult{};
     }
 
@@ -562,6 +580,56 @@ struct DownloadManager::Impl {
         }
     }
 
+    // S9e default OptionsProvider (used only when no caller options_provider is set). Reads the
+    // per-job options on the manager thread over the shared writer connection and applies
+    // per-job > global > built-in precedence. A failed per-job read leaves the job queued (it is
+    // not started this pass) rather than running with silently wrong options.
+    bool build_default_options(const DownloadJob& job, DownloadOptions& out) {
+        JobOptions job_options;
+        const db::DbResult loaded = repository_->load_job_options(job.id, job_options);
+        if (!loaded.ok()) {
+            return false;
+        }
+        db::NetworkSettings global;
+        {
+            const std::lock_guard lock(snapshot_mutex_);
+            global = network_settings_;
+        }
+        DownloadOptions result;
+        result.url = job.url;
+        result.output_path = job.output_path;
+        if (!job_options.user_agent.empty()) {
+            result.user_agent = job_options.user_agent;
+        } else if (global.user_agent.has_value() && !global.user_agent->empty()) {
+            result.user_agent = *global.user_agent;
+        }
+        // Job proxy: nullopt = no per-job choice (fall through), "" = explicitly disabled, other
+        // = the proxy URL. The global proxy keeps the same three states.
+        result.proxy = job_options.proxy.has_value() ? job_options.proxy : global.proxy;
+        if (job_options.connections != 0) {
+            result.connections = job_options.connections;
+        } else if (global.connections.has_value()) {
+            result.connections = *global.connections;
+        } else {
+            result.connections = default_connections_;
+        }
+        for (const auto& [name, value] : job_options.headers) {
+            result.headers.emplace(name, value);
+        }
+        result.expected_sha256 = job_options.expected_sha256;
+        result.retry.max_consecutive_no_progress_attempts =
+            global.max_no_progress_attempts.value_or(
+                result.retry.max_consecutive_no_progress_attempts);
+        result.retry.base_backoff = std::chrono::milliseconds{
+            global.base_backoff_ms.value_or(static_cast<int>(result.retry.base_backoff.count()))};
+        result.retry.backoff_cap = std::chrono::milliseconds{
+            global.backoff_cap_ms.value_or(static_cast<int>(result.retry.backoff_cap.count()))};
+        result.retry.stall_timeout = std::chrono::milliseconds{
+            global.stall_timeout_ms.value_or(static_cast<int>(result.retry.stall_timeout.count()))};
+        out = std::move(result);
+        return true;
+    }
+
     bool start_job(const DownloadJob& job) {
         if (!repository_) {
             return false;
@@ -569,10 +637,8 @@ struct DownloadManager::Impl {
         DownloadOptions download_options;
         if (options.options_provider) {
             download_options = options.options_provider(job);
-        } else {
-            download_options.url = job.url;
-            download_options.output_path = job.output_path;
-            download_options.connections = default_connections_;
+        } else if (!build_default_options(job, download_options)) {
+            return false;
         }
         download_options.connections = std::max(1, download_options.connections);
         if (total_connection_cap_ > 0) {
@@ -903,6 +969,26 @@ struct DownloadManager::Impl {
         return global_limiter_->rate();
     }
 
+    db::DbResult do_set_network_settings(const db::NetworkSettings& value) {
+        if (!settings_) {
+            return db_error(db::DbErrorCode::internal, "manager is not running");
+        }
+        db::DbResult saved = settings_->set_network_settings(value);
+        if (!saved.ok()) {
+            return saved;
+        }
+        {
+            const std::lock_guard lock(snapshot_mutex_);
+            network_settings_ = value;
+        }
+        return db::DbResult{};
+    }
+
+    db::NetworkSettings network_settings() const {
+        const std::lock_guard lock(snapshot_mutex_);
+        return network_settings_;
+    }
+
     db::DbResult do_set_queue_paused(bool paused) {
         if (!settings_) {
             return db_error(db::DbErrorCode::internal, "manager is not running");
@@ -987,6 +1073,9 @@ struct DownloadManager::Impl {
     std::chrono::milliseconds schedule_poll_ms_{1000};
     Schedule schedule_;
     bool queue_paused_ = false;
+    // Guarded by snapshot_mutex_ (leaf lock): written by load_settings/do_set_network_settings on
+    // the manager thread, read by build_default_options and the public getter.
+    db::NetworkSettings network_settings_;
 
     std::mutex command_mutex_;
     std::condition_variable cv_;
@@ -1066,6 +1155,16 @@ db::DbResult DownloadManager::set_queue_paused(bool paused) {
 
 db::DbResult DownloadManager::set_schedule(Schedule schedule) {
     return impl_->submit([this, schedule] { return impl_->do_set_schedule(schedule); });
+}
+
+db::DbResult DownloadManager::set_network_settings(db::NetworkSettings settings) {
+    return impl_->submit([this, settings = std::move(settings)] {
+        return impl_->do_set_network_settings(settings);
+    });
+}
+
+db::NetworkSettings DownloadManager::network_settings() const {
+    return impl_->network_settings();
 }
 
 std::optional<JobSnapshot> DownloadManager::snapshot(db::JobId id) const {

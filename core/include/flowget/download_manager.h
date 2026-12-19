@@ -2,6 +2,7 @@
 #define FLOWGET_DOWNLOAD_MANAGER_H
 
 #include <flowget/db/download_repository.h>
+#include <flowget/db/settings_repository.h>
 #include <flowget/download.h>
 #include <flowget/download_job.h>
 #include <flowget/rate_limiter.h>
@@ -84,8 +85,9 @@ struct ManagerOptions {
 //     held while calling a limiter; the limiter mutex is a leaf. Its own lock order is child ->
 //     parent and a parent never locks a child, so no cycle exists.
 //   * start() loads persisted settings over the same writer connection (rate.global_bps,
-//     queue.max_concurrent, queue.paused and schedule.*). An absent setting falls back to defaults
-//     or ManagerOptions; a corrupt value fails start() with DbErrorCode::corrupt.
+//     queue.max_concurrent, queue.paused, schedule.*, net.*, retry.*, log.*). An absent setting
+//     falls back to defaults or ManagerOptions; a corrupt value fails start() with
+//     DbErrorCode::corrupt.
 //   * The single manager thread also re-evaluates the schedule on its condition-variable wait
 //     timeout (schedule_poll_ms); no extra polling thread is created. While an enabled schedule is
 //     outside its window, new jobs do not start and running jobs are cancelled, joined and written
@@ -165,6 +167,15 @@ public:
     // are immediately cancelled, joined and returned to queued (sidecars kept); if it allows work
     // now, queued jobs start immediately.
     db::DbResult set_schedule(Schedule schedule);
+
+    // S9e global network/retry defaults. The struct is the complete desired state: present values
+    // are validated (invalid_argument and nothing changes on failure) and persisted with absent
+    // keys erased in one transaction. The default OptionsProvider uses them for jobs that start
+    // afterwards with precedence per-job option > global setting > built-in default; a
+    // caller-supplied options_provider is used as-is and unaffected. `network_settings()` returns
+    // a thread-safe copy of the in-memory state loaded by start() (all fields nullopt before it).
+    db::DbResult set_network_settings(db::NetworkSettings settings);
+    [[nodiscard]] db::NetworkSettings network_settings() const;
 
     // In-memory snapshots in ascending job-id order. `snapshot` returns nullopt for unknown ids.
     [[nodiscard]] std::optional<JobSnapshot> snapshot(db::JobId id) const;

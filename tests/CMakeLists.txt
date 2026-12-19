@@ -55,6 +55,7 @@ add_executable(flowget_unit_tests
                unit/download_manager_test.cpp
                unit/download_manager_rate_test.cpp
                unit/download_manager_schedule_test.cpp
+               unit/download_manager_settings_test.cpp
                unit/schedule_test.cpp
                support/temp_dir.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/get_args.cpp
