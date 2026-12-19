@@ -1,8 +1,9 @@
 #include "probe_args.h"
 
+#include <flowget/proxy_url.h>
+
 #include "arg_values.h"
 #include "help_text.h"
-#include "proxy_arg.h"
 
 #include <cstddef>
 #include <optional>

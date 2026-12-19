@@ -1,12 +1,12 @@
 #include "get_args.h"
 
 #include <flowget/hash_verifier.h>
+#include <flowget/proxy_url.h>
 #include <flowget/segment_planner.h>
 
 #include "arg_values.h"
 #include "get_switch_arg.h"
 #include "help_text.h"
-#include "proxy_arg.h"
 #include "rate_limit_arg.h"
 
 #include <charconv>

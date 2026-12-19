@@ -1,12 +1,12 @@
-#ifndef FLOWGET_CLI_PROXY_ARG_H
-#define FLOWGET_CLI_PROXY_ARG_H
+#ifndef FLOWGET_PROXY_URL_H
+#define FLOWGET_PROXY_URL_H
 
 #include <array>
 #include <string_view>
 
-namespace flowget::cli {
+namespace flowget {
 
-// Validates the value of `get --proxy` / `probe --proxy`.
+// Validates a proxy URL for `get --proxy`, `probe --proxy` and per-job/global settings.
 //
 // The empty string is valid and means "no proxy", which is libcurl's explicit way of ignoring
 // http_proxy, https_proxy and NO_PROXY. Otherwise the value must name a scheme libcurl knows how to
@@ -28,6 +28,6 @@ inline bool is_valid_proxy_url(std::string_view value) {
     return false;
 }
 
-} // namespace flowget::cli
+} // namespace flowget
 
-#endif /* FLOWGET_CLI_PROXY_ARG_H */
+#endif /* FLOWGET_PROXY_URL_H */
