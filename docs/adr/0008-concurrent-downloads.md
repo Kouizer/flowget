@@ -41,6 +41,23 @@ Shared resources are explicit, thread-safe objects:
 Hash verification stays inside the job that produced the file, so it blocks only that job's thread
 (S8e measured ≈0.4 s wall for 512 MiB).
 
+## S9d note — shared hierarchical global rate limiter (2026-12-19)
+
+The global rate limit is one `RateLimiter` parent owned by `DownloadManager` and kept alive by
+`shared_ptr` in every child. Each started job gets its own child limiter (persisted per-job
+`rate_limit_bps`, 0 = unlimited) under that shared parent. If an `OptionsProvider` supplies its own
+limiter it is used as-is and is not re-parented or retuned (S9e seam).
+
+`try_consume` is atomic across child and parent: both limited buckets must have a positive balance
+and only then are both charged; a refusal charges neither. `time_until_available` is the maximum of
+the two waits. Lock order is child → parent (a parent never calls a child) and every limiter mutex
+is a leaf lock: manager locks are never held while calling a limiter. `set_rate` changes rate and
+capacity under the mutex and clamps the balance to the new capacity, so `set_global_rate` affects
+all running jobs immediately and persists `rate.global_bps` (0 is a valid persisted value meaning
+unlimited; only `queue.max_concurrent` rejects 0). `unlimited()` and `effective_capacity()` scan
+the parent chain iteratively so receive-buffer sizing uses `min(child, parent)` and an unlimited
+child under a limited parent still sees the parent's pace.
+
 ## Consequences
 
 - The number of runtime threads is bounded by the global concurrent-download limit, not by the queue

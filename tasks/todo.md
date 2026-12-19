@@ -8,8 +8,8 @@
 > [S8d.md](archive/S8d.md)), S8e tamamlandı (2026-12-13, [S8e.md](archive/S8e.md)),
 > S8f tamamlandı ve **M1 kapandı** (2026-12-13, [S8f.md](archive/S8f.md)); **M2 devam ediyor,
 > S9a tamamlandı** (2026-12-14, [S9a.md](archive/S9a.md)), **S9b tamamlandı** (2026-12-15,
-> [S9b.md](archive/S9b.md)), **S9c tamamlandı** (2026-12-17, [S9c.md](archive/S9c.md)), sıradaki
-> S9d ([S9-plan.md](S9-plan.md)).
+> [S9b.md](archive/S9b.md)), **S9c tamamlandı** (2026-12-17, [S9c.md](archive/S9c.md)), **S9d
+> tamamlandı** (2026-12-19, [S9d.md](archive/S9d.md)), sıradaki S9e ([S9-plan.md](S9-plan.md)).
 > Ayrıntı:
 > [S6-plan.md](S6-plan.md), [S7-plan.md](S7-plan.md),
 > kapanışlar: [S6e.md](archive/S6e.md), [S7a.md](archive/S7a.md), [S7b.md](archive/S7b.md),
@@ -56,6 +56,7 @@
 | S9a | M2 kararları (ADR-0008/0009) + `core/db/` SQLite temeli | **TAMAMLANDI** | [S9a.md](archive/S9a.md) |
 | S9b | `DownloadRepository` + iş modeli + açılış kurtarma + şema v2 | **TAMAMLANDI** | [S9b.md](archive/S9b.md) |
 | S9c | `DownloadManager`: iş parçacığı havuzu, eşzamanlılık/bağlantı bütçesi, duraklat/devam/iptal/sil | **TAMAMLANDI** | [S9c.md](archive/S9c.md) |
+| S9d | Genel + indirme başına hız limiti, zaman çizelgesi, `SettingsRepository` | **TAMAMLANDI** | [S9d.md](archive/S9d.md) |
 | M1 kalan | Test altyapısı + bilinen tuzaklar | **M1 kapandı**; kalanlar M2/M3 listelerinde | [M1-design.md](archive/M1-design.md) |
 | M2–M7 | Kuyruk, UI, eklenti, medya, Android, sürüm | | [roadmap-M2-M7.md](archive/roadmap-M2-M7.md) |
 
@@ -351,45 +352,19 @@ stres testi. Windows `ctest` **3/3** (234,94 s), Linux üç preset **PASSED** (2
 TSan 30/30 flake 0; stres tek koşu 650-692 ms (<2 s); yedi mutantın yedisi yakalandı; 50× koşuda
 yakalanan test runner yarışı düzeltildi (`d97330e`); HTTP/1.1 pin testi kırmızı-önce
 sağlanamadığı için gerekçeli ertelendi. Plan, kanıt ve sapmalar: [S9c.md](archive/S9c.md).
-Sıradaki **S9d** (hız limiti + saat zamanlayıcısı).
+Sıradaki **S9e** (kalıcı ayarlar: proxy/cookie/header/UA + log olayları + maskeleme).
 
-## S9d — global + indirme-başı hız sınırı, zaman çizelgesi, `SettingsRepository` (devam ediyor)
+## S9d — global + indirme-başı hız sınırı, zaman çizelgesi, `SettingsRepository` (TAMAMLANDI 2026-12-19)
 
-Tek görev tanımı: `build/sonraki.md`. Tamamlanınca plan + kanıt `tasks/archive/S9d.md`'ye taşınır.
+`RateLimiter` hiyerarşik hale getirildi (paylaşılan global parent + iş başına child, `set_rate`);
+`DownloadManager` global/indirme-başı limit, kalıcı ayarlar (`SettingsRepository`, şema v3) ve saat
+çizelgesi + kuyruk duraklatma kazandı. Ön-kayıtlı ölçümde RL-G/RL-J/RL-C tüm hücreler **karşılandı**;
+RL-F bilgi amaçlı `[0,7;1,3]` içinde (kendi-pencere toplamı 16,2574; ortak-pencere sapması 15,9402
+MiB/s). Windows `ctest` 3/3, Linux üç preset + tidy **2 ≤ baseline 3** (23,0 dk), tekrarlar
+Windows/ASan/TSan 50×/30×/30× flake 0, `tests/tsan.supp` değişmedi, tmp 0, pre-commit 2× temiz.
+Plan, kanıt, ölçüm tablosu ve sapmalar: [S9d.md](archive/S9d.md).
 
-- [x] **Adım 0 — plan:** S9d adımlarını `tasks/todo.md`'ye yaz (bu bölüm). Tasarımdan sapma yok;
-      `SettingsRepository` yönetici iş parçacığındaki `DownloadRepository` bağlantısını paylaşır
-      (`DownloadRepository::connection()` erişimi + `SettingsRepository(Database&)`), ayrı yazıcı açılmaz.
-- [x] **Adım 1 — `RateLimiter` hiyerarşisi + `set_rate`:** önce kırmızı testler (çift düşüm, biri boşsa
-      hiçbiri, sınırsız çocuk/sınırlı parent ve tersi, `time_until_available` max, `set_rate`
-      artır/azalt/0↔sınırlı/kırpma, 4 çocuk × 1 parent çok iş parçacıklı gerçek kısa süre sınırı);
-      sonra kod; mutasyonlar (a) parent düşümü sil, (b) çocuk boşken parent düş, (c) max yerine çocuk
-      dön, (d) `set_rate` kapasite güncelleme — dördü de yakalanıp geri alınacak.
-- [x] **Adım 2 — `SettingsRepository`:** önce kırmızı testler; ortak `settings` tablosu, API ve anahtar
-      sabitleri (`queue.max_concurrent`, `queue.paused`, `rate.global_bps`, `schedule.*`); tek yazıcı
-      bağlantısı; batch atomikliği, bozuk tamsayı → `corrupt`, kalıcılık, boş anahtar reddi.
-- [x] **Adım 3 — Manager hız entegrasyonu + şema v3:** önce kırmızı testler (sahte runner/saat);
-      `ManagerOptions::global_rate_bps`, `rate_limit_bps` (v2→v3 migration, negatif → `corrupt`),
-      iş başına child limiter + global parent, `set_global_rate`, `set_job_rate`, `global_rate`,
-      `start()` ayarları (rate + `queue.max_concurrent`), sağlayıcı limiter'ına dokunmama,
-      kilit hiyerarşisi yorumları.
-- [x] **Adım 4 — Zaman çizelgesi + kuyruk duraklatma:** `Schedule` (pencere, gece yarısı, gün maskesi,
-      DST notu), `set_queue_paused`, `set_schedule`, `schedule_poll_ms`, tek yönetici iş parçacığında
-      bekleme zaman aşımı; kırmızı-önce testler (dışarıda başlamama, girişte başlama, çıkışta
-      running→queued + sidecar, gece yarısı, gün maskesi, paused çalışanı durdurmaz, yeniden açılışta
-      ayarlar, geçersiz schedule reddi, 1 KiB/s iptal ≤2 s).
-- [x] **Adım 5 - ön-kayıtlı ölçüm:** `tasks/measurements.md`'ye RL-G, RL-J, RL-F, RL-C ölçütlerini
-      uygulamadan önce yaz + commit; ölçüm sonuçları aynı tabloya etiketleriyle. Kanıt:
-      `tasks/measurements.md` "S9d — sonuç"; 160/160 görev kabul, 2 deneme CPU >%10 nedeniyle
-      tekrar; RL-G/RL-J/RL-C tüm hücreler **karşılandı**, RL-F bilgi amaçlı beklenti içinde
-      (min 0,9672–max 1,1502). Ham veri `build/perf/s9d_*` (commit edilmez).
-- [ ] **Adım 6 — kapılar:** Windows build + `ctest` 3/3; `scripts\check_linux.ps1` (linux-x64,
-      ASan/UBSan, TSan, tidy ≤3); tekrarlar (birim 50×, thread/entegrasyon 30× Windows+ASan,
-      TSan 20–30×); `tests/tsan.supp` değişmedi; `tmp ≈ 0`; pre-commit 2× temiz.
-- [ ] **Adım 7 — kapanış:** `tasks/archive/S9d.md`, `tasks/todo.md`, `tasks/S9-plan.md`, ADR-0008
-      notu, `rate_limiter.h` yorumları, `build/ozet.md` ve `build/rapor.txt` (Türkçe, ≤30 satır/bölüm).
-
-## S9 - M2 planı (devam ediyor, sıradaki S9d)
+## S9 - M2 planı (devam ediyor, sıradaki S9e)
 
 M2 dilimleri S9a-S9g; sahibin K1-K4 kararları ve DoD: [S9-plan.md](S9-plan.md).
 S9a: ADR-0008 (eşzamanlı model), ADR-0003 güncellemesi, ADR-0009 (gizli veri) + `core/db/` SQLite

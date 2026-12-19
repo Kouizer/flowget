@@ -33,9 +33,19 @@ Kararlarla çelişen bir şey çıkarsa dur ve sor (AGENTS.md).
 | **S9f** | CLI `queue` komutları + 500 indirmelik sahte-transport benzetimi + çökme kurtarma property testi |
 | **S9g** | 200 indirmelik 8 saatlik soak (RSS artışı <%10, DB tutarlı, tüm hash doğru) + M2 kapanışı |
 
-Durum (2026-12-17): **S9a, S9b ve S9c tamamlandı** (kanıt: [S9a.md](archive/S9a.md),
-[S9b.md](archive/S9b.md), [S9c.md](archive/S9c.md)); sıradaki **S9d** (global + indirme başına
-hız limiti, saat zamanlayıcısı).
+Durum (2026-12-19): **S9a, S9b, S9c ve S9d tamamlandı** (kanıt: [S9a.md](archive/S9a.md),
+[S9b.md](archive/S9b.md), [S9c.md](archive/S9c.md), [S9d.md](archive/S9d.md)); sıradaki **S9e**
+(kalıcı ayarlar: proxy/cookie/başlık/Referer/UA, retry ayarı, log olayları, maskeleme).
+
+S9d notları:
+- **Hız limiti:** Tek paylaşılan global `RateLimiter` parent + iş başına child; `set_rate` çalışma
+  anında etkili; `rate.global_bps = 0` geçerli ve sınırsız (yalnız `queue.max_concurrent = 0`
+  corrupt). Ön-kayıtlı RL-G/RL-J/RL-C ölçütleri karşılandı; RL-F bilgi amaçlı `[0,7;1,3]` içinde.
+- **Ölçüm sapmaları:** RL-F toplam hızı ortak duvar-saati penceresinden 15,9402 MiB/s (kendi
+  pencereleri toplamı 16,2574); idle CPU >%10 "ret" yorumu ve iptal edilen busy koşusu (3 deneme)
+  `tasks/measurements.md` "Sapmalar" bölümünde; ham veri ve eşikler değişmedi.
+- **Ertelenenler:** S9d'den yeni erteleme yok; S9c'den devir dinamik bağlantı yeniden dengeleme ve
+  HTTP/1.1 pin testi M2 listesinde açık.
 
 S9c notları:
 - **Bağlantı bütçesi sınırlaması:** `total_connection_cap` yalnız **yeni başlayan** işin bağlantı
@@ -57,7 +67,8 @@ dosyaların clang-tidy kapsamı → S9a'da yalnız **değerlendirme notu** (uygu
 - [ ] Kuyruk 200 indirme ile 8 saat soak: RSS artışı < %10, DB tutarlı, tüm hash'ler doğru
       (S9g).
 - [ ] Açılışta yarım kalan işler sidecar'dan devam ediyor; rastgele kesme property testi yeşil (S9b/S9f).
-- [ ] Genel/indirme başına hız limiti ±%5 (ön kayıtlı ölçüt, S9d).
+- [x] Genel/indirme başına hız limiti ±%5 (ön kayıtlı ölçüt, S9d: RL-G/RL-J/RL-C karşılandı;
+      RL-F bilgi amaçlı beklenti içinde).
 - [ ] Proxy (HTTP/SOCKS5), cookie jar, başlık, Referer, UA kalıcı ayar olarak çalışıyor; gizli
       değerler loglarda maskeli (S9e).
 - [ ] Kuyruk komutları CLI'dan sürülebiliyor: ekle, duraklat, devam, iptal, sil (S9f).
