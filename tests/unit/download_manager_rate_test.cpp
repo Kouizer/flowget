@@ -197,6 +197,47 @@ TEST(DownloadManagerRate, GlobalRatePersistsAcrossRestartAndDefaultsOnlyWhenAbse
     }
 }
 
+TEST(DownloadManagerRate, ZeroGlobalRatePersistsAndRestartsWithUnlimitedParent) {
+    TempDir directory;
+    const std::filesystem::path path = directory.path() / "zero-rate.db";
+    {
+        ManagerOptions options = base_options(path);
+        options.global_rate_bps = 4096;
+        options.runner = [](const DownloadOptions&,
+                            const flowget::ProgressCallback&,
+                            const std::atomic<bool>*) { return quick_success(); };
+        DownloadManager manager(std::move(options));
+        require_ok(manager.start());
+        EXPECT_EQ(manager.global_rate(), 4096U);
+        require_ok(manager.set_global_rate(0));
+        EXPECT_EQ(manager.global_rate(), 0U);
+        manager.stop();
+    }
+    {
+        auto stats = std::make_shared<RunnerStats>();
+        auto gate = std::make_shared<RunnerGate>();
+        ManagerOptions options = base_options(path);
+        options.global_rate_bps = 111; // persisted 0 ("unlimited") must win and stay valid
+        options.runner = gated_runner(stats, gate);
+        DownloadManager manager(std::move(options));
+        require_ok(manager.start());
+        EXPECT_EQ(manager.global_rate(), 0U);
+
+        const JobId id = require_enqueue(
+            manager, make_new_job("zero", utf8_path(directory.path() / "zero.bin")));
+        ASSERT_TRUE(wait_until([&] { return stats->started_count() == 1; }));
+        const auto calls = stats->calls();
+        ASSERT_EQ(calls.size(), std::size_t{1});
+        ASSERT_NE(calls[0].rate_limiter, nullptr);
+        EXPECT_TRUE(calls[0].rate_limiter->unlimited());
+        EXPECT_EQ(calls[0].rate_limiter->rate(), 0U);
+
+        gate->permit(1);
+        ASSERT_TRUE(wait_state(manager, id, DownloadState::completed));
+        manager.stop();
+    }
+}
+
 TEST(DownloadManagerRate, MaxConcurrentPersistsAndStartPrefersTheStoredValue) {
     TempDir directory;
     const std::filesystem::path path = directory.path() / "concurrency.db";
