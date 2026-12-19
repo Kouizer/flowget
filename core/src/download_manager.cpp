@@ -1065,8 +1065,7 @@ db::DbResult DownloadManager::set_queue_paused(bool paused) {
 }
 
 db::DbResult DownloadManager::set_schedule(Schedule schedule) {
-    return impl_->submit(
-        [this, schedule = std::move(schedule)] { return impl_->do_set_schedule(schedule); });
+    return impl_->submit([this, schedule] { return impl_->do_set_schedule(schedule); });
 }
 
 std::optional<JobSnapshot> DownloadManager::snapshot(db::JobId id) const {

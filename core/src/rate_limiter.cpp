@@ -32,12 +32,22 @@ RateLimiter::RateLimiter(std::uint64_t bytes_per_second,
       parent_(std::move(parent)) {}
 
 bool RateLimiter::unlimited() const {
-    const std::lock_guard<std::mutex> guard(mutex_);
-    if (rate_ != 0) {
-        return false;
+    const RateLimiter* node = this;
+    std::unique_lock<std::mutex> lock(node->mutex_);
+    while (true) {
+        if (node->rate_ != 0) {
+            return false;
+        }
+        const RateLimiter* parent = node->parent_.get();
+        if (parent == nullptr) {
+            return true;
+        }
+        // Lock order child -> parent; release the child before moving up the chain.
+        std::unique_lock<std::mutex> parent_lock(parent->mutex_);
+        lock.unlock();
+        node = parent;
+        lock = std::move(parent_lock);
     }
-    // Lock order child -> parent; the parent never calls back into the child.
-    return !parent_ || parent_->unlimited();
 }
 
 std::uint64_t RateLimiter::rate() const {
@@ -51,15 +61,23 @@ std::int64_t RateLimiter::capacity() const {
 }
 
 std::int64_t RateLimiter::effective_capacity() const {
-    const std::lock_guard<std::mutex> guard(mutex_);
-    if (rate_ == 0) {
-        return parent_ ? parent_->effective_capacity() : 0;
+    const RateLimiter* node = this;
+    std::unique_lock<std::mutex> lock(node->mutex_);
+    std::int64_t result = 0;
+    while (true) {
+        if (node->rate_ != 0) {
+            result = result == 0 ? node->capacity_ : std::min(result, node->capacity_);
+        }
+        const RateLimiter* parent = node->parent_.get();
+        if (parent == nullptr) {
+            return result;
+        }
+        // Lock order child -> parent; release the child before moving up the chain.
+        std::unique_lock<std::mutex> parent_lock(parent->mutex_);
+        lock.unlock();
+        node = parent;
+        lock = std::move(parent_lock);
     }
-    const std::int64_t parent_capacity = parent_ ? parent_->effective_capacity() : 0;
-    if (parent_capacity == 0) {
-        return capacity_;
-    }
-    return std::min(capacity_, parent_capacity);
 }
 
 void RateLimiter::set_rate(std::uint64_t bytes_per_second) {
