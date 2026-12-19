@@ -414,9 +414,13 @@ TEST(RateLimiter, SetRateSwitchesBetweenUnlimitedAndLimited) {
 // TSan exercises this: four engine-like threads consume from four children that share one global
 // parent. The structural bound is the parent's own bucket budget (capacity + rate * elapsed) with
 // a 5% clock/measurement margin; children are ten times faster so only the parent can bind.
+// Each attempt consumes a 1 KiB chunk instead of one byte: the bound is expressed in bytes, and
+// under TSan's per-call instrumentation a 1-byte spin loop could not drain half the capacity in
+// the fixed 200 ms window on a busy host (S9d gate flake).
 TEST(RateLimiter, FourChildrenShareOneParentBudget) {
     constexpr std::uint64_t kParentRate = 1024 * 1024; // 1 MiB/s
     constexpr auto kRunFor = 200ms;
+    constexpr std::uint64_t kChunk = 1024;
     auto parent = std::make_shared<RateLimiter>(kParentRate);
     std::array<std::shared_ptr<RateLimiter>, 4> children;
     for (auto& child : children) {
@@ -433,8 +437,8 @@ TEST(RateLimiter, FourChildrenShareOneParentBudget) {
             }
             std::uint64_t local = 0;
             while (!stop.load(std::memory_order_relaxed)) {
-                if (child->try_consume(1)) {
-                    ++local;
+                if (child->try_consume(kChunk)) {
+                    local += kChunk;
                 }
             }
             accepted.fetch_add(local, std::memory_order_relaxed);
