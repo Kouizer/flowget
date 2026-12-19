@@ -364,6 +364,20 @@ MiB/s). Windows `ctest` 3/3, Linux üç preset + tidy **2 ≤ baseline 3** (23,0
 Windows/ASan/TSan 50×/30×/30× flake 0, `tests/tsan.supp` değişmedi, tmp 0, pre-commit 2× temiz.
 Plan, kanıt, ölçüm tablosu ve sapmalar: [S9d.md](archive/S9d.md).
 
+## S9e — kalıcı iş seçenekleri, ağ/retry ayarları, log olayları, sorgu maskeleme, proxy doğrulaması
+
+Plan `build/sonraki.md`; kapanışta `tasks/archive/S9e.md`.
+
+- [ ] Adım 1a: `is_valid_proxy_url` → `core/include/flowget/proxy_url.h` (`flowget::`), CLI onu kullanır; CLI testleri değişmeden geçer.
+- [ ] Adım 1b: `mask_url_query` + `mask_urls_in_text` entegrasyonu (önce kırmızı testler).
+- [ ] Adım 2: şema v4 (`job_options`, `job_headers`), `JobOptions`/`NewJob::options`, repository doğrulama (başlık enjeksiyonu, yasak başlıklar, proxy, sha256, connections), `load_job_options`, `mask_job_options_for_display`, CASCADE, manager enqueue atomikliği.
+- [ ] Adım 3: genel ayar anahtarları (`net.*`, `retry.*`, `log.*`) + manager API + varsayılan `OptionsProvider` (iş > genel > yerleşik) + bozuk ayarda `start()` reddi.
+- [ ] Adım 4: URL sorgu dizesi maskeleme kararı (ADR-0009) + sidecar seçenek notu `archive/S9e.md` (a uygulanır, b kodu yazılmaz).
+- [ ] Adım 5: `LogRepository` (seviye, maskeleme, kırpma, döndürme, `list`), manager olayları, bilgi amaçlı ölçüm (`measurements.md` S9e-LOG).
+- [ ] Adım 6: sahte proxy testleri: HTTP proxy (mutlak URI + Proxy-Authorization), HTTPS-CONNECT, SOCKS5 (user/pass, socks5h), sızıntı testi (`S3CR3T-xyz` hiçbir yerde yok), `https://` proxy / socks4 kabul.
+- [ ] Adım 7: kapılar — Windows build+ctest 3/3, `check_linux.ps1` (debug/ASan/TSan, tidy ≤ 3), tekrarlar (birim 50×, thread/entegrasyon 30×, TSan 20–30×), `tsan.supp` değişmedi, tmp ≈ 0, pre-commit 2× temiz.
+- [ ] Adım 8: kapanış — `tasks/archive/S9e.md`, `todo.md` + `S9-plan.md`, ADR-0009 notu, README kanıtlı cümle + HTTPS-CONNECT sınırı, `build/ozet.md` / `rapor.txt`.
+
 ## S9 - M2 planı (devam ediyor, sıradaki S9e)
 
 M2 dilimleri S9a-S9g; sahibin K1-K4 kararları ve DoD: [S9-plan.md](S9-plan.md).
