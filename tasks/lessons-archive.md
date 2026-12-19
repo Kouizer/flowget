@@ -1225,3 +1225,20 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: testlerde "başladı" sayacını dosya/durum hazır olma sinyali olarak
   kullanacaksan, sayaç kurulumun (hook/fixture) **tamamlanmasından sonra** artmalı. Yeni çok
   iş parçacıklı test dikişlerinde hook'u `begin`/kayıt öncesine koy; 50× tekrar koş.
+
+### 2026-12-19 — RateLimiter TSan testi 1 baytlık çağrı yağmuruyla sabit sürede alt eşiği kaçırdı
+
+- Belirti: S9d son Linux kapısı `linux-x64-tsan` altında `RateLimiter.FourChildrenShareOneParentBudget`
+  düştü (`build/s9d_gate_linux_final.log`): `accepted` 27.254 bayt, beklenen alt sınır
+  `parent->capacity()/2` = 52.428 bayt; önceki koşuda ve Windows/ASan'da yeşildi (flake).
+- Kök neden: test 4 işçi + gözlemci parçacığıyla 200 ms gerçek sürede `try_consume(1)` çağrılarını
+  döndürüyordu; TSan'ın çağrı başına izleme maliyeti ve kilit çekişmesi altında 200 ms içinde
+  yapılan 1 baytlık deneme sayısı, kovanın başlangıç kapasitesinin yarısını (52 bin çağrı) tüketmeye
+  yetmedi. Üretim kodu doğruydu; testin bayt bütçesi ölçüsü çağrı sayısına bağlı kalmıştı.
+- Düzeltme: işçiler `try_consume(kChunk)` ile 1 KiB tüketip `accepted`'a bayt ekler; sayısal
+  sınırlar (`capacity/2` alt, `capacity + rate*elapsed*1.05` üst) değişmedi, yalnız çağrı başına
+  bayt 1'den 1024'e çıktı. Kanıt: `linux-x64-tsan` odaklı **50/50** geçti
+  (`build/s9d_tsan_quick.log`); tam Linux kapısı yeniden koşulacak.
+- Tekrarını önleyen kontrol: TSan altında gerçek zamanlı bütçe testlerinde 1 baytlık sıkı döngü
+  yerine anlamlı parça boyu kullan (bayt cinsinden iddia aynı kalır); ilgili testi TSan'da 50×
+  tekrarla ve son kod üzerinde `scripts\check_linux.ps1` yeşilini gör.

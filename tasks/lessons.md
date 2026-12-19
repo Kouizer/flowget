@@ -267,3 +267,7 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
   `PauseRunningKeepsSidecarAndResumeStartsAgain` sayaç artınca sidecar dosyasını hemen bekliyordu
   ve 50× Windows koşusunun 1'inde dosya henüz yazılmamışken düştü. Kontrol: "başladı" sayacı
   kurulum hook'u tamamlandıktan sonra artmalı; 50× tekrar nadir yarışları yakalar.
+- **2026-12-19 - RateLimiter TSan bütçe testi 1 baytlık yağmurla alt eşiği kaçırdı (flake):**
+  `FourChildrenShareOneParentBudget` 200 ms'de `try_consume(1)` ile TSan altında 27.254 < 52.428
+  bayt kaldı; üretim doğru, test çağrı sayısına bağlıydı. 1 KiB parça kullan (bayt sınırları aynı);
+  TSan'da 50× + tam `check_linux.ps1` yeşili kontrol et.
