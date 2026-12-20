@@ -372,7 +372,7 @@ Plan `build/sonraki.md`; kapanışta `tasks/archive/S9e.md`.
 - [x] Adım 1b: `mask_url_query` + `mask_urls_in_text` entegrasyonu (önce kırmızı testler).
 - [x] Adım 2: şema v4 (`job_options`, `job_headers`), `JobOptions`/`NewJob::options`, repository doğrulama (başlık enjeksiyonu, yasak başlıklar, proxy, sha256, connections), `load_job_options`, `mask_job_options_for_display`, CASCADE, manager enqueue atomikliği.
 - [x] Adım 3: genel ayar anahtarları (`net.*`, `retry.*`, `log.*`) + manager API + varsayılan `OptionsProvider` (iş > genel > yerleşik) + bozuk ayarda `start()` reddi.
-- [ ] Adım 4: URL sorgu dizesi maskeleme kararı (ADR-0009) + sidecar seçenek notu `archive/S9e.md` (a uygulanır, b kodu yazılmaz).
+- [x] Adım 4: URL sorgu dizesi maskeleme kararı (ADR-0009) + sidecar seçenek notu `archive/S9e.md` (a uygulanır, b kodu yazılmaz).
 - [ ] Adım 5: `LogRepository` (seviye, maskeleme, kırpma, döndürme, `list`), manager olayları, bilgi amaçlı ölçüm (`measurements.md` S9e-LOG).
 - [ ] Adım 6: sahte proxy testleri: HTTP proxy (mutlak URI + Proxy-Authorization), HTTPS-CONNECT, SOCKS5 (user/pass, socks5h), sızıntı testi (`S3CR3T-xyz` hiçbir yerde yok), `https://` proxy / socks4 kabul.
 - [ ] Adım 7: kapılar — Windows build+ctest 3/3, `check_linux.ps1` (debug/ASan/TSan, tidy ≤ 3), tekrarlar (birim 50×, thread/entegrasyon 30×, TSan 20–30×), `tsan.supp` değişmedi, tmp ≈ 0, pre-commit 2× temiz.
