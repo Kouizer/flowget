@@ -928,3 +928,31 @@ göre düzeltildi ve tablo yeniden üretildi. Hiçbir ölçüt/eşik sonuç gör
   boş-iş CPU yüzdesinin kaydedildiğini ve "belirgin yük (>%10) şüphesinde ilgili koşunun gerekçesiyle
   tekrarlanacağını (veri silinmez)" söylüyordu; katı bir ">%10 ise reddet" cümlesi yoktu. Uygulamada
   >%10 olan iki koşu (10,8 ve 10,1) reddedilip tekrarlandı; bu yorum farkı sapma olarak kaydedilir.
+
+### S9e-LOG - sonuç (2026-12-20, Windows Release, geçici dizin)
+
+**Soru.** Olay başına yazma maliyeti (medyan/p95) ve 500 işlik toplu enqueue'da olayların toplam
+süreye etkisi. **Bilgi amaçlı; eşik yok** (sonuç bir kabul/red kapısı değildir).
+
+**Yöntem.** `windows-x64-release`, geçici dizinde yeni DB (`PRAGMA journal_mode=WAL`,
+`synchronous=FULL` doğrulanmış). (1) Tek iş enqueue edilip `LogRepository` varsayılan ayarlarla
+(info, 10.000) oluşturulur; 1000 kez `append` çağrısı ölçülür (her çağrı kendi transaction'ı,
+COMMIT dahil). Yüzdelikler en-yakın sıra (`ceil(p*n)`), n=1000. (2) `DownloadManager` ile kuyruk
+duraklatılıp 500 iş `enqueue` edilir; olay yazımı açık (log.level=info) ve kapalı (log.level=error,
+info olayları yazılmadan döner) 3'er kez dönüşümlü, her koşu yeni DB'de; yalnız 500 enqueue döngüsü
+ölçülür. Tek koşu, sessiz makinede, başka derleme/WSL/test yokken.
+
+| Metrik | n | min | medyan | p95 | p99 | max | ortalama |
+|---|---|---|---|---|---|---|---|
+| `append` (ms) | 1000 | 0,2250 | **0,2796** | **0,3728** | 0,4542 | 1,1086 | 0,2850 |
+
+| Toplu enqueue (500 iş) | Koşu 1 | Koşu 2 | Koşu 3 | Medyan |
+|---|---|---|---|---|
+| Olay açık (`info`, 502 olay) | 327,741 ms | 326,364 ms | 319,917 ms | **326,364 ms** |
+| Olay kapalı (`error`, 0 olay) | 184,352 ms | 183,619 ms | 186,929 ms | **184,352 ms** |
+| Fark | | | | **+142,011 ms** (+%77; iş başına ~+284 µs) |
+
+**Karar:** Bilgilendirici; eşik yok. Tek `append` medyan ~0,28 ms, p95 ~0,37 ms. 500 işlik toplu
+enqueue'da 500 info olayı medyan toplam süreyi ~184 ms'den ~326 ms'ye çıkarır (~+142 ms; olay başına
+~0,28 ms ile tutarlı). Ham 1000 örnek `build/s9e_log_append_latency.csv`, çıktı
+`build/steps/s9e_log_measurement.log`, ölçüm kaynağı `build/s9e_log_bench.cpp` (commit edilmez).

@@ -56,3 +56,16 @@ devam ederdi.
   (iş > genel > yerleşik), proxy üç durum, retry 4 alan eşlemesi, yeniden başlatmada yükleme, bozuk
   ayarda `start()` reddi; 360/360; mutasyon (proxy önceliği ters) 2 testte yakalandı (commit
   `dfd385a`).
+- **Adım 4:** URL sorgu dizesi maskeleme kararı (ADR-0009) + sidecar seçenekleri notu (a uygulandı,
+  b kodu yazılmadı; sahip kararı bekler) (commit `36696a6`).
+- **Adım 5:** `LogRepository` (seviye, maskeleme, 2048 bayt kırpma, döndürme, `list`, FK/SET NULL) +
+  `mask_sensitive_headers_in_text`; manager olayları (recovery, enqueue, start, pause, resume,
+  completed, failed, cancelled, removed, queue/schedule/rate değişimi; ilerleme yok). Kanıt: kırmızı
+  `build/steps/s9e_step5_red.log` (exit=2) ve `s9e_step5_manager_red.log` (7/7 FAILED); yeşil odaklı
+  21/21 + 7/7, tüm unit 376/376 → **383/383** PASSED; pre-commit 2× temiz (commit `d23d37d`,
+  `aa586c8`). Ölçüm (bilgi amaçlı, eşik yok; Windows Release, `synchronous=FULL`): 1000 `append`
+  medyan **0,2796 ms**, p95 **0,3728 ms**; 500 işlik toplu enqueue olay açık medyan **326,364 ms**
+  (502 olay), kapalı **184,352 ms** (0 olay), fark **+142,011 ms** (`tasks/measurements.md`
+  "S9e-LOG"; ham `build/s9e_log_append_latency.csv`, `build/steps/s9e_log_measurement.log`).
+  Not: ilk tam ctest koşusunda `DynamicSplitTest.SplitAfterThrottleDoesNotRaiseBudget` bilinen
+  zamanlama flake'iyle kırmızı oldu (izole koşuda PASSED); eşik gevşetme yok, Adım 7'de izlenecek.
