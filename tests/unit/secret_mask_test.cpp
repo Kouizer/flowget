@@ -114,6 +114,28 @@ TEST(SecretMask, MaskUrlsInText) {
               "url \"https://h/p?x=***\" failed");
 }
 
+TEST(SecretMask, MaskSensitiveHeadersInText) {
+    EXPECT_EQ(flowget::mask_sensitive_headers_in_text("Authorization: Bearer S3CR3T-xyz"),
+              "Authorization: ***");
+    EXPECT_EQ(flowget::mask_sensitive_headers_in_text("failed (authorization: Basic S3CR3T-xyz)"),
+              "failed (authorization: ***");
+    // Non-sensitive headers and colon-less mentions stay readable.
+    EXPECT_EQ(flowget::mask_sensitive_headers_in_text("X-Request-Id: keep-me"),
+              "X-Request-Id: keep-me");
+    EXPECT_EQ(flowget::mask_sensitive_headers_in_text("retry the Authorization header"),
+              "retry the Authorization header");
+    // A header name inside a path is not a header.
+    EXPECT_EQ(flowget::mask_sensitive_headers_in_text("GET /x/Authorization: S3CR3T-xyz"),
+              "GET /x/Authorization: S3CR3T-xyz");
+    // Masking stops at the newline; separators inside the value do not expose the rest.
+    EXPECT_EQ(flowget::mask_sensitive_headers_in_text(
+                  "Cookie: sid=S3CR3T-xyz; other=S3CR3T-abc\r\nnext line"),
+              "Cookie: ***\r\nnext line");
+    EXPECT_EQ(
+        flowget::mask_sensitive_headers_in_text("X-Auth-Token:abc\nProxy-Authorization:\tdef"),
+        "X-Auth-Token:***\nProxy-Authorization:\t***");
+}
+
 TEST(SecretMask, DescribeErrorMasksUrlUserinfo) {
     flowget::DownloadSummary summary;
     summary.http.error = flowget::HttpError::connect;

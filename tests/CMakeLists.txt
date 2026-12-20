@@ -45,6 +45,7 @@ add_executable(flowget_unit_tests
                unit/hash_verifier_test.cpp
                unit/secret_mask_test.cpp
                unit/db_database_test.cpp
+               unit/log_repository_test.cpp
                unit/db_migration_test.cpp
                unit/db_transaction_test.cpp
                unit/download_job_test.cpp

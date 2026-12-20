@@ -34,6 +34,39 @@ bool ends_url_token(unsigned char character) {
            character == '>' || character == '`';
 }
 
+bool is_header_token_char(unsigned char character) {
+    if ((character >= '0' && character <= '9') || (character >= 'a' && character <= 'z') ||
+        (character >= 'A' && character <= 'Z')) {
+        return true;
+    }
+    switch (character) {
+    case '!':
+    case '#':
+    case '$':
+    case '%':
+    case '&':
+    case '\'':
+    case '*':
+    case '+':
+    case '-':
+    case '.':
+    case '^':
+    case '_':
+    case '`':
+    case '|':
+    case '~':
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool is_header_boundary(unsigned char character) {
+    return character <= 0x20 || character == '(' || character == '[' || character == '{' ||
+           character == '<' || character == ';' || character == ',' || character == '"' ||
+           character == '\'';
+}
+
 } // namespace
 
 bool is_sensitive_header(std::string_view name) {
@@ -126,6 +159,54 @@ std::string mask_urls_in_text(std::string_view text) {
         }
         masked.append(mask_url_query(mask_url_userinfo(text.substr(scheme, end - scheme))));
         cursor = end;
+    }
+    return masked;
+}
+
+std::string mask_sensitive_headers_in_text(std::string_view text) {
+    std::string masked;
+    masked.reserve(text.size());
+    std::size_t cursor = 0;
+    while (cursor < text.size()) {
+        const unsigned char current = static_cast<unsigned char>(text[cursor]);
+        const bool at_boundary =
+            cursor == 0 || is_header_boundary(static_cast<unsigned char>(text[cursor - 1]));
+        if (!is_header_token_char(current) || !at_boundary) {
+            masked.push_back(text[cursor]);
+            ++cursor;
+            continue;
+        }
+        std::size_t token_end = cursor;
+        while (token_end < text.size() &&
+               is_header_token_char(static_cast<unsigned char>(text[token_end]))) {
+            ++token_end;
+        }
+        const std::string_view name = text.substr(cursor, token_end - cursor);
+        if (!is_sensitive_header(name)) {
+            masked.append(text.substr(cursor, token_end - cursor));
+            cursor = token_end;
+            continue;
+        }
+        std::size_t colon = token_end;
+        while (colon < text.size() && (text[colon] == ' ' || text[colon] == '\t')) {
+            ++colon;
+        }
+        if (colon >= text.size() || text[colon] != ':') {
+            masked.append(text.substr(cursor, token_end - cursor));
+            cursor = token_end;
+            continue;
+        }
+        std::size_t value = colon + 1;
+        while (value < text.size() && (text[value] == ' ' || text[value] == '\t')) {
+            ++value;
+        }
+        masked.append(text.substr(cursor, value - cursor));
+        masked.append("***");
+        // Everything to the end of the line is the header value; keep the line break.
+        cursor = value;
+        while (cursor < text.size() && text[cursor] != '\r' && text[cursor] != '\n') {
+            ++cursor;
+        }
     }
     return masked;
 }

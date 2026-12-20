@@ -24,6 +24,15 @@ namespace flowget {
 // log events). A '?' outside any URL is not treated as a query.
 [[nodiscard]] std::string mask_urls_in_text(std::string_view text);
 
+// Masks the value of every sensitive header found in free text:
+// "Authorization: Bearer x" -> "Authorization: ***", "Cookie: a=1; b=2" -> "Cookie: ***". A header
+// name is recognized ASCII case-insensitively at the start of the text or after whitespace or one
+// of "( [ { < ; , \" '", followed by optional spaces/tabs and ':'. The value is replaced up to the
+// end of its line (CR/LF are kept) regardless of ';' or ',' inside it, so a cookie value cannot
+// leak after a separator. Names that are not sensitive, colon-less mentions and names embedded in
+// a token/path are left unchanged.
+[[nodiscard]] std::string mask_sensitive_headers_in_text(std::string_view text);
+
 } // namespace flowget
 
 #endif /* FLOWGET_SECRET_MASK_H */
