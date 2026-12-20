@@ -1,3 +1,4 @@
+#include <flowget/db/log_repository.h>
 #include <flowget/db/settings_repository.h>
 #include <flowget/download_manager.h>
 #include <flowget/downloader.h>
@@ -106,6 +107,7 @@ struct DownloadManager::Impl {
         std::shared_ptr<ProgressCounters> counters;
         std::shared_ptr<RateLimiter> managed_limiter;
         std::uint64_t generation = 0;
+        std::int64_t started_at_ms = 0;
     };
 
     explicit Impl(ManagerOptions input) : options(std::move(input)) {
@@ -148,6 +150,21 @@ struct DownloadManager::Impl {
         return std::chrono::duration_cast<std::chrono::milliseconds>(
                    std::chrono::system_clock::now().time_since_epoch())
             .count();
+    }
+
+    // S9e event log on the manager thread over the shared writer connection. State changes are
+    // already committed in their own repository transaction; a logging failure must not turn a
+    // successful transition into an error for the caller, so append errors are intentionally not
+    // propagated (the LogRepository itself validates and masks before writing).
+    void log_event(std::int64_t ts_ms,
+                   db::LogLevel level,
+                   std::optional<db::JobId> job_id,
+                   std::string_view message) {
+        if (!logs_) {
+            return;
+        }
+        const db::DbResult appended = logs_->append(ts_ms, level, job_id, message);
+        static_cast<void>(appended);
     }
 
     void run_loop() {
@@ -228,6 +245,7 @@ struct DownloadManager::Impl {
                     result = open_and_recover();
                 } catch (...) {
                     running_.store(false);
+                    logs_.reset();
                     settings_.reset();
                     repository_.reset();
                 }
@@ -254,6 +272,8 @@ struct DownloadManager::Impl {
                 try {
                     shutdown_on_manager_thread();
                 } catch (...) {
+                    logs_.reset();
+                    settings_.reset();
                     repository_.reset();
                     running_.store(false);
                 }
@@ -365,6 +385,7 @@ struct DownloadManager::Impl {
         {
             const std::lock_guard lock(snapshot_mutex_);
             network_settings_ = std::move(loaded_network);
+            log_settings_ = loaded_log;
         }
         return db::DbResult{};
     }
@@ -379,14 +400,24 @@ struct DownloadManager::Impl {
         settings_ = std::make_unique<db::SettingsRepository>(repository_->connection());
         db::DbResult loaded = load_settings();
         if (!loaded.ok()) {
+            logs_.reset();
             settings_.reset();
             repository_.reset();
             return loaded;
         }
+        std::unique_ptr<db::LogRepository> logs;
+        db::DbResult logs_created =
+            db::LogRepository::create(repository_->connection(), log_settings_, logs);
+        if (!logs_created.ok()) {
+            settings_.reset();
+            repository_.reset();
+            return logs_created;
+        }
+        logs_ = std::move(logs);
         db::RecoveryReport report;
         db::DbResult recovered = repository_->recover_on_startup(now_ms(), report);
-        static_cast<void>(report);
         if (!recovered.ok()) {
+            logs_.reset();
             settings_.reset();
             repository_.reset();
             return recovered;
@@ -394,6 +425,7 @@ struct DownloadManager::Impl {
         std::vector<DownloadJob> jobs;
         db::DbResult listed = repository_->list(jobs);
         if (!listed.ok()) {
+            logs_.reset();
             settings_.reset();
             repository_.reset();
             return listed;
@@ -409,6 +441,10 @@ struct DownloadManager::Impl {
             }
         }
         running_.store(true);
+        log_event(now_ms(),
+                  db::LogLevel::info,
+                  std::nullopt,
+                  "recovery requeued " + std::to_string(report.requeued.size()) + " job(s)");
         schedule();
         return db::DbResult{};
     }
@@ -452,6 +488,7 @@ struct DownloadManager::Impl {
             const std::lock_guard lock(command_mutex_);
             completions_.clear();
         }
+        logs_.reset();
         settings_.reset();
         repository_.reset();
         running_.store(false);
@@ -663,6 +700,7 @@ struct DownloadManager::Impl {
         if (!updated.ok()) {
             return false;
         }
+        log_event(now, db::LogLevel::info, job.id, "job started");
 
         auto counters = std::make_shared<ProgressCounters>();
         {
@@ -683,6 +721,7 @@ struct DownloadManager::Impl {
         slot.counters = counters;
         slot.managed_limiter = std::move(managed_limiter);
         slot.generation = generation;
+        slot.started_at_ms = now;
         slot.thread = std::thread([this,
                                    id,
                                    generation,
@@ -724,6 +763,7 @@ struct DownloadManager::Impl {
         if (it == workers_.end() || it->second.generation != event.generation) {
             return;
         }
+        const std::int64_t started_at_ms = it->second.started_at_ms;
         std::thread worker = std::move(it->second.thread);
         const std::shared_ptr<ProgressCounters> counters = it->second.counters;
         workers_.erase(it);
@@ -746,6 +786,34 @@ struct DownloadManager::Impl {
             const DownloadJobResult mapped = job_result_from_summary(event.summary);
             update_snapshot_job(
                 event.id, mapped.state, mapped.error_code, mapped.error_message, now);
+            switch (mapped.state) {
+            case DownloadState::completed: {
+                const std::int64_t bytes = std::max<std::int64_t>(0, event.summary.bytes_written);
+                const std::int64_t duration_ms = std::max<std::int64_t>(0, now - started_at_ms);
+                log_event(now,
+                          db::LogLevel::info,
+                          event.id,
+                          "job completed: bytes=" + std::to_string(bytes) +
+                              " duration_ms=" + std::to_string(duration_ms));
+                break;
+            }
+            case DownloadState::failed: {
+                std::string message =
+                    "job failed: code=" + std::string(error_code_name(mapped.error_code));
+                if (!mapped.error_message.empty()) {
+                    message += " message=" + mapped.error_message;
+                }
+                log_event(now, db::LogLevel::error, event.id, message);
+                break;
+            }
+            case DownloadState::cancelled:
+                log_event(now, db::LogLevel::info, event.id, "job cancelled");
+                break;
+            case DownloadState::queued:
+            case DownloadState::running:
+            case DownloadState::paused:
+                break;
+            }
         }
         if (!shutting_down_.load()) {
             schedule();
@@ -793,6 +861,7 @@ struct DownloadManager::Impl {
             entry.counters = std::make_shared<ProgressCounters>();
             snapshots_.emplace(id, std::move(entry));
         }
+        log_event(now, db::LogLevel::info, id, "job enqueued");
         out_id = id;
         schedule();
         return db::DbResult{};
@@ -804,16 +873,26 @@ struct DownloadManager::Impl {
             return db_error(db::DbErrorCode::not_found, "job was not found");
         }
         if (job->state == DownloadState::queued) {
-            return write_transition(
-                *job, DownloadState::paused, ErrorCode::ok, std::string{}, now_ms());
+            const std::int64_t now = now_ms();
+            db::DbResult updated =
+                write_transition(*job, DownloadState::paused, ErrorCode::ok, std::string{}, now);
+            if (updated.ok()) {
+                log_event(now, db::LogLevel::info, id, "job paused");
+            }
+            return updated;
         }
         if (job->state != DownloadState::running) {
             return db_error(db::DbErrorCode::invalid_argument,
                             "job state transition is not allowed");
         }
         cancel_and_join_worker(id);
-        return write_transition(
-            *job, DownloadState::paused, ErrorCode::ok, std::string{}, now_ms());
+        const std::int64_t now = now_ms();
+        db::DbResult updated =
+            write_transition(*job, DownloadState::paused, ErrorCode::ok, std::string{}, now);
+        if (updated.ok()) {
+            log_event(now, db::LogLevel::info, id, "job paused");
+        }
+        return updated;
     }
 
     db::DbResult do_resume(db::JobId id) {
@@ -825,11 +904,13 @@ struct DownloadManager::Impl {
             return db_error(db::DbErrorCode::invalid_argument,
                             "job state transition is not allowed");
         }
+        const std::int64_t now = now_ms();
         db::DbResult updated =
-            write_transition(*job, DownloadState::queued, ErrorCode::ok, std::string{}, now_ms());
+            write_transition(*job, DownloadState::queued, ErrorCode::ok, std::string{}, now);
         if (!updated.ok()) {
             return updated;
         }
+        log_event(now, db::LogLevel::info, id, "job resumed");
         schedule();
         return db::DbResult{};
     }
@@ -857,11 +938,13 @@ struct DownloadManager::Impl {
         if (job->state == DownloadState::running) {
             cancel_and_join_worker(id);
         }
+        const std::int64_t now = now_ms();
         db::DbResult updated = write_transition(
-            *job, DownloadState::cancelled, ErrorCode::cancelled, std::string{}, now_ms());
+            *job, DownloadState::cancelled, ErrorCode::cancelled, std::string{}, now);
         if (!updated.ok()) {
             return updated;
         }
+        log_event(now, db::LogLevel::info, id, "job cancelled");
         if (delete_partial) {
             return delete_job_files(job->output_path);
         }
@@ -875,11 +958,13 @@ struct DownloadManager::Impl {
         }
         if (job->state == DownloadState::running) {
             cancel_and_join_worker(id);
+            const std::int64_t now = now_ms();
             db::DbResult cancelled = write_transition(
-                *job, DownloadState::cancelled, ErrorCode::cancelled, std::string{}, now_ms());
+                *job, DownloadState::cancelled, ErrorCode::cancelled, std::string{}, now);
             if (!cancelled.ok()) {
                 return cancelled;
             }
+            log_event(now, db::LogLevel::info, id, "job cancelled");
             job = find_job(id);
             if (!job.has_value()) {
                 return db_error(db::DbErrorCode::not_found, "job was not found");
@@ -899,6 +984,10 @@ struct DownloadManager::Impl {
             const std::lock_guard lock(snapshot_mutex_);
             snapshots_.erase(id);
         }
+        // The job row is gone, so this event cannot carry download_id (the FK would reject it);
+        // the id stays in the message and ON DELETE SET NULL already unlinked the job's history.
+        log_event(
+            now_ms(), db::LogLevel::info, std::nullopt, "job removed: id=" + std::to_string(id));
         return db::DbResult{};
     }
 
@@ -934,6 +1023,10 @@ struct DownloadManager::Impl {
             return saved;
         }
         global_limiter_->set_rate(bytes_per_second);
+        log_event(now_ms(),
+                  db::LogLevel::info,
+                  std::nullopt,
+                  "global rate changed: bps=" + std::to_string(bytes_per_second));
         return db::DbResult{};
     }
 
@@ -962,6 +1055,10 @@ struct DownloadManager::Impl {
         if (worker != workers_.end() && worker->second.managed_limiter) {
             worker->second.managed_limiter->set_rate(bytes_per_second);
         }
+        log_event(now,
+                  db::LogLevel::info,
+                  id,
+                  "job rate changed: bps=" + std::to_string(bytes_per_second));
         return db::DbResult{};
     }
 
@@ -998,6 +1095,8 @@ struct DownloadManager::Impl {
             return saved;
         }
         queue_paused_ = paused;
+        log_event(
+            now_ms(), db::LogLevel::info, std::nullopt, paused ? "queue paused" : "queue resumed");
         if (!paused) {
             schedule();
         }
@@ -1025,6 +1124,13 @@ struct DownloadManager::Impl {
             return saved;
         }
         schedule_ = value;
+        log_event(now_ms(),
+                  db::LogLevel::info,
+                  std::nullopt,
+                  "schedule changed: enabled=" + std::to_string(value.enabled ? 1 : 0) +
+                      " start_min=" + std::to_string(value.start_min) +
+                      " end_min=" + std::to_string(value.end_min) +
+                      " days_mask=" + std::to_string(static_cast<unsigned>(value.days_mask)));
         schedule();
         return db::DbResult{};
     }
@@ -1060,6 +1166,8 @@ struct DownloadManager::Impl {
     ManagerOptions options;
     std::unique_ptr<db::DownloadRepository> repository_;
     std::unique_ptr<db::SettingsRepository> settings_;
+    std::unique_ptr<db::LogRepository> logs_;
+    db::LogSettings log_settings_;
     std::shared_ptr<RateLimiter> global_limiter_;
 
     std::map<db::JobId, SnapshotEntry> snapshots_;
