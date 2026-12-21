@@ -96,7 +96,7 @@ struct NewJob {
     std::string output_path;
     int priority = 0;
     std::uint64_t rate_limit_bps = 0;
-    JobOptions options;
+    JobOptions options{};
 };
 
 // One state transition inside a batch. Changing to a non-error state requires error_code == ok and
