@@ -1242,3 +1242,25 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: TSan altında gerçek zamanlı bütçe testlerinde 1 baytlık sıkı döngü
   yerine anlamlı parça boyu kullan (bayt cinsinden iddia aynı kalır); ilgili testi TSan'da 50×
   tekrarla ve son kod üzerinde `scripts\check_linux.ps1` yeşilini gör.
+
+### 2026-12-21 - Kırmızısı gösterilemeyen defense-in-depth katmanı ölü koddur
+
+- Belirti: S9e Adım 6 ağacında dört üretim düzeltmesi vardı: `curl_common.cpp` (`CURLE_PROXY` →
+  `network`), `error.cpp` (`describe_error` başlık maskesi), `download_manager.cpp` (snapshot başlık
+  maskesi), `download_repository.cpp` (yazma/okuma başlık maskesi). Her biri tek tek geri alındığında
+  manager ve repository düzeltmeleriyle ilgili testler yeşil kaldı: manager yolu
+  `job_result_from_summary` → `describe_error` üzerinden zaten maskeli mesaj alıyor, repository'ye de
+  maskeli mesaj gidiyordu; `ReadersMaskStoredErrorMessages` yalnız URL userinfo kapsıyordu.
+- Kök neden: Aynı maskeyi iki/üç katmanda tekrarlamak, testin gerçekte hangi katmanı koruduğunu
+  göstermiyordu; yeni testler `error.cpp` maskesini dolaylı ölçüp diğer katmanları hiç çalıştırmıyordu.
+- Düzeltme: (a) repository katmanı için doğrudan `JobUpdate` yazımı (`WritesMaskSensitiveHeadersIn-
+  ErrorMessages`) ve ham DB satırı okuma (`ReadersMaskSensitiveHeadersStoredInRawRows`) kırmızı-önce
+  testleri eklendi; `download_repository.cpp` geri alınınca ikisi de kırmızı oldu
+  (`build/steps/s9e_step6_red_repository_direct.log`). (b) Manager için runner'ın
+  `std::runtime_error` içinde başlık fırlattığı `RunnerExceptionMasksSensitiveHeadersInSnapshotAnd-
+  Event` testi yazıldı; `download_manager.cpp` düzeltmesi olmadan test yeşil kaldı
+  (`build/steps/s9e_step6_manager_without_fix.log`), bu yüzden manager savunma katmanı kaldırıldı;
+  test `describe_error` katmanının regresyonu olarak kaldı (`s9e_step6_red_error_full.log`).
+- Tekrarını önleyen kontrol: Defense-in-depth katmanı ancak tek başına koruyan somut bir yolu testle
+  kırmızı gösterebiliyorsa eklenir; testi diğer katmanlar yerindeyken o katmanı geri alarak kırmızı
+  olmalı, değilse katman ölü koddur ve kaldırılır.

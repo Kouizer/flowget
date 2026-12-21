@@ -271,3 +271,8 @@ kontrol** tutulur; başlık arşivdekiyle birebir aynıdır. Kural: kök neden y
   `FourChildrenShareOneParentBudget` 200 ms'de `try_consume(1)` ile TSan altında 27.254 < 52.428
   bayt kaldı; üretim doğru, test çağrı sayısına bağlıydı. 1 KiB parça kullan (bayt sınırları aynı);
   TSan'da 50× + tam `check_linux.ps1` yeşili kontrol et.
+- **2026-12-21 — Kırmızısı gösterilemeyen defense-in-depth katmanı ölü koddur (S9e):**
+  `describe_error` başlık maskesi varken manager snapshot ve repository maskeleri tek başına geri
+  alındığında testler yeşil kaldı; manager katmanı kaldırıldı, repository için doğrudan `JobUpdate`
+  ve ham DB satırı okuyan kırmızı-önce test yazıldı. Kontrol: her savunma katmanını diğer düzeltmeler
+  yerindeyken tek başına geri al; hedef test kırmızı değilse katmanı ekleme/kaldır.
