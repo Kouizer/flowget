@@ -169,9 +169,15 @@ not isolated and the stack has not been measured on a real network.
 
 ## Known limits
 
-- Proxy support is verified only against a local **plain-HTTP proxy** (absolute-form request line).
-  HTTPS over a proxy (CONNECT) and real corporate proxies are **not verified**; no such support is
-  claimed yet.
+- Secret values are masked in logs, log events and error messages: URL userinfo, every query-string
+  value, and sensitive header values (`Authorization`, `Proxy-Authorization`, `Cookie`,
+  `Set-Cookie`, `X-API-Key`, `X-Auth-Token`). The queue database, job options and resume sidecar
+  still store request values in plain text; encryption is out of M2 (ADR-0009).
+- Proxy support is verified only against local **fake proxies**: plain HTTP (absolute-form request
+  line and `Proxy-Authorization`), SOCKS5 (greeting, user/pass negotiation, CONNECT with `socks5h://`
+  and `socks5://`), and HTTPS-CONNECT only at the request level (`CONNECT` line, `Host`,
+  `Proxy-Authorization`). The **TLS handshake inside the CONNECT tunnel is not verified** in CI;
+  `https://` proxies and `socks4` are acceptance-only, and real corporate proxies are not verified.
 - The resume sidecar stores the request URL with the userinfo masked, but query-string tokens are
   still stored as-is; moving them into a decided, encrypted form is an M2 item (see
   [`tasks/todo.md`](tasks/todo.md)).

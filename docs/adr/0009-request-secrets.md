@@ -80,6 +80,11 @@ place; the database adds a second storage location with a much longer lifetime.
   sidecar version and keep reading old sidecars; that hides the token in the sidecar at rest but
   adds versioning/migration work. Both options and their cost/risk are recorded in
   `tasks/archive/S9e.md`.
+- **Header masking at the error-message boundaries.** `describe_error` masks URL userinfo/query
+  values and sensitive header values in both download summaries and probe errors. The repository
+  applies `mask_sensitive_headers_in_text` on write (`validate_update`) and on read
+  (`read_job_row`), so a `JobUpdate` carrying `Authorization: Bearer ...` never stores or returns
+  the raw value; the manager snapshot relies on `describe_error` (no duplicate layer).
 - **Display helper.** `mask_job_options_for_display` masks sensitive header values to `***` and
   masks the proxy userinfo and query values; per-job options are not placed in `DownloadJob` or
   `JobSnapshot`, so queue snapshots never carry them.
