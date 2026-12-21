@@ -33,9 +33,22 @@ Kararlarla çelişen bir şey çıkarsa dur ve sor (AGENTS.md).
 | **S9f** | CLI `queue` komutları + 500 indirmelik sahte-transport benzetimi + çökme kurtarma property testi |
 | **S9g** | 200 indirmelik 8 saatlik soak (RSS artışı <%10, DB tutarlı, tüm hash doğru) + M2 kapanışı |
 
-Durum (2026-12-19): **S9a, S9b, S9c ve S9d tamamlandı** (kanıt: [S9a.md](archive/S9a.md),
-[S9b.md](archive/S9b.md), [S9c.md](archive/S9c.md), [S9d.md](archive/S9d.md)); sıradaki **S9e**
-(kalıcı ayarlar: proxy/cookie/başlık/Referer/UA, retry ayarı, log olayları, maskeleme).
+Durum (2026-12-21): **S9a, S9b, S9c, S9d ve S9e tamamlandı** (kanıt: [S9a.md](archive/S9a.md),
+[S9b.md](archive/S9b.md), [S9c.md](archive/S9c.md), [S9d.md](archive/S9d.md),
+[S9e.md](archive/S9e.md)); sıradaki **S9f** (CLI `queue` komutları + 500 indirmelik sahte-transport
+benzetimi + çökme kurtarma property testi).
+
+S9e notları:
+- **Kapsam:** Şema v4 iş seçenekleri (`UA`, başlıklar, proxy, bağlantı, SHA-256), genel
+  `net.*`/`retry.*`/`log.*` ayarları + varsayılan `OptionsProvider` (iş > genel > yerleşik),
+  `LogRepository` + manager olayları, URL sorgu maskeleme (ADR-0009), sahte proxy doğrulaması.
+  Cookie jar `build/sonraki.md` gereği **kapsam dışı** (cookie yalnız işe bağlı `Cookie` başlığı);
+  `https://` proxy ve `socks4` yalnız kabul düzeyinde, HTTPS-CONNECT yalnız istek düzeyinde
+  doğrulandı (tünel içi TLS el sıkışması CI'da yok, README "Known limits").
+- **Kanıt:** Windows `ctest` 3/3 (271,68 s); `check_linux.ps1` exit=0, 24,0 dk, tidy 2 ≤ baseline 3,
+  TSan raporu yok; tekrarlar Windows/ASan/TSan 50×/30×/30× flake 0; `tests/tsan.supp` değişmedi.
+- **Ertelenenler:** proxy auth/el sıkışma hatalarının kalıcı sınıflandırılması M2 ertelemelerinde;
+  sidecar (b) seçeneği (SHA-256) sahip kararı bekliyor; ADR-0009 şifreleme kararı M3/M4 öncesi.
 
 S9d notları:
 - **Hız limiti:** Tek paylaşılan global `RateLimiter` parent + iş başına child; `set_rate` çalışma
@@ -69,8 +82,9 @@ dosyaların clang-tidy kapsamı → S9a'da yalnız **değerlendirme notu** (uygu
 - [ ] Açılışta yarım kalan işler sidecar'dan devam ediyor; rastgele kesme property testi yeşil (S9b/S9f).
 - [x] Genel/indirme başına hız limiti ±%5 (ön kayıtlı ölçüt, S9d: RL-G/RL-J/RL-C karşılandı;
       RL-F bilgi amaçlı beklenti içinde).
-- [ ] Proxy (HTTP/SOCKS5), cookie jar, başlık, Referer, UA kalıcı ayar olarak çalışıyor; gizli
-      değerler loglarda maskeli (S9e).
+- [x] Proxy (HTTP/SOCKS5; HTTPS-CONNECT yalnız istek düzeyi), başlık, Referer, UA kalıcı ayar
+      olarak çalışıyor; gizli değerler loglarda maskeli (S9e). Cookie jar `build/sonraki.md` gereği
+      kapsam dışı (cookie yalnız işe bağlı `Cookie` başlığı).
 - [ ] Kuyruk komutları CLI'dan sürülebiliyor: ekle, duraklat, devam, iptal, sil (S9f).
 - [ ] Windows + Linux (debug, ASan/UBSan, TSan) kapıları yeşil, clang-tidy baseline'ı aşmıyor.
 

@@ -69,3 +69,101 @@ devam ederdi.
   "S9e-LOG"; ham `build/s9e_log_append_latency.csv`, `build/steps/s9e_log_measurement.log`).
   Not: ilk tam ctest koşusunda `DynamicSplitTest.SplitAfterThrottleDoesNotRaiseBudget` bilinen
   zamanlama flake'iyle kırmızı oldu (izole koşuda PASSED); eşik gevşetme yok, Adım 7'de izlenecek.
+
+## Adım 6 — Sahte proxy testleri + sızıntı düzeltmeleri
+
+- **Yardımcılar ve testler:** `tests/support/fake_proxy.h/.cpp` (yerel sahte HTTP proxy, HTTPS-CONNECT
+  kaydedici, SOCKS5 sunucusu, kapalı port) ve `tests/integration/proxy_test.cpp` (`FakeProxy.*`, 9
+  test). Kanıt: `FakeProxy.*` 9/9 PASSED; commit `e314b0a`, `82e0763`.
+- **Doğrulanan kapsam:** HTTP düz proxy mutlak URI + `Proxy-Authorization` + uçtan uca iletim;
+  açık `Proxy-Authorization` başlığı yalnız proxy'ye gidiyor; HTTPS-CONNECT yalnız istek düzeyinde
+  (`CONNECT host:443`, `Host`, `Proxy-Authorization` kaydı, `200 Connection established`, ardından
+  TLS/bağlantı hatası `network`); SOCKS5 user/pass alt-müzakeresi, `socks5h://` uzak DNS
+  (`atyp=0x03`), `socks5://` yerel çözümleme (`atyp=0x01/0x04`) ve relay; `https://` proxy ve
+  `socks4` yalnız kabul testi; sızıntı testleri (doğrudan + manager: `S3CR3T-xyz` summary,
+  manager `error_message`, DB, log olayları, `describe_error` ve sidecar'da yok).
+- **Kırmızı→yeşil üretim düzeltmeleri:**
+  - `curl_common.cpp` `CURLE_PROXY → network`: `FakeProxy.Socks4ProxyIsAcceptedAndSendsConnectPacket`
+    kırmızı (`build/steps/s9e_step6_red_curl_common.log`, exit=1; classify `internal(10)` yerine
+    `network(7)`); commit `db7fe83`.
+  - `error.cpp` `describe_error` başlık maskesi: `SecretMask.DescribeErrorMasksSensitiveHeaders`
+    kırmızı (`build/steps/s9e_step6_red_error.log`, exit=1; `Authorization: Bearer S3CR3T-xyz`
+    sızdı; `s9e_step6_red_error_full.log`); commit `6775e11` (+ manager istisna testi).
+  - `download_repository.cpp` yazma/okuma başlık maskesi: doğrudan `JobUpdate` yazımı
+    `WritesMaskSensitiveHeadersInErrorMessages` ve ham DB satırı okuyan
+    `ReadersMaskSensitiveHeadersStoredInRawRows` düzeltme olmadan kırmızı
+    (`build/steps/s9e_step6_red_repository_direct.log`, exit=1; sır DB'de ve okumada sızdı); commit
+    `0e1f625`.
+  - `download_manager.cpp` snapshot başlık maskesi tek başına kaldırılınca test yeşil kaldı
+    (`build/steps/s9e_step6_manager_without_fix.log`, exit=0): `job_result_from_summary` →
+    `describe_error` zaten maskeliyordu. **Ölü savunma, kaldırıldı** (commit'e girmedi); manager
+    istisna testi `describe_error` regresyonu olarak duruyor.
+- **Ders:** `defense-in-depth` katmanı ancak tek başına koruyan somut bir yol testle kırmızı
+  gösterilebiliyorsa eklenir (`tasks/lessons.md`, `lessons-archive.md`, 2026-12-21; commit
+  `be9c7e8`).
+
+## Adım 7 — Kapılar (son kod)
+
+- **Windows:** build `exit=0`; `ctest` **3/3** (271,68 s: birim 13,37 s, entegrasyon 209,51 s,
+  süreç 48,79 s) — `build/steps/s9e_step7_win_ctest_final.log`.
+- **Linux:** `scripts\check_linux.ps1` **exit=0, PASSED in 24,0 min**
+  (`build/steps/s9e_step7_check_linux3.log`): `linux-x64` ctest 3/3 (256,57 s), clang-tidy
+  **2 finding(s) in 41 file(s); baseline 3 → OK**, `linux-x64-asan` ctest 3/3 (358,91 s),
+  `linux-x64-tsan` ctest 3/3 (399,66 s); logda `ThreadSanitizer` raporu yok.
+  - İlk koşu (`build/steps/s9e_step7_check_linux.log`) Clang `-Wmissing-field-initializers`
+    (`NewJob::options` 10 hata) ile düştü → `fea48c4` (`JobOptions options{}`).
+  - İkinci koşu (`build/steps/s9e_step7_check_linux2.log`) exit 0 ama clang-tidy **12 > baseline 3**
+    (EXCEEDED): `download_repository.cpp` enqueue karmaşıklığı 55 > 25, const/auto/all_of ve
+    `log_repository`/`settings_repository`/`download_manager`/`secret_mask` küçük bulguları →
+    `bf49e62` (enqueue `insert_job_row`/`insert_job_options`/`insert_job_headers` yardımcılarına
+    ayrıldı); üçüncü koşu temiz.
+- **Tekrarlar (son kod, flake 0):**
+  - Windows `build/steps/s9e_step7_repeat_win.log`: `WIN_UNIT50` **50/50** (3327–4800 ms),
+    `WIN_THREAD30` **30/30** (3040–4216 ms), `WIN_PROXY30` (`FakeProxy.*`) **30/30** (138–201 ms).
+  - Linux `build/steps/s9e_step7_repeat_linux.log`: ASan/UBSan `ASAN_UNIT50` **50/50**,
+    `ASAN_THREAD30` **30/30**, `ASAN_PROXY30` **30/30**; TSan `TSAN_THREAD30` **30/30**,
+    `TSAN_PROXY30` **30/30** (`TSAN_OPTIONS=suppressions=.../tests/tsan.supp`); 0 fail logu.
+  - Filtreler: birim `SecretMask/LogRepository/DownloadRepository/SettingsRepository/Migration/
+    DownloadJob/DownloadManagerLog/DownloadManagerSettings` (84 test); thread/manager
+    `DownloadManagerLog/DownloadManagerSettings/LogRepository/DownloadRepository`; proxy
+    `FakeProxy.*` (9 test).
+- **Suppression / tmp:** `git diff 1cb0fca..HEAD -- tests/tsan.supp` **0 satır** (dosyanın son
+  commit'leri yalnız S9a/S9b: `869158f`, `a8a3829`); `tests/tsan.supp` değişmedi. Test süreçleri
+  çalışmıyorken eski `test-*` artıkları (kök `tmp/` 25, `build/windows-x64/tests/tmp/` 11 artı;
+  `test-13156-104` dahil) silindi; son testlerden sonra iki dizinde de artık **0**.
+- **Pre-commit:** final ağaçta `git add -A` sonrası `py -m pre_commit run --all-files` **2× temiz**
+  (`build/steps/s9e_step8_pc_final1.log`, `s9e_step8_pc_final2.log`).
+- CI #52 süre/cache bilgisi bu çalışma ortamında yok; yan görev atlandı.
+
+## Adım 8 — Kapanış
+
+- Belgeler: `tasks/archive/S9e.md` (bu dosya; kararlar, kanıt, ölçüm, sidecar seçenekleri,
+  ertelemeler), `tasks/todo.md` (S9e özeti + M2 ertelemesi), `tasks/S9-plan.md` (S9e TAMAMLANDI,
+  sıradaki S9f), `docs/adr/0009-request-secrets.md` (header maskeleme sınırları, sorgu/sidecar/
+  doğrulama kapsamı zaten Adım 4 ve `06ed19d` ile), `README.md` (yalnız kanıtlı maskeleme ifadesi +
+  proxy/HTTPS-CONNECT sınırı; `06ed19d`), `build/ozet.md` ve `build/rapor.txt`.
+- **S9e commit'leri (push yok):** `1cb0fca` plan; `e77d8c6` proxy URL doğrulaması core'a taşıma;
+  `a62ecbb` sorgu maskeleme; `a37e71b` şema v4 iş seçenekleri; `dfd385a` genel ayarlar + provider;
+  `36696a6` S9e karar/sidecar/proxy kapsamı belgesi; `d23d37d` LogRepository; `aa586c8` manager
+  olayları; `1f7598c` ölçüm sonuçları; `e314b0a`, `82e0763` sahte proxy yardımcıları/testleri;
+  `db7fe83` CURLE_PROXY sınıflandırması; `6775e11` error başlık maskesi; `0e1f625` repository başlık
+  maskesi; `be9c7e8` defense-in-depth dersi; `fea48c4` Clang initializer düzeltmesi; `06ed19d`
+  README/ADR kapsamı; `bf49e62` clang-tidy düzeltmeleri; kapanış belgeleri (bu commit).
+- **Açık riskler:** HTTPS-CONNECT yalnız istek düzeyinde doğrulandı (tünel içi TLS el sıkışması
+  CI'da yok); gerçek kurumsal proxy, `https://` proxy ve `socks4` kapsam dışı/kabul düzeyi; DB,
+  iş seçenekleri ve sidecar açık metin (ADR-0009 şifreleme kararı M3 UI/M4 öncesi); sidecar (b)
+  seçeneği sahip kararı bekliyor; cookie jar kapsam dışı (cookie yalnız işe bağlı `Cookie` başlığı).
+
+## Ertelenenler
+
+- Proxy auth/el sıkışma hataları geçici sayılıyor, kalıcı sınıflandırma düşünülebilir → `tasks/todo.md`
+  M2 ertelenenlerine eklendi.
+- HTTPS-CONNECT tüneli içi TLS el sıkışması ve gerçek kurumsal proxy CI'da doğrulanmadı; desteği
+  iddia edilmiyor (README "Known limits"); M2'de ölç/doğrula maddesi açık.
+- Sidecar seçenek (b) (tam URL yerine SHA-256 özeti) kodlanmadı; sahip kararı bekler.
+- Cookie jar kapsam dışı (`build/sonraki.md` S9e kapsamı); cookie yalnız işe bağlı `Cookie`
+  başlığıyla taşınıyor.
+- ADR-0009 şifreleme kararı (DPAPI/Keystore) M3 UI veya M4 eklenti öncesi yeniden değerlendirilecek.
+- Önceki dilimlerden devam eden M2 ertelemeleri `tasks/todo.md` "M2 — ertelenenler" listesinde
+  (HTTP/1.1 pin testi, toplam bağlantı bütçesi sert sınır değil, Windows clang-tidy kapsamı,
+  XDG/HOME yolu testi, aynı `-o` çakışması).

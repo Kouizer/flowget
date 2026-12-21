@@ -9,7 +9,8 @@
 > S8f tamamlandı ve **M1 kapandı** (2026-12-13, [S8f.md](archive/S8f.md)); **M2 devam ediyor,
 > S9a tamamlandı** (2026-12-14, [S9a.md](archive/S9a.md)), **S9b tamamlandı** (2026-12-15,
 > [S9b.md](archive/S9b.md)), **S9c tamamlandı** (2026-12-17, [S9c.md](archive/S9c.md)), **S9d
-> tamamlandı** (2026-12-19, [S9d.md](archive/S9d.md)), sıradaki S9e ([S9-plan.md](S9-plan.md)).
+> tamamlandı** (2026-12-19, [S9d.md](archive/S9d.md)), **S9e tamamlandı** (2026-12-21,
+> [S9e.md](archive/S9e.md)), sıradaki S9f ([S9-plan.md](S9-plan.md)).
 > Ayrıntı:
 > [S6-plan.md](S6-plan.md), [S7-plan.md](S7-plan.md),
 > kapanışlar: [S6e.md](archive/S6e.md), [S7a.md](archive/S7a.md), [S7b.md](archive/S7b.md),
@@ -364,21 +365,17 @@ MiB/s). Windows `ctest` 3/3, Linux üç preset + tidy **2 ≤ baseline 3** (23,0
 Windows/ASan/TSan 50×/30×/30× flake 0, `tests/tsan.supp` değişmedi, tmp 0, pre-commit 2× temiz.
 Plan, kanıt, ölçüm tablosu ve sapmalar: [S9d.md](archive/S9d.md).
 
-## S9e — kalıcı iş seçenekleri, ağ/retry ayarları, log olayları, sorgu maskeleme, proxy doğrulaması
+## S9e — kalıcı iş seçenekleri, ağ/retry ayarları, log olayları, sorgu maskeleme, proxy doğrulaması (TAMAMLANDI 2026-12-21)
 
-Plan `build/sonraki.md`; kapanışta `tasks/archive/S9e.md`.
+`JobOptions`/şema v4 (`job_options`, `job_headers`, CASCADE), genel `net.*`/`retry.*`/`log.*` ayarları
++ varsayılan `OptionsProvider` (iş > genel > yerleşik), `LogRepository` + manager olayları, URL sorgu
+maskesi (ADR-0009), `FakeProxy.*` 9 test (HTTP/SOCKS5 tam, HTTPS-CONNECT istek düzeyi) ve başlık/proxy
+sır sızıntı düzeltmeleri. Windows `ctest` 3/3 (271,68 s); Linux üç preset + tidy **2 ≤ baseline 3**
+(24,0 dk); tekrarlar Windows/ASan/TSan 50×/30×/30× flake 0; `tests/tsan.supp` değişmedi, tmp 0,
+pre-commit 2× temiz. Plan, karar, kanıt, ölçüm ve ertelemeler: [S9e.md](archive/S9e.md)
+(ölçüm: `measurements.md` S9e-LOG).
 
-- [x] Adım 1a: `is_valid_proxy_url` → `core/include/flowget/proxy_url.h` (`flowget::`), CLI onu kullanır; CLI testleri değişmeden geçer.
-- [x] Adım 1b: `mask_url_query` + `mask_urls_in_text` entegrasyonu (önce kırmızı testler).
-- [x] Adım 2: şema v4 (`job_options`, `job_headers`), `JobOptions`/`NewJob::options`, repository doğrulama (başlık enjeksiyonu, yasak başlıklar, proxy, sha256, connections), `load_job_options`, `mask_job_options_for_display`, CASCADE, manager enqueue atomikliği.
-- [x] Adım 3: genel ayar anahtarları (`net.*`, `retry.*`, `log.*`) + manager API + varsayılan `OptionsProvider` (iş > genel > yerleşik) + bozuk ayarda `start()` reddi.
-- [x] Adım 4: URL sorgu dizesi maskeleme kararı (ADR-0009) + sidecar seçenek notu `archive/S9e.md` (a uygulanır, b kodu yazılmaz).
-- [x] Adım 5: `LogRepository` (seviye, maskeleme, kırpma, döndürme, `list`), manager olayları, bilgi amaçlı ölçüm (`measurements.md` S9e-LOG).
-- [ ] Adım 6: sahte proxy testleri: HTTP proxy (mutlak URI + Proxy-Authorization), HTTPS-CONNECT, SOCKS5 (user/pass, socks5h), sızıntı testi (`S3CR3T-xyz` hiçbir yerde yok), `https://` proxy / socks4 kabul.
-- [ ] Adım 7: kapılar — Windows build+ctest 3/3, `check_linux.ps1` (debug/ASan/TSan, tidy ≤ 3), tekrarlar (birim 50×, thread/entegrasyon 30×, TSan 20–30×), `tsan.supp` değişmedi, tmp ≈ 0, pre-commit 2× temiz.
-- [ ] Adım 8: kapanış — `tasks/archive/S9e.md`, `todo.md` + `S9-plan.md`, ADR-0009 notu, README kanıtlı cümle + HTTPS-CONNECT sınırı, `build/ozet.md` / `rapor.txt`.
-
-## S9 - M2 planı (devam ediyor, sıradaki S9e)
+## S9 - M2 planı (devam ediyor, sıradaki S9f)
 
 M2 dilimleri S9a-S9g; sahibin K1-K4 kararları ve DoD: [S9-plan.md](S9-plan.md).
 S9a: ADR-0008 (eşzamanlı model), ADR-0003 güncellemesi, ADR-0009 (gizli veri) + `core/db/` SQLite
@@ -623,6 +620,7 @@ Tam metin: [roadmap-M2-M7.md](archive/roadmap-M2-M7.md).
       uygulanacak, şifreleme M3 UI veya M4 eklenti öncesi yeniden değerlendirilecek.
 - [ ] HTTPS-CONNECT proxy ve gerçek kurumsal proxy doğrulanmadı; M2'de ölç/doğrula. Destek iddia
       edilmiyor (README "Known limits").
+- [ ] Proxy auth/el sıkışma hataları geçici sayılıyor, kalıcı sınıflandırma düşünülebilir.
 - [ ] S6c HTTP/1.1 pininin protokol düzeyinde testi yok (S9c'de denendi, ertelendi): test
       sunucusuna istek satırı sürüm kaydı (~4 satır) eklenip segment isteklerinin `HTTP/1.1`
       olduğu doğrulandı, ancak `CURLOPT_HTTP_VERSION` pin'i kaldırıldığında test düşmedi — libcurl
