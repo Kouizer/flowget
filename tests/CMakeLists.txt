@@ -92,6 +92,7 @@ add_executable(flowget_integration_tests
                integration/error_boundary_test.cpp
                integration/hash_integration_test.cpp
                integration/network_flags_test.cpp
+               integration/proxy_test.cpp
                support/fake_proxy.cpp
                support/http_test_server.cpp
                support/temp_dir.cpp)
