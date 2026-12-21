@@ -102,7 +102,7 @@ DbResult read_job_row(const Statement& statement, DownloadJob& out) {
     if (!error_fields_agree(*state, out.error_code, raw_message)) {
         return DbResult{corrupt_error("stored job state and error fields disagree")};
     }
-    out.error_message = mask_urls_in_text(raw_message);
+    out.error_message = mask_sensitive_headers_in_text(mask_urls_in_text(raw_message));
     const std::int64_t rate_limit = statement.column_int64(9);
     if (rate_limit < 0) {
         return DbResult{corrupt_error("stored job rate limit is invalid")};
@@ -163,14 +163,14 @@ std::optional<DbError> validate_update(const JobUpdate& update, std::string& mas
         if (update.error_code == ErrorCode::ok || update.error_code == ErrorCode::cancelled) {
             return invalid_argument_error("failed job needs a failure error code");
         }
-        masked_message = mask_urls_in_text(update.error_message);
+        masked_message = mask_sensitive_headers_in_text(mask_urls_in_text(update.error_message));
         return std::nullopt;
     }
     if (update.state == DownloadState::cancelled) {
         if (update.error_code != ErrorCode::cancelled) {
             return invalid_argument_error("cancelled job needs the cancelled error code");
         }
-        masked_message = mask_urls_in_text(update.error_message);
+        masked_message = mask_sensitive_headers_in_text(mask_urls_in_text(update.error_message));
         return std::nullopt;
     }
     if (update.error_code != ErrorCode::ok) {

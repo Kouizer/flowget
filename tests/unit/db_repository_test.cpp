@@ -258,6 +258,76 @@ TEST(DownloadRepository, ReadersMaskStoredErrorMessages) {
     EXPECT_EQ(jobs[0].error_message.find("parola"), std::string::npos);
 }
 
+TEST(DownloadRepository, WritesMaskSensitiveHeadersInErrorMessages) {
+    flowget::test::TempDir directory;
+    const std::filesystem::path path = directory.path() / "queue.db";
+    const auto repository = open_repository(path);
+    ASSERT_NE(repository, nullptr);
+
+    const JobId id = enqueue_job(*repository, 100, make_job("header-write"));
+    ASSERT_TRUE(repository->update(ok_update(id, DownloadState::running, 110)).ok());
+
+    JobUpdate failed = ok_update(id, DownloadState::failed, 120);
+    failed.error_code = ErrorCode::network;
+    failed.error_message = "GET https://host.test/p failed (Authorization: Bearer S3CR3T-xyz)";
+    ASSERT_TRUE(repository->update(failed).ok());
+
+    const DownloadJob loaded = require_job(*repository, id);
+    EXPECT_EQ(loaded.error_message.find("S3CR3T-xyz"), std::string::npos) << loaded.error_message;
+    EXPECT_EQ(loaded.error_message.find("Bearer"), std::string::npos) << loaded.error_message;
+    EXPECT_NE(loaded.error_message.find("Authorization: ***"), std::string::npos)
+        << loaded.error_message;
+
+    Statement select;
+    const DbResult prepared = repository->connection().prepare(
+        "SELECT error_message FROM downloads WHERE id = ?", select);
+    ASSERT_TRUE(prepared.ok()) << prepared.error().message;
+    ASSERT_TRUE(select.bind_int64(1, id).ok());
+    ASSERT_EQ(select.step(), StepOutcome::row);
+    const std::string stored = select.column_text(0);
+    EXPECT_EQ(stored.find("S3CR3T-xyz"), std::string::npos) << stored;
+    EXPECT_EQ(stored.find("Bearer"), std::string::npos) << stored;
+    EXPECT_NE(stored.find("Authorization: ***"), std::string::npos) << stored;
+}
+
+TEST(DownloadRepository, ReadersMaskSensitiveHeadersStoredInRawRows) {
+    flowget::test::TempDir directory;
+    const std::filesystem::path path = directory.path() / "queue.db";
+    const auto repository = open_repository(path);
+    ASSERT_NE(repository, nullptr);
+
+    const JobId id = enqueue_job(*repository, 100, make_job("header-read"));
+    ASSERT_TRUE(repository->update(ok_update(id, DownloadState::running, 110)).ok());
+
+    std::unique_ptr<Database> raw;
+    ASSERT_TRUE(Database::open(db_to_utf8(path), raw).ok());
+    Statement update;
+    ASSERT_TRUE(raw->prepare("UPDATE downloads SET state = 4, error_code = 'network', "
+                             "error_message = ? WHERE id = ?",
+                             update)
+                    .ok());
+    ASSERT_TRUE(
+        update.bind_text(1, "GET https://host.test/p failed (Authorization: Bearer S3CR3T-xyz)")
+            .ok());
+    ASSERT_TRUE(update.bind_int64(2, id).ok());
+    ASSERT_EQ(update.step(), StepOutcome::done);
+
+    std::vector<DownloadJob> jobs;
+    ASSERT_TRUE(flowget::db::list_jobs(*raw, jobs).ok());
+    ASSERT_EQ(jobs.size(), std::size_t{1});
+    EXPECT_EQ(jobs[0].error_message.find("S3CR3T-xyz"), std::string::npos) << jobs[0].error_message;
+    EXPECT_EQ(jobs[0].error_message.find("Bearer"), std::string::npos) << jobs[0].error_message;
+    EXPECT_NE(jobs[0].error_message.find("Authorization: ***"), std::string::npos)
+        << jobs[0].error_message;
+
+    std::optional<DownloadJob> loaded;
+    ASSERT_TRUE(repository->load(id, loaded).ok());
+    ASSERT_TRUE(loaded.has_value());
+    EXPECT_EQ(loaded->error_message.find("S3CR3T-xyz"), std::string::npos) << loaded->error_message;
+    EXPECT_NE(loaded->error_message.find("Authorization: ***"), std::string::npos)
+        << loaded->error_message;
+}
+
 TEST(DownloadRepository, ReadersRejectStoredStateAndErrorFieldMismatchAsCorrupt) {
     struct RowCase {
         std::int64_t state = 0;
