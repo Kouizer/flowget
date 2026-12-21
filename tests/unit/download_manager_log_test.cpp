@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -175,6 +176,12 @@ TEST(DownloadManagerLog, FailedEventCarriesErrorCodeAndMasksSecrets) {
     const JobId id = require_enqueue(
         manager, make_new_job("failed", utf8_path(directory.path() / "failed.bin")));
     ASSERT_TRUE(wait_state(manager, id, DownloadState::failed));
+    const std::optional<flowget::JobSnapshot> snapshot = manager.snapshot(id);
+    ASSERT_TRUE(snapshot.has_value());
+    EXPECT_EQ(snapshot->job.state, DownloadState::failed);
+    EXPECT_EQ(snapshot->job.error_message.find("S3CR3T-xyz"), std::string::npos);
+    EXPECT_NE(snapshot->job.error_message.find("Authorization: ***"), std::string::npos)
+        << snapshot->job.error_message;
     manager.stop();
 
     const std::vector<LogEvent> events = read_events(db_path);
@@ -192,6 +199,82 @@ TEST(DownloadManagerLog, FailedEventCarriesErrorCodeAndMasksSecrets) {
     for (const std::string& stored : raw_log_messages(db_path)) {
         EXPECT_EQ(stored.find("S3CR3T-xyz"), std::string::npos) << stored;
     }
+
+    std::unique_ptr<Database> database;
+    const flowget::db::DbResult opened = Database::open(utf8_path(db_path), database);
+    ASSERT_TRUE(opened.ok()) << opened.error().message;
+    flowget::db::Statement statement;
+    const flowget::db::DbResult prepared =
+        database->prepare("SELECT error_message FROM downloads ORDER BY id ASC", statement);
+    ASSERT_TRUE(prepared.ok()) << prepared.error().message;
+    bool saw_row = false;
+    while (statement.step() == flowget::db::StepOutcome::row) {
+        saw_row = true;
+        const std::string stored = statement.column_text(0);
+        EXPECT_EQ(stored.find("S3CR3T-xyz"), std::string::npos) << stored;
+        EXPECT_NE(stored.find("Authorization: ***"), std::string::npos) << stored;
+    }
+    EXPECT_TRUE(saw_row);
+}
+
+TEST(DownloadManagerLog, RunnerExceptionMasksSensitiveHeadersInSnapshotAndEvent) {
+    TempDir directory;
+    const std::filesystem::path db_path = directory.path() / "exception.db";
+    ManagerOptions options = base_options(db_path);
+    options.runner = [](const flowget::DownloadOptions&,
+                        const flowget::ProgressCallback&,
+                        const std::atomic<bool>*) -> DownloadSummary {
+        throw std::runtime_error(
+            "runner failed (Authorization: Bearer S3CR3T-xyz; Cookie: sid=S3CR3T-xyz)");
+    };
+    DownloadManager manager(std::move(options));
+    require_ok(manager.start());
+
+    const JobId id = require_enqueue(
+        manager, make_new_job("exception", utf8_path(directory.path() / "exception.bin")));
+    ASSERT_TRUE(wait_state(manager, id, DownloadState::failed));
+    const std::optional<flowget::JobSnapshot> snapshot = manager.snapshot(id);
+    ASSERT_TRUE(snapshot.has_value());
+    EXPECT_EQ(snapshot->job.error_code, flowget::ErrorCode::internal);
+    EXPECT_EQ(snapshot->job.error_message.find("S3CR3T-xyz"), std::string::npos)
+        << snapshot->job.error_message;
+    EXPECT_EQ(snapshot->job.error_message.find("Bearer"), std::string::npos)
+        << snapshot->job.error_message;
+    EXPECT_NE(snapshot->job.error_message.find("Authorization: ***"), std::string::npos)
+        << snapshot->job.error_message;
+    manager.stop();
+
+    const std::vector<LogEvent> events = read_events(db_path);
+    ASSERT_FALSE(events.empty());
+    bool saw_failed = false;
+    for (const LogEvent& event : events) {
+        EXPECT_EQ(event.message.find("S3CR3T-xyz"), std::string::npos) << event.message;
+        EXPECT_EQ(event.message.find("Bearer"), std::string::npos) << event.message;
+        if (event.message.find("job failed: code=internal") != std::string::npos) {
+            saw_failed = true;
+            EXPECT_NE(event.message.find("Authorization: ***"), std::string::npos) << event.message;
+        }
+    }
+    EXPECT_TRUE(saw_failed);
+    for (const std::string& stored : raw_log_messages(db_path)) {
+        EXPECT_EQ(stored.find("S3CR3T-xyz"), std::string::npos) << stored;
+    }
+
+    std::unique_ptr<Database> database;
+    const flowget::db::DbResult opened = Database::open(utf8_path(db_path), database);
+    ASSERT_TRUE(opened.ok()) << opened.error().message;
+    flowget::db::Statement statement;
+    const flowget::db::DbResult prepared =
+        database->prepare("SELECT error_message FROM downloads ORDER BY id ASC", statement);
+    ASSERT_TRUE(prepared.ok()) << prepared.error().message;
+    bool saw_row = false;
+    while (statement.step() == flowget::db::StepOutcome::row) {
+        saw_row = true;
+        const std::string stored = statement.column_text(0);
+        EXPECT_EQ(stored.find("S3CR3T-xyz"), std::string::npos) << stored;
+        EXPECT_NE(stored.find("Authorization: ***"), std::string::npos) << stored;
+    }
+    EXPECT_TRUE(saw_row);
 }
 
 TEST(DownloadManagerLog, RemoveLogsRemovedEventAndKeepsHistoryWithNullJobId) {

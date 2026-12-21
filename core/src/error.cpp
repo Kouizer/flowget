@@ -126,14 +126,14 @@ std::string describe_error(const DownloadSummary& summary) {
     } else {
         message = http_error_name(summary.http.error);
     }
-    // One gate for every surfaced failure: a URL carrying userinfo must not leak its password
-    // through an error line (S8d D3).
-    return mask_urls_in_text(message);
+    // One gate for every surfaced failure: URL userinfo/query values and sensitive header values
+    // must not leak through an error line (S8d D3, ADR-0009).
+    return mask_sensitive_headers_in_text(mask_urls_in_text(message));
 }
 
 std::string describe_error(const ProbeResult& result) {
-    return mask_urls_in_text(result.message.empty() ? http_error_name(result.error)
-                                                    : result.message);
+    return mask_sensitive_headers_in_text(
+        mask_urls_in_text(result.message.empty() ? http_error_name(result.error) : result.message));
 }
 
 } // namespace flowget

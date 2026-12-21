@@ -146,4 +146,16 @@ TEST(SecretMask, DescribeErrorMasksUrlUserinfo) {
               "cannot reach http://***@gecersiz.invalid/x?token=***");
 }
 
+TEST(SecretMask, DescribeErrorMasksSensitiveHeaders) {
+    flowget::DownloadSummary summary;
+    summary.http.error = flowget::HttpError::connect;
+    summary.message = "GET http://kullanici:S3CR3T-xyz@host.test/p?token=S3CR3T-xyz failed "
+                      "(Authorization: Bearer S3CR3T-xyz)";
+    const std::string described = flowget::describe_error(summary);
+    EXPECT_EQ(described.find("S3CR3T-xyz"), std::string::npos) << described;
+    EXPECT_EQ(described.find("Bearer"), std::string::npos) << described;
+    EXPECT_NE(described.find("Authorization: ***"), std::string::npos) << described;
+    EXPECT_NE(described.find("token=***"), std::string::npos) << described;
+}
+
 } // namespace
