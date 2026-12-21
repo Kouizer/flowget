@@ -168,7 +168,7 @@ std::string mask_sensitive_headers_in_text(std::string_view text) {
     masked.reserve(text.size());
     std::size_t cursor = 0;
     while (cursor < text.size()) {
-        const unsigned char current = static_cast<unsigned char>(text[cursor]);
+        const auto current = static_cast<unsigned char>(text[cursor]);
         const bool at_boundary =
             cursor == 0 || is_header_boundary(static_cast<unsigned char>(text[cursor - 1]));
         if (!is_header_token_char(current) || !at_boundary) {

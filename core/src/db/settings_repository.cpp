@@ -478,7 +478,7 @@ DbResult SettingsRepository::get_log_settings(LogSettings& out) {
     if (!read.ok()) {
         return read;
     }
-    out = std::move(loaded);
+    out = loaded;
     return DbResult{};
 }
 

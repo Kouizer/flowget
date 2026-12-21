@@ -195,7 +195,7 @@ std::string stored_error_code(DownloadState state, ErrorCode code) {
 // One validator for write and read: enqueue reports invalid_argument, loading a hand-edited row
 // reports corrupt. Nothing here echoes a header value, proxy credential or user agent in errors.
 constexpr std::size_t kMaxHeaderNameBytes = 128;
-constexpr std::size_t kMaxHeaderValueBytes = 16U * 1024U;
+constexpr std::size_t kMaxHeaderValueBytes = std::size_t{16} * 1024;
 constexpr std::size_t kMaxJobHeaders = 64;
 constexpr int kMaxJobConnections = 64;
 
@@ -203,7 +203,7 @@ std::string ascii_lowercase(std::string_view text) {
     std::string lowered;
     lowered.reserve(text.size());
     for (const char character : text) {
-        const unsigned char value = static_cast<unsigned char>(character);
+        const auto value = static_cast<unsigned char>(character);
         lowered.push_back(value >= 'A' && value <= 'Z' ? static_cast<char>(value - 'A' + 'a')
                                                        : character);
     }
@@ -242,16 +242,12 @@ bool has_forbidden_control(std::string_view value) {
            value.find('\n') != std::string_view::npos || value.find('\0') != std::string_view::npos;
 }
 
+bool is_lower_hex_digit(char character) {
+    return (character >= '0' && character <= '9') || (character >= 'a' && character <= 'f');
+}
+
 bool is_lowercase_sha256(std::string_view text) {
-    if (text.size() != 64) {
-        return false;
-    }
-    for (const char character : text) {
-        if (!((character >= '0' && character <= '9') || (character >= 'a' && character <= 'f'))) {
-            return false;
-        }
-    }
-    return true;
+    return text.size() == 64 && std::ranges::all_of(text, is_lower_hex_digit);
 }
 
 bool is_engine_managed_header(std::string_view lowered_name) {
@@ -321,6 +317,112 @@ validate_job_options(const JobOptions& options,
         }
     }
     return std::nullopt;
+}
+
+DbResult insert_job_options(Database& database, JobId job_id, const JobOptions& options) {
+    Statement insert;
+    DbResult prepared = database.prepare(
+        "INSERT INTO job_options (download_id, user_agent, proxy, connections, expected_sha256) "
+        "VALUES (?, ?, ?, ?, ?)",
+        insert);
+    if (!prepared.ok()) {
+        return prepared;
+    }
+    DbResult bound = insert.bind_int64(1, job_id);
+    bound = bound.ok() ? insert.bind_text(2, options.user_agent) : bound;
+    if (bound.ok()) {
+        bound =
+            options.proxy.has_value() ? insert.bind_text(3, *options.proxy) : insert.bind_null(3);
+    }
+    bound =
+        bound.ok() ? insert.bind_int64(4, static_cast<std::int64_t>(options.connections)) : bound;
+    bound = bound.ok() ? insert.bind_text(5, options.expected_sha256) : bound;
+    if (!bound.ok()) {
+        return bound;
+    }
+    if (insert.step() != StepOutcome::done) {
+        return DbResult{insert.last_error()};
+    }
+    return DbResult{};
+}
+
+DbResult insert_job_headers(Database& database,
+                            JobId job_id,
+                            const std::vector<std::pair<std::string, std::string>>& headers) {
+    if (headers.empty()) {
+        return DbResult{};
+    }
+    Statement insert;
+    DbResult prepared = database.prepare(
+        "INSERT INTO job_headers (download_id, name, value) VALUES (?, ?, ?)", insert);
+    if (!prepared.ok()) {
+        return prepared;
+    }
+    for (std::size_t index = 0; index < headers.size(); ++index) {
+        const auto& [name, value] = headers[index];
+        DbResult bound = insert.bind_int64(1, job_id);
+        bound = bound.ok() ? insert.bind_text(2, name) : bound;
+        bound = bound.ok() ? insert.bind_text(3, value) : bound;
+        if (!bound.ok()) {
+            return bound;
+        }
+        if (insert.step() != StepOutcome::done) {
+            return DbResult{insert.last_error()};
+        }
+        if (index + 1 < headers.size()) {
+            const DbResult reset = insert.reset();
+            if (!reset.ok()) {
+                return reset;
+            }
+        }
+    }
+    return DbResult{};
+}
+
+DbResult insert_job_row(Database& database, std::int64_t now_ms, const NewJob& job, JobId& out_id) {
+    Statement insert;
+    DbResult prepared = database.prepare(
+        "INSERT INTO downloads (url, output_path, state, priority, created_at, updated_at, "
+        "error_code, error_message, rate_limit_bps) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        insert);
+    if (!prepared.ok()) {
+        return prepared;
+    }
+    const auto state_value = static_cast<std::int64_t>(DownloadState::queued);
+    DbResult bound = insert.bind_text(1, job.url);
+    bound = bound.ok() ? insert.bind_text(2, job.output_path) : bound;
+    bound = bound.ok() ? insert.bind_int64(3, state_value) : bound;
+    bound = bound.ok() ? insert.bind_int64(4, job.priority) : bound;
+    bound = bound.ok() ? insert.bind_int64(5, now_ms) : bound;
+    bound = bound.ok() ? insert.bind_int64(6, now_ms) : bound;
+    bound = bound.ok() ? insert.bind_text(7, "") : bound;
+    bound = bound.ok() ? insert.bind_text(8, "") : bound;
+    bound =
+        bound.ok() ? insert.bind_int64(9, static_cast<std::int64_t>(job.rate_limit_bps)) : bound;
+    if (!bound.ok()) {
+        return bound;
+    }
+    if (insert.step() != StepOutcome::done) {
+        return DbResult{insert.last_error()};
+    }
+
+    Statement last_id;
+    prepared = database.prepare("SELECT last_insert_rowid()", last_id);
+    if (!prepared.ok()) {
+        return prepared;
+    }
+    const StepOutcome id_outcome = last_id.step();
+    if (id_outcome == StepOutcome::error) {
+        return DbResult{last_id.last_error()};
+    }
+    if (id_outcome != StepOutcome::row) {
+        return DbResult{internal_error("inserted job id is unavailable")};
+    }
+    out_id = last_id.column_int64(0);
+    if (out_id <= 0) {
+        return DbResult{internal_error("inserted job id is invalid")};
+    }
+    return DbResult{};
 }
 
 } // namespace
@@ -431,103 +533,16 @@ DbResult DownloadBatch::enqueue(std::int64_t now_ms, const NewJob& job, JobId& o
         return fail(*invalid);
     }
 
-    Statement insert;
-    DbResult prepared = database_->prepare(
-        "INSERT INTO downloads (url, output_path, state, priority, created_at, updated_at, "
-        "error_code, error_message, rate_limit_bps) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        insert);
-    if (!prepared.ok()) {
-        return fail(prepared.error());
+    if (const DbResult inserted = insert_job_row(*database_, now_ms, job, out_id); !inserted.ok()) {
+        return fail(inserted.error());
     }
-    const auto state_value = static_cast<std::int64_t>(DownloadState::queued);
-    DbResult bound = insert.bind_text(1, job.url);
-    bound = bound.ok() ? insert.bind_text(2, job.output_path) : bound;
-    bound = bound.ok() ? insert.bind_int64(3, state_value) : bound;
-    bound = bound.ok() ? insert.bind_int64(4, job.priority) : bound;
-    bound = bound.ok() ? insert.bind_int64(5, now_ms) : bound;
-    bound = bound.ok() ? insert.bind_int64(6, now_ms) : bound;
-    bound = bound.ok() ? insert.bind_text(7, "") : bound;
-    bound = bound.ok() ? insert.bind_text(8, "") : bound;
-    bound =
-        bound.ok() ? insert.bind_int64(9, static_cast<std::int64_t>(job.rate_limit_bps)) : bound;
-    if (!bound.ok()) {
-        return fail(bound.error());
+    if (const DbResult options = insert_job_options(*database_, out_id, job.options);
+        !options.ok()) {
+        return fail(options.error());
     }
-    const StepOutcome inserted = insert.step();
-    if (inserted != StepOutcome::done) {
-        return fail(insert.last_error());
-    }
-
-    Statement last_id;
-    prepared = database_->prepare("SELECT last_insert_rowid()", last_id);
-    if (!prepared.ok()) {
-        return fail(prepared.error());
-    }
-    const StepOutcome id_outcome = last_id.step();
-    if (id_outcome == StepOutcome::error) {
-        return fail(last_id.last_error());
-    }
-    if (id_outcome != StepOutcome::row) {
-        return fail(internal_error("inserted job id is unavailable"));
-    }
-    out_id = last_id.column_int64(0);
-    if (out_id <= 0) {
-        return fail(internal_error("inserted job id is invalid"));
-    }
-
-    Statement options_insert;
-    prepared = database_->prepare(
-        "INSERT INTO job_options (download_id, user_agent, proxy, connections, expected_sha256) "
-        "VALUES (?, ?, ?, ?, ?)",
-        options_insert);
-    if (!prepared.ok()) {
-        return fail(prepared.error());
-    }
-    bound = options_insert.bind_int64(1, out_id);
-    bound = bound.ok() ? options_insert.bind_text(2, job.options.user_agent) : bound;
-    if (bound.ok()) {
-        if (job.options.proxy.has_value()) {
-            bound = options_insert.bind_text(3, *job.options.proxy);
-        } else {
-            bound = options_insert.bind_null(3);
-        }
-    }
-    bound = bound.ok()
-                ? options_insert.bind_int64(4, static_cast<std::int64_t>(job.options.connections))
-                : bound;
-    bound = bound.ok() ? options_insert.bind_text(5, job.options.expected_sha256) : bound;
-    if (!bound.ok()) {
-        return fail(bound.error());
-    }
-    if (options_insert.step() != StepOutcome::done) {
-        return fail(options_insert.last_error());
-    }
-
-    if (!normalized_headers.empty()) {
-        Statement header_insert;
-        prepared = database_->prepare(
-            "INSERT INTO job_headers (download_id, name, value) VALUES (?, ?, ?)", header_insert);
-        if (!prepared.ok()) {
-            return fail(prepared.error());
-        }
-        for (std::size_t index = 0; index < normalized_headers.size(); ++index) {
-            const auto& [name, value] = normalized_headers[index];
-            DbResult header_bound = header_insert.bind_int64(1, out_id);
-            header_bound = header_bound.ok() ? header_insert.bind_text(2, name) : header_bound;
-            header_bound = header_bound.ok() ? header_insert.bind_text(3, value) : header_bound;
-            if (!header_bound.ok()) {
-                return fail(header_bound.error());
-            }
-            if (header_insert.step() != StepOutcome::done) {
-                return fail(header_insert.last_error());
-            }
-            if (index + 1 < normalized_headers.size()) {
-                DbResult reset = header_insert.reset();
-                if (!reset.ok()) {
-                    return fail(reset.error());
-                }
-            }
-        }
+    if (const DbResult headers = insert_job_headers(*database_, out_id, normalized_headers);
+        !headers.ok()) {
+        return fail(headers.error());
     }
     return DbResult{};
 }

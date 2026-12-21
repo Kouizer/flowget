@@ -166,9 +166,9 @@ DbResult LogRepository::append(std::int64_t ts_ms,
     }
     DbResult bound = insert.bind_int64(1, ts_ms);
     bound = bound.ok() ? insert.bind_int64(2, static_cast<std::int64_t>(level)) : bound;
-    bound = bound.ok() ? (download_id.has_value() ? insert.bind_int64(3, *download_id)
-                                                  : insert.bind_null(3))
-                       : bound;
+    if (bound.ok()) {
+        bound = download_id.has_value() ? insert.bind_int64(3, *download_id) : insert.bind_null(3);
+    }
     bound = bound.ok() ? insert.bind_text(4, sanitized) : bound;
     if (!bound.ok()) {
         return bound;

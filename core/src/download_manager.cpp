@@ -159,7 +159,7 @@ struct DownloadManager::Impl {
     void log_event(std::int64_t ts_ms,
                    db::LogLevel level,
                    std::optional<db::JobId> job_id,
-                   std::string_view message) {
+                   std::string_view message) const {
         if (!logs_) {
             return;
         }
