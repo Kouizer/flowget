@@ -48,10 +48,10 @@
   (`EXPECT_EQ` büyük gövdeleri yazdırdığı için üç test çok yavaş; kanıt yine de alındı.)
 - Süreç: `ProcessHash.*` **3/5 düştü**; geçersiz biçim ve `probe` reddi zaten çıkış 2 verdiği için
   geçti.
-- Loglar: `build/s8c_step1_red_unit.log`, `build/s8c_step1_red_proc.log` ve
-  `build/s8c_step1_red_int.log.gz` (ham hâli 567,4 MiB; 3,7× sıkıştırıldı, açılıp boyutu
-  doğrulandı). Önceki oturumun yinelenen `build/s8c_red_integration.log` dosyası (283,7 MiB)
-  silindi; toplam **699,6 MiB** yer açıldı.
+- Loglar: `build/s8c_step1_red_unit.log`, `build/s8c_step1_red_proc.log`;
+  `s8c_step1_red_int.log.gz` (log kontrolsüz akmıştı, 151,6 MB, silindi). Önceki oturumun
+  yinelenen `build/s8c_red_integration.log` dosyası (283,7 MiB) silindi; toplam **699,6 MiB**
+  yer açıldı.
 
 ### 3.2 Yeşil kapılar
 
