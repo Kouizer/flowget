@@ -15,7 +15,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 
 ---
 
-### 2026-11-14 — GTest test keşfi, ASCII olmayan dizin yolunda build'i kırıyor
+### 2026-11-14 — GTest ASCII yol
 - Belirti: `gtest_discover_tests` link sonrası `Unable to open file "...Varsay�lan Proje..."` ile
   build'i durdurdu; CI'da (ASCII yol) sorun görünmüyordu.
 - Kök neden: CMake'in GoogleTest keşfi, testi `--gtest_output=json:<mutlak yol>` ile çalıştırıyor;
@@ -26,7 +26,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: Build, ASCII olmayan bir dizinde de çalıştırılmalı (yerel geliştirme
   yolu); CI tek başına bunu yakalamaz.
 
-### 2026-11-14 — Visual Studio'nun getirdiği `cmake.exe`, `VCPKG_ROOT`'ı sessizce eziyor
+### 2026-11-14 — VCPKG_ROOT
 - Belirti: Kabukta `VCPKG_ROOT=C:\Users\Enes\vcpkg` olmasına rağmen configure, VS'in gömülü
   `C:\Program Files\Microsoft Visual Studio\18\Community\VC\vcpkg` toolchain'ini kullandı;
   `CMakeCache.txt` içinde `Z_VCPKG_ROOT_DIR` VS yolunu gösterdi.
@@ -38,7 +38,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: Configure logunda `vcpkg install` satırları ve `CMakeCache.txt` içindeki
   `Z_VCPKG_ROOT_DIR` beklenen kökü göstermeli; şüphede `cmake -E environment | findstr VCPKG_ROOT`.
 
-### 2026-11-14 — ASCII olmayan dizinde vcpkg port derlemesi (curl) kırılıyor
+### 2026-11-14 — vcpkg ASCII yol
 - Belirti: `curl` portu configure aşamasında `Imported target "CURL::nghttp2" includes non-existent
   path "C:/Users/Enes/Documents/Varsay�lan"` ile `BUILD_FAILED` verdi; aynı dizinde `nghttp2` ve
   `zlib` sorunsuz derlendiği için ilk bakışta "curl portu bozuk" görünüyordu.
@@ -50,7 +50,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: Temiz `build/` ile configure + build, ASCII olmayan bir dizinde
   çalıştırılmalı; CI (ASCII yol) bu hatayı yakalamaz.
 
-### 2026-11-14 — Manifest okuyucu: BOM ve pubspec girinti derinliği
+### 2026-11-14 — Manifest BOM
 - Belirti: `check_dependencies.py`, PowerShell'in yazdığı `vcpkg.json`'ı `Unexpected UTF-8 BOM` ile
   reddetti; ayrıca pubspec'te 3 bağımlılık varken 4 saydı.
 - Kök neden: (a) dosya `utf-8` ile okunuyordu, Windows editörleri/`Set-Content` BOM ekliyor;
@@ -59,7 +59,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: Betik iki manifestli bir fixture üzerinde çalıştırılıyor (GPL örneği
   `exit=1`, temiz örnek `exit=0`) — S1a kanıtı `tasks/todo.md`'de.
 
-### 2026-11-14 — `windows.h` makroları test sunucusunun derlemesini bozdu
+### 2026-11-14 — windows.h makro
 - Belirti: `http_test_server.cpp` içinde `std::min(...)` çağrıları MSVC'de
   `error C2589: '(': '::' sağ tarafında geçersiz belirteç` verdi; aynı dosyada `support/...` başlığı
   da bulunamadı (`C1083`).
@@ -72,7 +72,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: `windows.h` kullanan her .cpp `NOMINMAX` ile başlar; ayrıca MSVC build'i
   (`-W4 /WX`) bu sınıfı CI'da zaten yakalıyor.
 
-### 2026-11-14 — CLI bayrak döngüsünün gövdesi her yolda `return` ediyordu (MSVC C4702)
+### 2026-11-14 — C4702 ölü kod
 - Belirti: Windows CI (MSVC, `/W4 /WX`) `cli/src/main.cpp:145` için `error C2220` + `warning C4702:
   unreachable code` verdi; Clang bu uyarıyı üretmediği için Linux işi yeşil kaldı.
 - Kök neden: `for (int index = 1; index < argc; ++index)` döngüsünün gövdesi **her** yolda
@@ -86,7 +86,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   yazılmaz. İleride birden çok argüman işlenecekse gövdede gerçek bir `continue`/tamamlama yolu
   bırakılmalı.
 
-### 2026-11-14 — Test HTTP sunucusu soket tiplerini `int` varsayıyordu; POSIX'te SIGPIPE
+### 2026-11-14 — POSIX soket tipi
 - Belirti: Linux CI (Clang, `-Wconversion -Wsign-conversion -Werror`) `tests/support/http_test_server.cpp`
   içinde `send()` sonucunun `const int`'e atanmasını (+ `int` → `size_t` işaret dönüşümünü) ve
   `recv()` sonucunun `const int`'e atanmasını hata verdi. Windows'ta aynı satırlar temiz derlendi.
@@ -104,7 +104,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   ASan/UBSan testleri. Soket sarmalayıcıları dışında çıplak `send`/`recv`/`close` çağrısı yazılmaz;
   dönüş tipleri platform typedef'lerinden alınır.
 
-### 2026-11-14 — Dosya sonundaki fazla boş satır pre-commit `end-of-file-fixer`'ı kırdı
+### 2026-11-14 — EOF boş satır
 - Belirti: Linux CI'da yalnızca pre-commit adımı kırıldı; `fix end of files` hook'u
   `tasks/lessons.md` sonundaki fazladan boş satırları sildi ve CI "files were modified by this hook"
   ile durdu.
@@ -115,7 +115,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: commit'ten önce `pre-commit run --all-files` çalıştır; pre-commit yoksa
   her dosyanın sonunda yalnızca bir yeni satır kaldığını doğrula.
 
-### 2026-11-14 — `curl.h` üzerinden gelen `windows.h`, `numeric_limits<long>::max()`'i bozdu
+### 2026-11-14 — curl windows.h
 - Belirti: MSVC `/W4 /WX` build'i `curl_transport.cpp` içinde `C4003: 'max' ... yeterli bağımsız
   değişken yok`, `C2589: '(': '::' sağ tarafında geçersiz belirteç` ve `C2737: 'kMaxTimeout'
   başlatılması gerekiyor` verdi; aynı dosya Linux'ta sorunsuz derlenir.
@@ -130,7 +130,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: MSVC CI build'i (aynı hata anında `C4003/C2589` ile düşer). Kural:
   `windows.h`'ı dolaylı çeken üçüncü parti başlıklar için tanım CMake'te, dosyada değil.
 
-### 2026-11-14 — Probe'un HEAD zaman aşımı hiç uygulanmadı (test 5 s bekledi)
+### 2026-11-14 — HEAD zaman aşımı
 - Belirti: `Probe.FallsBackWhenHeadStalls` testi 200 ms beklemek yerine 5011 ms ölçtü; probe yine de
   doğru sonucu döndürdüğü için hata yalnızca süre iddiasında ortaya çıktı.
 - Kök neden: `ProbeOptions.head_timeout_ms` yalnızca "HEAD atılsın mı" kararında kullanılıyordu;
@@ -141,7 +141,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: test hem `head_used == false` hem de **geçen süre < 5 s** iddia ediyor;
   alan yeniden kopyalanmazsa test kırmızıya döner (senaryonun kendisi 5 s'lik varsayılanı aşar).
 
-### 2026-11-14 — Transport 416'yı "HTTP hatası" saydığı için probe boş dosyada başarısız göründü
+### 2026-11-14 — Probe 416
 - Belirti: 0 baytlık dosyada probe `result.ok() == false`, mesaj `HTTP status 416`; beklenen
   `unsatisfiable` + `content_length == 0`.
 - Kök neden: `curl_transport` her `status >= 400` yanıtını `HttpError::http_status` yapıyor (genel ve
@@ -152,7 +152,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: `Probe.ReportsUnsatisfiableRangeForEmptyResource`; S5'te sidecar
   doğrulaması aynı ayrımı kullanacağı için karar `tasks/todo.md`'de not edildi.
 
-### 2026-11-15 — `pre-commit` yerelde hiç çalışmadı: kullanıcı önbellek dizinlerinde ACL hatası
+### 2026-11-15 — pre-commit ACL
 - Belirti: `py -m pre_commit run --all-files` önce `InvalidManifestError: ...repoutztkbt_\
   .pre-commit-hooks.yaml is not a file`, sonra `PermissionError: [WinError 5] ...\.cache\pre-commit\
   repoq346t_fr` verdi. `Get-Acl` aynı dizinde "Yetkisiz işlem" döndü; yani sorun pre-commit'te değil,
@@ -170,7 +170,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   depo/config içinde aramadan önce bu iki ortam değişkeniyle `build/` altında temiz bir önbellek
   kullan. CI etkilenmez (temiz runner).
 
-### 2026-11-15 — CI kırıldı: vcpkg sığ klonunda `builtin-baseline` commit'i yok
+### 2026-11-15 — vcpkg baseline
 - Belirti: GitHub Actions run #5 (commit `51e7699`), Linux job'u `Configure (debug)` adımında 1 s'de
   düştü: `error: while checking out baseline from commit '4702e381...', failed to \`git show\`
   versions/baseline.json` + `fatal: path 'versions/baseline.json' exists on disk, but not in
@@ -197,7 +197,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   üretildi, script sonrası `git show 4702e38:versions/baseline.json` okunabildi; ikinci koşu
   "already present" ile 0 döndü; uydurma SHA / eksik manifest / olmayan dizin → exit 1 + net mesaj.
 
-### 2026-11-15 — "CMAKE_MAKE_PROGRAM is not set" vcpkg hatasının sonucu değil, ayrı bir koşul
+### 2026-11-15 — CMAKE_MAKE_PROGRAM
 - Belirti: Linux logunda iki mesaj birlikte: vcpkg baseline hatası ve "CMake was unable to find a
   build program corresponding to Ninja. CMAKE_MAKE_PROGRAM is not set." Soru: ikincisi ilkinin
   sonucu mu? Yanıt: **hayır**, ayrı bir koşul — ama ikisi aynı configure çıktısında görünebilir.
@@ -219,7 +219,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   "CMAKE_MAKE_PROGRAM" metni bundan sonra doğrudan üreteç/ortam eksiğine işaret eder, vcpkg
   hatasıyla karıştırılmaz.
 
-### 2026-11-15 — `reopen()` yarım kalmış dosyayı siliyordu (truncate modu yeniden uygulanıyordu)
+### 2026-11-15 — reopen truncate
 - Belirti: `StorageIoTest.NonAsciiPathRoundTrip` 4096 bayt yazıp `close()` + `reopen()` sonrası
   `read_at` ile `read` hatası verdi; dosya beklenen boyutta değildi.
 - Kök neden: `open()` çağrıldığı modu (`read_write_truncate` dahil) `mode_` alanına yazıyordu ve
@@ -231,7 +231,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: `ReopenAfterTruncateModeKeepsData` testi; `NonAsciiPathRoundTrip` de
   yazma → close → reopen → okuma zincirini doğruluyor.
 
-### 2026-11-15 — PowerShell `Set-Content -NoNewline` dosyayı tek satıra indirdi
+### 2026-11-15 — Set-Content
 - Belirti: `(Get-Content f) -replace ... | Set-Content -NoNewline f` sonrası dosya 0 satır sonu, 0 CR
   içeriyordu; tüm içerik tek satıra yapışmıştı.
 - Kök neden: `-NoNewline` verildiğinde `Set-Content` dizi elemanlarını **ayırıcısız** birleştirir
@@ -241,7 +241,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: toplu değişiklikten sonra `git diff --stat` + dosyada CR/LF sayımı;
   `pre-commit` (`end-of-file-fixer`) tek satıra inmiş dosyayı hemen yakalar.
 
-### 2026-11-15 — Kullanılmayan lambda yakalaması yalnız Clang'de hata oldu
+### 2026-11-15 — lambda yakalama
 - Belirti: Linux CI (Clang, `-Werror`) `tests/unit/storage_test.cpp:59` için
   `error: lambda capture 'buffer' is not used [-Wunused-lambda-capture]` verdi; Windows (MSVC `/W4
   /WX`) aynı satırı uyarısız derledi ve S3 diliminin yerel kanıtı yeşil kaldı. Üretim kodu
@@ -260,7 +260,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   (Clang) yakalar; yerel makinede Clang yok, bu yüzden yerel MSVC build'i tek başına yeterli kanıt
   sayılmaz.
 
-### 2026-11-16 — clang-format her koşuda dosyayı yeniden yazıyordu (satır sonu türevi)
+### 2026-11-16 — clang-format LF
 - Belirti: `pre_commit run --all-files` aynı dosyayı (`tests/unit/segment_planner_test.cpp`)
   art arda iki koşuda da "files were modified" ile değiştirdi; ilk koşunun çıktısı commit'lendiği
   hâlde ikinci koşu yeni bir satır kaydırma üretti.
@@ -274,7 +274,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   değiştirmemeli. Yeni dosyalar `write` aracıyla (LF) yazılır; Python ile yazarken `newline="\n"`
   verilir.
 
-### 2026-11-16 — WSL doğrulama betiği iki katmanda sahte yeşil üretiyordu
+### 2026-11-16 — WSL sahte yeşil
 - Belirti: `scripts/check_linux.ps1` her koşuda "PASSED" veriyordu ama WSL tarafında yeni eklenen
   `core/src/download.cpp` hiç görünmüyordu; `ninja: no work to do` ve `ctest 2/2` çıktısı 14 Kasım
   kaynaklarına aitti. Ayrıca her aşamada bash `set` komutunun ortam dökümünü basıyordu
@@ -295,7 +295,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   görünmeli; "ninja: no work to do" tek başına yeşil sayılmaz. Yeni dosya eklenen her dilimde WSL
   tarafında `ls ~/flowget/<yeni dosya>` ile senkronizasyon ayrıca doğrulanır.
 
-### 2026-11-15 — Linux derleme hataları ancak push sonrası CI'da ortaya çıkıyordu
+### 2026-11-15 — Linux CI
 - Belirti: Yerelde MSVC build + `ctest` yeşil ve `pre-commit` temiz olduğu hâlde push sonrası Linux
   job'u kırmızı döndü (örnek: `-Wunused-lambda-capture`). Her tur push → CI bekleme → düzeltme
   maliyetindeydi; dilim "bitti" denildiğinde Linux tarafı henüz hiç doğrulanmamış oluyordu.
@@ -327,7 +327,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   doğrulaması yapılmış sayılmaz; CI'daki Linux job'u artık yalnızca son kapı (push sonrası sürpriz
   değil).
 
-### 2026-11-16 — Test sunucusunda TSan yarışı ve yıkıcı sırası
+### 2026-11-16 — TSan sunucu
 - Belirti: `linux-x64-tsan` derleyip tüm testleri koşturdu; 44 entegrasyon testi "PASSED" görünürken
   TSan 24 data race raporladı ve ctest `exit 8` verdi. Rapor `HttpTestServer::Impl` bloğunu
   (offset 0x20 = `listener`) işaret ediyordu: yıkıcıda ana thread yazıyor, accept thread okuyor.
@@ -344,7 +344,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   sessizce geçemez; soket kapatan yıkıcılarda uyandırma yolu platforma göre test edilir
   (uyandırmıyorsa test zaman aşımına düşer, yanlış yeşil üretmez).
 
-### 2026-11-16 — `pre_commit run --all-files` değişiklikleri sahnelemeden yeşil diyebilir
+### 2026-11-16 — pre-commit sahne
 - Belirti: `py -m pre_commit run --all-files` "clang-format Passed" dedi, commit atıldı; aynı hook
   bir sonraki turda **commit edilmiş** kodu yeniden biçimlendirdi ve `git diff` gerçek format
   farkları gösterdi (satır kırılmaları, include sırası).
@@ -359,7 +359,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: `pre-commit` yeşilse `git status` temiz olmalı (denetlenmeyen değişiklik
   kalmamalı); commit sonrası `git status --short` boş çıkmıyorsa hook gerçekten koşmamıştır.
 
-### 2026-11-16 — Push'lanmış commit amend edildi; geçmiş ayrıştı, merge commit'i gerekti
+### 2026-11-16 — amend/merge
 - Belirti: `git log --all --oneline` aynı işi iki SHA ile gösterdi: `627fa48` (`origin/main` üzerinde)
   ve `f38267e` (yerelde) "add streaming SHA-256 helper". `main` ile `origin/main` ayrıştı ve
   `6437b8a merge: reconcile amended SHA-256 commit with origin` merge commit'i oluştu.
@@ -374,7 +374,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   (HEAD == origin/main) amend/`rebase -i` yapılmaz. Push sonrası `git log --oneline origin/main..HEAD`
   boş olmalı; doluysa yeni commit'ler push edilmemiş demektir, geçmiş değiştirilmez.
 
-### 2026-11-17 — clang-tidy `IgnoredRegexp` tam (qualified) adla eşleşir
+### 2026-11-17 — tidy IgnoredRegexp
 - Belirti: `.clang-tidy` içinde `EnumConstantIgnoredRegexp: ^FLOWGET_` ve
   `LocalConstantIgnoredRegexp: ^k[A-Z]` ayarlıydı, ama aynı bulgular (C ABI enum'ları, `kMaxTimeout`)
   üretilmeye devam etti; toplam yalnız 51'e düştü.
@@ -387,7 +387,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   `clang-tidy --config-file=...` çalıştırıp desenin gerçekten bastırdığını gör; "ayar var" demekle
   yetinme, toplam sayının düştüğünü ölç.
 
-### 2026-11-19 — Kullanılmayan `constexpr` sabit yalnız Linux/Clang'de build'i kırdı
+### 2026-11-19 — unused constexpr
 - Belirti: `scripts/check_linux.ps1` `resume_state.cpp` içinde
   `unused variable 'kStateFieldCount' [-Werror,-Wunused-const-variable]` ve aynı sınıftan ikinci bir
   hata verdi; aynı dosya MSVC `/W4 /WX` ile uyarısız derlenmişti ve yerel `ctest` yeşildi.
@@ -401,7 +401,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   yeşili tek başına yeterli kanıt değil, commit öncesi `check_linux.ps1` (Clang `-Werror`) zorunlu.
   Bu sınıf MSVC'de görünmez.
 
-### 2026-11-19 — clang-tidy: `get_ref` tipini tekrar eden değişken (`modernize-use-auto`)
+### 2026-11-19 — tidy get_ref
 - Belirti: clang-tidy 6 → 9 bulgu; biri `resume_state.cpp` içinde "use auto when initializing with a
   template cast to avoid duplicating the type name".
 - Kök neden: `nlohmann::json::get_ref<const std::string&>()` dönüş tipi zaten `const std::string&`;
@@ -412,7 +412,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: baseline 6'nın üstü `check_linux.ps1` çıktısında "EXCEEDED" olarak
   görünür; yeni kod eklerken tidy advisory olsa da sayı okunur.
 
-### 2026-11-19 — Sidecar okuyucu `ifstream` motorun kendi rename'ini kilitler (Windows)
+### 2026-11-19 — sidecar ifstream
 - Belirti (önceden önlenen sınıf): Sidecar'ı checkpoint sırasında okuyan bir yoklayıcı veya test
   yardımcısı `std::ifstream`/paylaşımsız `CreateFileW` ile açtığında, motorun atomik
   `MoveFileExW(REPLACE_EXISTING)` çağrısı `ERROR_SHARING_VIOLATION` (32) alır. Checkpoint "sidecar
@@ -436,7 +436,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   için `ReplaceFileW` kullanılır. Silme tarafı da aynı bayrağa bağlı:
   `ResumeStoreTest.DeletesTheSidecarWhileAReaderHasItOpen` açık handle varken silmeyi doğrular.
 
-### 2026-11-21 — A/B ölçümü: aynı sunucudan ardışık indirme 429/403 yer, loopback gürültüye teslim
+### 2026-11-21 — A/B 429
 - Belirti: checkpoint'li sürümü S5a-1 CLI'sine karşı ölçerken thinkbroadband ardışık koşularda
   `exit=1` döndü (gövde yok, dosya oluşmadı); loopback 200 MB koşularında aynı varyant 0,45 s ile
   8,3 s arasında salındı, batch medyanları −%7…+%23 arasında değişti.
@@ -451,7 +451,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: benchmark betiği `exit` kodunu ve yazılan baytı kaydeder; sıfır olmayan
   çıkış satırı istatistiğe girmez. Tek batch'lik medyan farkına bakıp "regresyon var" denmez.
 
-### 2026-11-25 — Checkpoint testi geçici "tam" checkpoint'i yarış olarak görüyordu
+### 2026-11-25 — checkpoint yarışı
 - Belirti: Linux ASan ctest'te `ResumeDownload.PublishesPeriodicCheckpointsDuringALongTransfer`
   aralıklı düşüyordu: `highest_seen.load() == payload.size()` (4194304 vs 4194304); bir koşuda da
   `highest_seen == 0`.
@@ -469,7 +469,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   "şu anki maksimum" gibi zamanlamaya bağlı bir gözlemi değil, motorun garanti ettiği değişmezi
   (tamamlanmamış checkpoint) iddia et.
 
-### 2026-11-26 — Commit bölme betiği pre-commit'ten sonra test dosyalarını yeniden üretti; CI clang-format düştü
+### 2026-11-26 — hook son üretim
 - Belirti: S5b'nin üç commit'i ve style commit'i push'landıktan sonra CI'da clang-format job'u kırmızı
   döndü; yerelde `pre_commit run --all-files` "Passed" demişti.
 - Kök neden: Dilimi üç commit'e bölen betikler test dosyalarını (`tests/integration/
@@ -498,7 +498,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   Kural: zamanlamaya bağlı "maksimum" gözlemi yerine motorun garantili değişmezini iddia et;
   tekrarında payload'ı uzat veya örnekleme aralığını düşür, iddiayı gevşetme.
 
-### 2026-11-29 — Retry-After aritmetiği ham saniye tamsayılarıyla taşınıyordu (S6a birim denetimi)
+### 2026-11-29 — Retry-After
 - Belirti: S6a birim denetiminde `retry_policy.h` arayüzünün tamamı `std::chrono` türlerindeydi, ama
   `parse_retry_after` gövdesinde süre `std::int64_t seconds` olarak taşınıyor, 60 s tavanı ham sayıyla
   karşılaştırılıyor ve milisaniyeye çevrim gövdeye dağılmış durumdaydı. Davranış doğruydu; risk aynı
@@ -517,7 +517,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   (tavansız) ve 120 → 60 000 ms (tavanlı) sınırlarını tam eşitlikle doğruluyor. Kural: süre
   parametreleri `std::chrono` türüyle taşınır; tel formatı dışında ham saniye/ms tamsayısı yoktur.
 
-### 2026-11-29 — Windows'ta başarı sonrası sidecar silinemedi: iki tarafın paylaşım bayrakları
+### 2026-11-29 — sidecar silme
 - Belirti: Windows `ctest`'te `ResumeDownload.PublishesPeriodicCheckpointsDuringALongTransfer` bir kez
   düştü. `Testing/Temporary/LastTest.log` (2026-11-28 20:11): `resume_download_test.cpp(410)` →
   `Value of: file_exists(resume_sidecar_path(options.output_path))`, `Actual: true`,
@@ -561,7 +561,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   denemede bırakılmaz, kısa ve sınırlı retry ile yapılır, kalıcı hata loglanır ve indirme sonucu
   değişmez.
 
-### 2026-11-30 — Test sunucusu `honor_range`'i hata gövdelerine de uyguluyor
+### 2026-11-30 — honor_range
 - Belirti: `RetrySingleStream.403AfterProgressIsRetriedAsThrottle` ikinci istekte 403 yerine 416
   döndü; `summary.message` "HTTP status 416" oldu ve test 403 sınıflandırmasını doğrulayamadı.
 - Kök neden: Test sunucusu `honor_range` açıkken yanıtın durum koduna bakmadan **her** gövdeyi
@@ -574,7 +574,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   dalda aç; hata yanıtının kısa gövdesi `Range` ile eşleştirilmez. `403AfterProgress...` testi
   artık 3 isteği ve son isteğin `Range` başlığını doğrular.
 
-### 2026-12-01 — Tek akışta `restart_fresh` retry bütçesini tüketmiyordu
+### 2026-12-01 — restart_fresh
 - Belirti: `RetrySingleStream.ServerAlwaysContradictsTheSidecarTerminates` senaryosunda sunucu her
   ranged isteğe yanlış aralıklı 206, her düz isteğe 128 KiB'de kopan 200 dönüyordu. İndirme
   sonlanmıyor, her turda 128 KiB daha yazıp yeni bir checkpoint yayınlıyor ve bir sonraki resume
@@ -592,7 +592,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   olduğunu doğrular. Kural: bütçesiz "özel" yeniden başlatma yolu bırakma; her yeniden deneme
   ortak `RetryPolicy` tavanlarından birini tüketmeli veya açıkça tek atışlık olmalı.
 
-### 2026-12-01 — `ConnectionBudget` varsayılan argümanındaki lambda clang-tidy analizini bozdu
+### 2026-12-01 — varsayılan lambda
 - Belirti: Linux clang-tidy kapısı `run_segmented` içinde 11 adet sahte `misc-const-correctness`
   bulgusu üretti; bulguların tamamı "can be declared const" diyordu ve kod değişmeden sayı
   oynuyordu.
@@ -608,7 +608,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   bağımlılıklarını adlandırılmış `static` fonksiyonla ver. Kontrol: `scripts/check_linux.ps1`
   clang-tidy adımı baseline'ı aşmamalı; `misc-const-correctness` sayısı kod değişmeden artmamalı.
 
-### 2026-12-02 — Fırtına tavanı ve ilerleme duvarı deneme sonuna bağlıydı
+### 2026-12-02 — fırtına tavanı
 - Belirti: `LongFlakyDownloadDoesNotHitTheStormCap` mevcut kodda "the retry storm cap was reached"
   ile düştü; `ActiveProgressKeepsTheStormBudgetAlive` aynı mesajla düştü;
   `WallDoesNotFireWhileOtherSegmentsStream` ise 503 terminaliyle düştü. Uzun ama sağlıklı bir
@@ -633,7 +633,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   akarken indirme tamamlanır). Kural: ilerleme tavanı/duvarı **akan** baytları görmeli; tavan ve
   duvar testleri progress-aware olmalı.
 
-### 2026-12-02 — Silinen geçici ölçüm testi eski ikilide kalıp ctest'i zaman aşımına düşürdü
+### 2026-12-02 — geçici test ikili
 - Belirti: kapanış ctest koşusunda flowget_integration_tests 300 s zaman aşımına düştü; logda
   yalnız kapanışta var olmaması gereken SegmentedDownload.TempLimiterOverheadAB çalışıyordu.
 - Kök neden: limiter yükü ölçümü için eklenen geçici test kaynaktan silinmişti ama test ikilisi
@@ -644,7 +644,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   --gtest_list_tests çıktısında geçici adın olmadığını doğrula; kapanış kapısından önce build'in
   güncel olduğundan emin ol. Kural: "kaynak temiz" tek başına yeterli değil, ikili de güncel olmalı.
 
-### 2026-12-02 — Limiter tamponuna konan sabit 16 KiB üst sınırı yüksek hızda callback sayısını artırdı
+### 2026-12-02 — limiter 16 KiB
 - Belirti: S6c limiter yükü A/B'sinde 4 GiB/s'de oran 1,2176 çıktı (hedef < %2); limiter açıkken
   aynı 256 MiB indirme 1911 ms yerine 2678 ms sürdü.
 - Kök neden: P1, `receive_buffer_size`'ı `clamp(capacity, 1 KiB, 16 KiB)` yapıyordu. 1 MiB kapasitede
@@ -657,7 +657,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   doğrular. Kural: hız/tampon sabiti koyarken en yüksek ve en düşük uçta ayrı ayrı düşün; sıcak yola
   etkisini ölçmeden sabit seçme. Gerçek limiter yükü S6e'de `--rate-limit 4G` ile ölçülecek.
 
-### 2026-12-03 — Oransal-yalnız üst sınır kısa beklenen sürelerde kırılgandı
+### 2026-12-03 — oransal üst sınır
 - Belirti: `SingleStreamDownload.RateLimitBoundsTheDuration` tam suite koşusunda bir kez 2098 ms ile
   düştü; üst sınır 2090 ms idi (beklenen ~1900 ms × 1,10). İzole 20× koşu temizdi.
 - Kök neden: üst sınır yalnız oransaldı. ~1900 ms beklenen sürede %10 pay yalnız ~190 ms; tam
@@ -671,7 +671,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   sınır kısa beklenen sürelerde kırılgandır; tam suite'te bir kez düşen testi "gürültü" deyip geçme,
   payı hesapla. Hız doğruluğunun asıl ölçümü S6e'de (çok örnekli medyan).
 
-### 2026-12-03 — PowerShell 5.1 boş string argümanı düşürdü; Tee-Object logu UTF-16 yazdı
+### 2026-12-03 — PS5 boş arg
 - Belirti: `scripts/perf/ab.ps1` ilk koşuda `ab.py: error: argument --a-args: expected one argument`
   ile düştü. Aynı gün `Tee-Object` ile yazılan `retry_cost_raw.txt` UTF-8 okunduğunda `COST` satırı
   bulunamadı; dosya 105 satır görünüyordu.
@@ -685,7 +685,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   PowerShell'in yazdığı logu okurken kodlamayı açıkça belirt ve satır sayısını `COST` sayısıyla
   karşılaştır. Kural: "argüman iletildi" ve "log okundu" varsayılmaz, harness kendini doğrular.
 
-### 2026-12-03 — Windows süreç CPU sayacı 15,625 ms kuantumlu; kısa A/B oranları çözülemiyor
+### 2026-12-03 — CPU kuantumu
 - Belirti: A=B kendine karşı 16 MiB/5 çift koşuda CPU süreleri 15,625 / 31,250 / 46,875 ms gibi
   basamaklara oturdu; oran 0,5 veya 1,5 çıktı. 256 MiB'de bile 256–297 ms CPU'da GA [0,95; 1,05]
   içine daralmadı.
@@ -698,7 +698,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   raporlarda CPU kuantumu ve örnek sayısı birlikte yazılır. Kural: süreç CPU'suyla yapılan A/B'de
   önce sayaç çözünürlüğünü ölç; GA daralmıyorsa sonuç "belirsiz"dir, "regresyon yok" değildir.
 
-### 2026-12-04 — WSL'e PowerShell'den çok adımlı komut: tırnaklar bozuldu, test eski ikilide yeşil göründü
+### 2026-12-04 — WSL çok adım
 
 - Belirti: `wsl bash -lc "set -e; export ...; rsync -a ...; cd ...; cmake --build ..."` komutu
   `bash: export: '-a': not a valid identifier` ve benzeri satırlarla `build exit: 1` verdi; buna
@@ -715,7 +715,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   sonucu kanıt sayılmaz; tek adımlı olmayan her WSL işi script dosyasıyla koşar. Kural: ayrı
   komutların exit kodlarını birleştirme; derleme ve test aynı `set -e` zincirinde olmalı.
 
-### 2026-12-05 — İptal testi ilerleme callback'ine bağlanınca tek `perform` yarışı kaldı
+### 2026-12-05 — iptal yarışı
 
 - Belirti: `RandomSplitsKeepTheSidecarParsable` Linux kapısında 32. turda, Windows'ta 7. turda düştü:
   `cancelled.summary.http.error` `aborted` yerine `none` geldi ve sidecar hiç yazılmadı; yani indirme
@@ -731,7 +731,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   noktasına bağlanır; sunucunun tek turda üretebileceği bayt üstten sınırlanır. Kontrol:
   `SplitEngineTest.RandomSplitsKeepTheSidecarParsable` Windows 50× + ASan 50×.
 
-### 2026-12-05 — `peak_concurrency()` soket kapanış kuyruğunu da saydı
+### 2026-12-05 — peak_concurrency
 
 - Belirti: `ResumeFromSplitLayoutRespectsConnectionBudget` 50× koşusunun 5. turunda
   `server.peak_concurrency()` **3** döndü; oysa `options.connections = 2` ve motorun bütçesi 2.
@@ -747,7 +747,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   bitirme olaylarını say. Kontrol: test 30/30 tek başına + Windows 50× + ASan 50×, mutasyon (e)
   `max_live 3` ile kırmızı.
 
-### 2026-12-06 — Test sunucusu parça başına uykuyla hızı tutturamadı
+### 2026-12-06 — test sunucu uyku
 
 - Belirti: S7c heterojen testleri Windows'ta bölme hiç görmüyordu (`StragglerIsSplit...` 4 vs 4);
   aynı senaryo Linux'ta beklendiği gibi bölünüyordu.
@@ -764,7 +764,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   varsay; senaryo bölme görmüyorsa önce test sunucusunun ölçülen hızına bak. Kontrol:
   `DynamicSplitTest.StragglerIsSplitAndFileIsCorrect` (bölme görülmeli) + tüm entegrasyon suite'i.
 
-### 2026-12-06 — "Biraz yavaş" straggler A/B testini boş bıraktı
+### 2026-12-06 — straggler A/B boş
 
 - Belirti: Bölme açık/kapalı karşılaştırması iki tarafta da aynı istek sayısını görüyordu; yani
   "kapalı" testi kapanışı kanıtlamıyor, "açık" testi de bölmeyi tetiklemiyordu.
@@ -776,7 +776,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   Kontrol: mutasyon (b) `dynamic_split` bayrağını yok sayınca `SplitOffMatchesPlannedRequests`
   5 vs 4 ile kırmızı; mutasyon (c) limiter kapısını kaldırınca `NoSplitWithRateLimiter` kırmızı.
 
-### 2026-12-06 — İptal, başarısızlık sınıflandırması anında görülünce CLI 1 döndü
+### 2026-12-06 — iptal exit kodu
 
 - Belirti: `ProcessResume.InterruptDuringTheRetryAfterWaitExitsWithinTwoSeconds` Linux debug
   kapısında tek turda düştü: süreç 130 yerine 1 ile çıktı, stderr'de ham `HTTP status 503` vardı.
@@ -792,7 +792,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   motor da çıkış kodunu aynı kuralla üretmeli. Kontrol: ilgili süreç testi Windows 20× + Linux
   debug 20×; segmentli yol aynı normalizasyonu `failure_outcome()` içinde koruyor.
 
-### 2026-12-08 — Ölçüm hattında PowerShell stderr'i hata saydı; ayrıştırılmış değer ham metinle gölgelendi
+### 2026-12-08 — ölçüm stderr
 
 - Belirti: `py scripts\perf\ab.py ... 2>&1 | Select-Object` ile koşan pilot "Exit code: 1" gösterdi
   ama logda karar satırı vardı; ayrıca `--levels 1,2` ilk denemede `--connections ,` üreterek CLI'yi
@@ -809,7 +809,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   gerçek bir dosya üretip `requests`/exit kodunu doğrular. Ölçüm betiği çıkış kodunu logdan değil
   komuttan okur. Kural: ayrıştırılmış değeri ham argüman alanıyla aynı isimde bırakma.
 
-### 2026-12-08 — wan.ps1 CSV'si yerel ayarla ondalık virgül yazdı; sütunlar kaydı
+### 2026-12-08 — wan CSV kültür
 
 - Belirti: `build/perf/out/WAN.csv` satırları `4733,487,104857600,...` gibi görünüyordu; `wall_ms`
   alanı ikiye bölünmüş, ondan sonraki bütün sütunlar birer sağa kaymıştı. Aynı koşu ayrıca Release
@@ -837,7 +837,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   içinde nokta denetlenir; `tr-TR` kültüründe koşan bir sarmalayıcı (`build/wan_verify_tr.ps1`)
   gerçek koşuyu tekrarlar. Kural: CSV verisi `InvariantCulture` ile, konsol çıktısı kültürle yazılır.
 
-### 2026-12-08 — Eski commit'in Debug ikilisiyle yapılan ölçüm Release tablosuna karışıyordu
+### 2026-12-08 — Debug/Release
 
 - Belirti: S7d tabanı Debug derlemesiydi; S7e aynı tabanları Release'te yeniden ölçmek isteyince
   çalışma ağacında o commit'in Release ikilisi yoktu. Release dizini oluşturmadan yapılan WAN koşusu
@@ -851,7 +851,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   Debug ve Release sonuçları aynı tabloda karşılaştırılmaz. Kural: taban ikilisi ölçümden önce
   üretilir, hash'lenir ve yol varsayılanı asla Debug olmaz.
 
-### 2026-12-08 — Yardımcı ölçüm betiği `ab.run_once` API'sinin gerisinde kalmıştı
+### 2026-12-08 — ab.run_once drift
 
 - Belirti: `build/perf/rate_accuracy.py` ilk koşuda `ValueError: too many values to unpack
   (expected 2, got 3)` ile düştü; `ab.run_once` artık `(wall, cpu, requests)` döndürüyordu.
@@ -863,7 +863,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   imza değişikliğinde `grep -r "run_once"` ile çağıranlar taranır. Kural: ölçümden önce duman testi
   yalnız ana harness'i değil, bütün yardımcıları kapsar.
 
-### 2026-12-09 — `cmd /c` ile `.ps1` çağrısı VS Code'u açıp boş log üretti
+### 2026-12-09 — cmd .ps1
 
 - Belirti: `cmd /c "build\with-msvc.ps1 ctest ... > build\ctest_final.log 2>&1"` komutu `exit=0`
   döndü ama `build\ctest_final.log` 0 bayttı; aynı gün `cmd /c "build\wan_verify_tr.ps1 ..."`
@@ -879,7 +879,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: `exit=0` tek başına kanıt değildir; log dosyasının dolu ve beklenen
   özet satırlarını içerdiği denetlenir. Boş log + 0 çıkış = geçersiz kanıt, komut yeniden koşulur.
 
-### 2026-12-09 — PowerShell 5.1 `Set-Content -Encoding utf8` BOM ekledi; clang-tidy baseline okunamadı
+### 2026-12-09 — PS5 UTF-8 BOM
 
 - Belirti: `scripts/clang_tidy_baseline.txt` 4'ten 3'e indirildikten sonra Linux kapısı
   `error: the baseline ... does not contain an integer: ?# clang-tidy findings ...` ile exit 1
@@ -894,7 +894,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   veya 2 dönmeli. PowerShell'de metin dosyası yazarken `-Encoding utf8` yerine
   `[IO.File]::WriteAllText(..., New-Object Text.UTF8Encoding($false))` kullan.
 
-### 2026-12-10 — MSVC `/W4 /WX`, `default:`suz enum switch'inde yeni değeri yakalamadı
+### 2026-12-10 — enum switch default
 
 - Belirti: S8b mutasyon (e) kapsamında `ErrorCode`ya `experimental` eklendi ve üretim switch'lerine
   `default:` kondu; `flowget_unit_tests` MSVC'de **uyarısız derlendi**. Testteki `default:`suz switch
@@ -909,7 +909,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   değerini `static_assert` ile sabitle ve testte `default:`suz bir switch bulundur. Mutasyon (e)
   Windows'ta derleme hatası verdi, gerçek enum geri alınınca tümü yeşil.
 
-### 2026-12-11 — Test istek sayısı tamamlanmış sidecar segmentini veri isteği saydı
+### 2026-12-11 — sidecar istek
 
 - Belirti: `HashIntegration.SecondMismatchIsFinal` Windows'ta sunucuda 9 istek gördü, test 10
   bekliyordu; ilk mutasyon koşusunda tek kırmızı buydu.
@@ -921,7 +921,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: istek sayısı beklenirken sidecar'daki `done == length` segmentleri
   atlanır; test yorumunda hangi segmentin tamam olduğu açıkça yazılır.
 
-### 2026-12-11 — Test yardımcıları yalnız Clang'de `-Wunused-function` ile kırıldı
+### 2026-12-11 — unused test yard.
 
 - Belirti: Windows/MSVC build yeşildi; `check_linux.ps1` sırasıyla `read_file` ve
   `preallocate_file` için `-Werror,-Wunused-function` ile durdu.
@@ -932,7 +932,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: yeni test dosyasındaki her yardımcı en az bir testte kullanılır; commit
   öncesi `check_linux.ps1` zorunludur, yalnız MSVC yeşili yeterli değildir.
 
-### 2026-12-11 — Yeni kaynak clang-tidy baseline'ını aştı (5 > 3)
+### 2026-12-11 — tidy 5>3
 
 - Belirti: `check_linux.ps1` build/test PASSED verdi ama clang-tidy
   `5 finding(s) in 33 file(s); baseline 3 -> EXCEEDED by 2` uyarısı üretti.
@@ -946,7 +946,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   susturma değil fonksiyon bölme/açık tip dönüşümü uygulanır; `check_linux` çıktısında `EXCEEDED`
   görülmemelidir.
 
-### 2026-12-11 — Eşdeğer mutant: başarıda sidecar zaten siliniyor
+### 2026-12-11 — eşdeğer mutant
 
 - Belirti: mutasyon (c) kapsamında nihai uyuşmazlıktaki `forget_sidecar` satırı kaldırıldı;
   `HashIntegration.WrongHashFailsAndKeepsTheFile` yine geçti.
@@ -958,21 +958,26 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: bir mutant hayatta kalırsa önce hangi mevcut yolun satırı gereksiz
   kıldığı yazılır; testi mutasyonu yakalasın diye zorlamak yerine eşdeğerlik kanıtlanır.
 
-### 2026-12-11 — S8c commit'leri clang-format temiz değildi; deneme derlemesi köke `.obj` bıraktı
+### 2026-12-11 — biçim pre-commit
 
-- Belirti: S8c kod commit'lerinden sonra `py -m pre_commit run --all-files` 6 dosyayı yeniden
-  biçimlendirdi; ayrıca `git add -A` repo kökündeki 7 `.obj/.pdb` dosyasını sahneledi (raporda
+- Belirti: S8c kod commit'lerinden sonra pre-commit 6 dosyayı yeniden biçimlendirdi.
+- Kök neden: Windows build ve `check_linux.ps1` clang-format çalıştırmıyor; biçim yalnız
+  pre-commit aşamasında denetleniyor.
+- Düzeltme: biçim ayrı commit'lendi (`c84368b`); kirli ağaçta iki kez pre-commit koşuldu
+  ve ikisi de 8/8 geçti.
+- Tekrarını önleyen kontrol: kod commit'inden önce `git add -A` sonrası pre-commit
+  mutlaka iki kez koşulur; hook temiz görünen commit'i yeniden biçimlendirebilir.
+
+### 2026-12-11 — cl .obj kökte
+
+- Belirti: `git add -A` repo kökündeki 7 `.obj/.pdb` dosyasını sahneledi (raporda
   "large file" kontrolünden geçecekti).
-- Kök neden: Windows build ve `check_linux.ps1` clang-format çalıştırmıyor; biçim yalnız pre-commit
-  aşamasında denetleniyor. Tek kullanımlık `cl` ölçüm derlemesi `build/` çalışma dizini yerine repo
+- Kök neden: tek kullanımlık `cl` ölçüm derlemesi `build/` çalışma dizini yerine repo
   kökünden çağrıldığı için nesne dosyaları köke düştü.
-- Düzeltme: artıklar silindi (`git rm --cached` + dosya silme), biçim ayrı commit'lendi
-  (`c84368b`); kirli ağaçta iki kez pre-commit koşuldu ve ikisi de 8/8 geçti.
-- Tekrarını önleyen kontrol: kod commit'inden önce `git add -A` sonrası pre-commit mutlaka koşulur;
-  elle `cl` çağrılarında `/Fo:build\...` verilir veya çalışma dizini `build\` yapılır; `git status`
-  içinde `.obj/.pdb` görünürse commit'lenmez.
-
-### 2026-12-12 — Aggregate init yalnız Clang'de `-Wmissing-field-initializers` ile kırıldı
+- Düzeltme: artıklar silindi (`git rm --cached` + dosya silme).
+- Tekrarını önleyen kontrol: elle `cl` çağrılarında `/Fo:build\...` verilir veya çalışma
+  dizini `build\` yapılır; `git status` içinde `.obj/.pdb` görünürse commit'lenmez.
+### 2026-12-12 — aggregate init
 
 - Belirti: Windows build (`/W4 /WX`) yeşildi; `check_linux.ps1` `GetParser parser{args};` ve
   `ProbeParser parser{args};` satırlarında `error: missing field 'result'/'url' initializer
@@ -986,7 +991,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: referans/ilk alan dışındaki alanları `{}` ile başlat; her kod
   commit'inden önce `check_linux.ps1` koş, yalnız MSVC yeşili yetmez (2026-12-11 dersinin devamı).
 
-### 2026-12-12 — Yeni ayrıştırıcı yapıları clang-tidy baseline'ını aştı (7 > 3)
+### 2026-12-12 — tidy parser 7>3
 
 - Belirti: `check_linux.ps1` build/test geçti ama clang-tidy
   `7 finding(s); baseline 3 -> EXCEEDED by 4` dedi. Yeni bulgular: `get_args.cpp`/`probe_args.cpp`
@@ -1000,7 +1005,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: yeni yapı üyeleri referans yerine değer/`std::span`; döngü yerine
   `std::ranges` algoritmaları; `check_linux` çıktısında `EXCEEDED` görülmemeli.
 
-### 2026-12-12 — Hash entegrasyon testi ilk segmentin ilerlediğini varsaydı (TSan flake)
+### 2026-12-12 — hash ilk segment
 
 - Belirti: `linux-x64-tsan` altında `HashIntegration.ResumeWithCorruptedPrefixRecoversFromZero`
   düştü: `Expected: (durable.done) > (0), actual: 0 vs 0`. Windows'ta ve diğer iki preset'te geçmişti.
@@ -1012,7 +1017,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: çok segmentli testlerde "ilerleme var" iddiası segment sırasına
   bağlanmaz; Adım 4'te TSan 20× ve Windows/ASan 30× tekrarları koşulur.
 
-### 2026-12-12 — Süreç testi maskeyi değil çıktı metnini ölçtü (mutant hayatta kaldı)
+### 2026-12-12 — maske testi
 
 - Belirti: Adım 3 mutasyonu (d) — `describe_error` içindeki `mask_urls_in_text` çağrısı kaldırıldı —
   `ProcessNetwork.ErrorMessagesMaskUrlUserinfo` yine **geçti**; mutant sağ kaldı.
@@ -1026,7 +1031,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   kalırsa ya test güçlendirilir ya da "bu test bu satırı kanıtlamıyor" boşluğu yazılır — sahte yeşil
   üretilmez.
 
-### 2026-12-12 — Süreç testi dış DNS'e bağlıydı; TSan'da 120 s asıldı
+### 2026-12-12 — süreç testi DNS
 
 - Belirti: `linux-x64-tsan` altında `ProcessNetwork.ErrorMessagesMaskUrlUserinfo` 120 s'de düştü:
   `the CLI did not exit within 120 s` (`build/s8d4_check_linux.log`). Aynı test Windows'ta ve diğer
@@ -1039,7 +1044,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: süreç testlerinde dış DNS/host adı kullanma; yerel test sunucusu veya
   kapalı yerel port kullan; tekrar koşularında (Adım 4) TSan'da aynı test yeşil kalmalı.
 
-### 2026-12-13 — Ölçüm sürücüsü yerel stderr'i sonlandırıcı hata saydı; senaryo ve geçici klasör yarım kaldı
+### 2026-12-13 — ölçüm sürücü
 
 - Belirti: `build/s8e_measure.ps1` (Release ölçüm sürücüsü) ilk senaryoda `RSS1_64` exit=1 ile durdu;
   `$ErrorActionPreference='Stop'` altında `py scripts\perf\ab.py ... > log 2>&1` çağrısı
@@ -1059,7 +1064,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   kontrol et. Ders, 2026-12-08 kaydının (PowerShell stderr'i "hata" sayar) sürücü düzeyindeki
   genişlemesidir.
 
-### 2026-12-13 — 1 GiB'ta duvar süresi çift modlu; metrik seçimi karşılaştırmayı bozdu
+### 2026-12-13 — 1 GiB metrik
 
 - Belirti: S8e CHK (checkpoint ek yükü) 1 GiB / 8 bağlantı / 180 çiftte duvar oranı 1,0389
   [0,9224; 1,1107] ile ön kayıtlı [0,95; 1,05] bandına oturmadı; tur yönleri +%3,0 / −%0,9 / +%8,0.
@@ -1077,7 +1082,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   (`QueryProcessCycleTime`); duvar yalnız ikincil/bilgi. Duvar GA'sı bandı aşarsa "belirsiz" denir,
   yön zorlanmaz.
 
-### 2026-12-13 — Ön kayıttaki ofset kodla doğrulanmadı; RETRY sonucu yanlış yorumlandı
+### 2026-12-13 — jitter ofseti
 
 - Belirti: S8e RETRY-L ön kaydı `(B−A) − 500 ms` ofsetini kullandı ve −98,58 ms [−124,11; −58,11]
   buldu; "GA tamamen < 0 → yorum yazma" kuralı gereği yorum yapılmadı, ama ofsetin kendisi yanlış
@@ -1093,7 +1098,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   okunur (jitter, tavan, sayaç sıfırlama) ve birim testindeki aralıkla karşılaştırılır. Ön kayıt
   metninde "beklenen = X" varsa X'in kaynağı (dosya:satır veya test) yazılır.
 
-### 2026-12-15 — S9a Linux kapısı: clang-tidy 13 > baseline 3 ve SQLite WAL indeksinde TSan yarışı
+### 2026-12-15 — WAL TSan supp
 
 - Belirti: S9a Adım 5'te `scripts/check_linux.ps1` başarısız oldu (`build/s9a_check_linux.log`):
   clang-tidy **13 bulgu** (baseline 3, EXCEEDED) ve `linux-x64-tsan` `flowget_unit_tests` TSan
@@ -1136,7 +1141,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   körlemesine genişlemediğini doğrulamak için kasıtlı yarış bekçi testi periyodik olarak (veya
   bastırma değişince) yeniden koşulur; `linux-x64-tsan` ctest 0 raporla geçmelidir.
 
-### 2026-12-16 — S9b borc temizliği: retry_pending testi sunucu zamanına bağlıydı (zamanlama yarışı)
+### 2026-12-16 — retry penceresi
 
 - Belirti: S9b kapanışında `SplitEngineTest.NoSplitWhileRetryPendingOrTaskWaiting` bir kez kırmızı
   oldu (`tests/integration/split_engine_test.cpp(899)`); `consider()` çağrısı `throttled_at` sonrası
@@ -1164,7 +1169,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   ürettiği zaman damgasını motor durumunun başlangıcı sanma. Flake şüphesinde 300× tekrar + kök neden
   kanıtı olmadan "temiz" deme.
 
-### 2026-12-16 — DynamicSplit throttle testi ASan'da ETA marjı yüzünden nadiren kırmızı
+### 2026-12-16 — ETA marjı
 
 - Belirti: S9b borç temizliği ilk tam Linux kapısında (`build/s9b_debt_check_linux.log`)
   `linux-x64` ve clang-tidy geçti, `linux-x64-asan` bütünlüğünde
@@ -1185,7 +1190,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   seç; rate/ETA'ya bağlı bir karar testi kırmızı olduğunda önce testin marjını ve pacing burst
   etkisini incele, üretim karar eşiklerini gevşetme.
 
-### 2026-12-16 — DownloadRepository okuyucuları çapraz alan tutarsızlığını corrupt saymıyordu
+### 2026-12-16 — yazma değişmezi
 
 - Belirti/risk: yazma yolu (`validate_update`) durum–hata alanı uyumunu garanti ederken okuma yolu
   yalnız enum geçerliliğini denetliyordu; elle düzenlenmiş/eski bir DB satırı `state=queued` +
@@ -1206,7 +1211,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   kuralla (`corrupt`) doğrula; yeni bir çapraz alan kuralı eklenince hem tutarlı hem tutarsız
   satırlarla kırmızı-önce test yaz, mutantla testin gerçekten hedefi ölçtüğünü doğrula.
 
-### 2026-12-17 - DownloadManager test runner'ı "başladı" saymadan önce kurulum hook'u yazıyordu
+### 2026-12-17 — runner sayacı
 
 - Belirti: Windows'ta `DownloadManagerTest.*` 50× koşusunun 30.'sunda
   `PauseRunningKeepsSidecarAndResumeStartsAgain` 240. satırda düştü:
@@ -1226,7 +1231,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   kullanacaksan, sayaç kurulumun (hook/fixture) **tamamlanmasından sonra** artmalı. Yeni çok
   iş parçacıklı test dikişlerinde hook'u `begin`/kayıt öncesine koy; 50× tekrar koş.
 
-### 2026-12-19 — RateLimiter TSan testi 1 baytlık çağrı yağmuruyla sabit sürede alt eşiği kaçırdı
+### 2026-12-19 — RateLimiter TSan
 
 - Belirti: S9d son Linux kapısı `linux-x64-tsan` altında `RateLimiter.FourChildrenShareOneParentBudget`
   düştü (`build/s9d_gate_linux_final.log`): `accepted` 27.254 bayt, beklenen alt sınır
@@ -1243,7 +1248,7 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   yerine anlamlı parça boyu kullan (bayt cinsinden iddia aynı kalır); ilgili testi TSan'da 50×
   tekrarla ve son kod üzerinde `scripts\check_linux.ps1` yeşilini gör.
 
-### 2026-12-21 - Kırmızısı gösterilemeyen defense-in-depth katmanı ölü koddur
+### 2026-12-21 — defense-in-depth
 
 - Belirti: S9e Adım 6 ağacında dört üretim düzeltmesi vardı: `curl_common.cpp` (`CURLE_PROXY` →
   `network`), `error.cpp` (`describe_error` başlık maskesi), `download_manager.cpp` (snapshot başlık
