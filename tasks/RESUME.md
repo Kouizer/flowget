@@ -1,12 +1,12 @@
 # RESUME — aktif dilim
 
 - **Aktif dilim:** DÜZEN — klasör/belge düzeni (kod değişmez)
-- **Güncel adım:** Adım 2f — `tasks/archive/INDEX.md`
-- **Son commit:** `77984d0` docs(tasks): split measurements into M1/M2 folder with index
+- **Güncel adım:** Adım 2g — `tasks/RESUME.md` (≤3 KB)
+- **Son commit:** `152c9b8` docs(tasks): move closed slice plans under archive/plans
 - **Açık iş:**
   - [x] 2d measurements.md → `tasks/measurements/` + yönlendirme/atıf güncellemeleri
   - [x] 2e planlar → `tasks/archive/plans/`
-  - [ ] 2f `tasks/archive/INDEX.md`
+  - [x] 2f `tasks/archive/INDEX.md`
   - [ ] 2g `tasks/RESUME.md` (≤3 KB)
   - [ ] 2h ADR README + ADR-0007 eski paragraf
   - [ ] Adım 3 AGENTS.md ≤7 KB; Adım 4 bütçe betiği + hook; Adım 5 kapanış
