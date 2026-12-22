@@ -720,6 +720,56 @@ TEST(DownloadRepository, DefaultPathUsesProfileAndPosixFileIsOwnerOnly) {
     struct stat info{};
     ASSERT_EQ(::stat(flowget::test::db_from_utf8(path).c_str(), &info), 0);
     EXPECT_EQ(static_cast<unsigned>(info.st_mode) & 0777U, 0600U);
+    const std::filesystem::path profile_dir = flowget::test::db_from_utf8(path).parent_path();
+    ASSERT_EQ(::stat(profile_dir.c_str(), &info), 0);
+    EXPECT_EQ(static_cast<unsigned>(info.st_mode) & 0777U, 0700U);
+#endif
+}
+
+// D-026: every branch of default_queue_database_path() is pinned with an environment guard that
+// restores the process environment; prepare_default_queue_database_path() creates the profile
+// directory owner-only on POSIX.
+TEST(DownloadRepository, DefaultPathFallsBackToHomeAndEmptyEnvironment) {
+    flowget::test::TempDir directory;
+    const std::string root = db_to_utf8(directory.path());
+#ifdef _WIN32
+    const EnvironmentGuard local_app_data{"LOCALAPPDATA"};
+    local_app_data.clear();
+    EXPECT_TRUE(flowget::db::default_queue_database_path().empty());
+    std::string error;
+    EXPECT_TRUE(flowget::db::prepare_default_queue_database_path(error).empty());
+    EXPECT_FALSE(error.empty());
+#else
+    const EnvironmentGuard xdg{"XDG_DATA_HOME"};
+    const EnvironmentGuard home{"HOME"};
+    xdg.clear();
+    home.set(root + "/home");
+    const std::string home_path = flowget::db::default_queue_database_path();
+    EXPECT_EQ(home_path, root + "/home/.local/share/flowget/flowget.db");
+    std::string home_error;
+    EXPECT_EQ(flowget::db::prepare_default_queue_database_path(home_error), home_path)
+        << home_error;
+    EXPECT_TRUE(home_error.empty());
+    struct stat info{};
+    const std::filesystem::path home_dir = flowget::test::db_from_utf8(home_path).parent_path();
+    ASSERT_EQ(::stat(home_dir.c_str(), &info), 0);
+    EXPECT_EQ(static_cast<unsigned>(info.st_mode) & 0777U, 0700U);
+
+    xdg.set(root + "/xdg");
+    const std::string xdg_path = flowget::db::default_queue_database_path();
+    EXPECT_EQ(xdg_path, root + "/xdg/flowget/flowget.db");
+    std::string xdg_error;
+    EXPECT_EQ(flowget::db::prepare_default_queue_database_path(xdg_error), xdg_path) << xdg_error;
+    EXPECT_TRUE(xdg_error.empty());
+    const std::filesystem::path xdg_dir = flowget::test::db_from_utf8(xdg_path).parent_path();
+    ASSERT_EQ(::stat(xdg_dir.c_str(), &info), 0);
+    EXPECT_EQ(static_cast<unsigned>(info.st_mode) & 0777U, 0700U);
+
+    home.clear();
+    EXPECT_TRUE(flowget::db::default_queue_database_path().empty());
+    std::string missing_error;
+    EXPECT_TRUE(flowget::db::prepare_default_queue_database_path(missing_error).empty());
+    EXPECT_FALSE(missing_error.empty());
 #endif
 }
 

@@ -7,12 +7,18 @@
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
 #include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 namespace flowget::db {
 
@@ -701,16 +707,48 @@ DbResult DownloadRepository::open(std::string_view utf8_path,
     return DbResult{};
 }
 
+std::string prepare_default_queue_database_path(std::string& error) {
+    error.clear();
+    const std::string path = default_queue_database_path();
+    if (path.empty()) {
+        error = "profile directory is unavailable";
+        return {};
+    }
+    const std::filesystem::path file = detail::path_from_utf8(path);
+    if (file.empty()) {
+        error = "profile path is not valid UTF-8";
+        return {};
+    }
+    const std::filesystem::path parent = file.parent_path();
+    if (!parent.empty()) {
+        std::error_code filesystem_error;
+        std::filesystem::create_directories(parent, filesystem_error);
+        if (filesystem_error) {
+            error = "cannot create profile directory: " + filesystem_error.message();
+            return {};
+        }
+#ifndef _WIN32
+        // The queue database can hold request headers and URLs (ADR-0009): keep the profile
+        // directory owner-only even when it pre-existed with looser permissions.
+        if (::chmod(parent.c_str(), S_IRWXU) != 0) {
+            error = "cannot set owner-only permissions on the profile directory";
+            return {};
+        }
+#endif
+        // On Windows the directory lives under %LOCALAPPDATA% and inherits the user's profile ACL.
+    }
+    return path;
+}
+
 DbResult DownloadRepository::open_default(std::unique_ptr<DownloadRepository>& out,
                                           const OpenOptions& options) {
     out.reset();
-    const std::string path = default_queue_database_path();
-    if (path.empty()) {
-        return DbResult{make_error(DbErrorCode::open_failed, "profile directory is unavailable")};
-    }
     std::string error;
-    if (!detail::ensure_parent_directory(path, error)) {
-        return DbResult{make_error(DbErrorCode::open_failed, mask_urls_in_text(error))};
+    const std::string path = prepare_default_queue_database_path(error);
+    if (path.empty()) {
+        return DbResult{make_error(
+            DbErrorCode::open_failed,
+            mask_urls_in_text(error.empty() ? "profile directory is unavailable" : error))};
     }
     return open(path, out, options);
 }

@@ -104,6 +104,12 @@ struct OpenOptions {
 // empty string when the environment does not provide a profile directory. Creates nothing.
 [[nodiscard]] std::string default_queue_database_path();
 
+// Creates the parent directory of default_queue_database_path() when missing and returns the
+// database path. The profile directory is owner-only on POSIX (0700); on Windows it inherits the
+// user's profile ACL under %LOCALAPPDATA%. Returns an empty string and fills `error` when the
+// environment has no profile directory or the directory cannot be created/secured.
+[[nodiscard]] std::string prepare_default_queue_database_path(std::string& error);
+
 enum class StepOutcome {
     // A row is available; read it with the column_* accessors.
     row,

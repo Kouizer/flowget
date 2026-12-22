@@ -1,8 +1,8 @@
 # RESUME — aktif dilim
 
 - **Aktif dilim:** S9f1 — CLI `queue` çevrimdışı komutları + tek-örnek kilidi + bakım kipi ([S9-plan.md](S9-plan.md))
-- **Güncel adım:** Adım 3 (CLI `queue`) sürüyor: ortak ayrıştırma çıkarıldı, queue komutları sırada
-- **Son commit:** `cefd10f` feat(core): add advisory single-instance queue lock
+- **Güncel adım:** Adım 3: D-026 + profil dizini 0700 kapandı; queue komutları yazıldı (commit sırada)
+- **Son commit:** `11a327d` refactor(cli): extract shared get/queue option parsing
 - **Açık iş (≤5):**
   - [x] Adım 1: Manager `start_jobs=false` bakım kipi + testler + mutasyon
   - [x] Adım 2: `InstanceLock` (kanonikleştirme, kilit dosyası silinmez) + testler
