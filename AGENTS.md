@@ -17,7 +17,7 @@ Bu dosya her oturumun başında okunur. Kısa tutulur; ayrıntı `tasks/` ve `do
 - Basit ve net düzeltmelerde plan gerekmez.
 - **Dilim bitince:** plan + kanıtı `tasks/archive/<dilim>.md`'ye olduğu gibi taşı, `tasks/todo.md`'de
   2-3 satırlık özet + bağlantı bırak. **Ertelenen her madde arşive gitmeden önce indeksteki ilgili
-  listeye (S7/S8/M2…) kopyalanır.** Ölçüm tabloları `tasks/measurements.md`'ye gider.
+  listeye (S7/S8/M2…) kopyalanır.** Ölçüm tabloları `tasks/measurements/M*.md`'ye gider.
 
 ## Bitti demeden önce kanıt
 - Build + `ctest` çalıştır, çıktıyı göster. Kanıtsız "tamam" deme.

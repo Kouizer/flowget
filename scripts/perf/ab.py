@@ -35,7 +35,7 @@ Examples:
     py scripts\\perf\\ab.py --b <cli> --levels 1,8,16,64 --runs 7 --size-mib 256 \\
         --criterion rss --scenario RSS2
 
-The pre-registered criteria for S7d live in tasks/measurements.md. `--rates` is applied to data
+The pre-registered criteria for S7d live in tasks/measurements/M1.md. `--rates` is applied to data
 requests in arrival order: a single value throttles every request, a list is consumed in order and
 exhausted entries fall back to unlimited. Probe requests (HEAD or `Range: bytes=0-0`) are never
 throttled and are not counted as data requests.

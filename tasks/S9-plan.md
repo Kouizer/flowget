@@ -56,7 +56,7 @@ S9d notları:
   corrupt). Ön-kayıtlı RL-G/RL-J/RL-C ölçütleri karşılandı; RL-F bilgi amaçlı `[0,7;1,3]` içinde.
 - **Ölçüm sapmaları:** RL-F toplam hızı ortak duvar-saati penceresinden 15,9402 MiB/s (kendi
   pencereleri toplamı 16,2574); idle CPU >%10 "ret" yorumu ve iptal edilen busy koşusu (3 deneme)
-  `tasks/measurements.md` "Sapmalar" bölümünde; ham veri ve eşikler değişmedi.
+  `tasks/measurements/M2.md` "Sapmalar" bölümünde; ham veri ve eşikler değişmedi.
 - **Ertelenenler:** S9d'den yeni erteleme yok; S9c'den devir dinamik bağlantı yeniden dengeleme ve
   HTTP/1.1 pin testi M2 listesinde açık.
 

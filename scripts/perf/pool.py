@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pools matched-pair CSVs and reports a median with a bootstrap CI.
 
-Exploratory helper for S7e (tasks/measurements.md): the S6e rounds left the hot-path and limiter
+Exploratory helper for S7e (tasks/measurements/M1.md): the S6e rounds left the hot-path and limiter
 ratios "belirsiz" because each 30-pair round was too noisy on its own. Pooling the pairs of several
 rounds does **not** replace the pre-registered criterion; it only produces a hypothesis that the new,
 quiet-machine measurement must confirm.
