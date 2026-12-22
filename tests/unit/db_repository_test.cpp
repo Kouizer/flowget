@@ -765,6 +765,7 @@ TEST(DownloadRepository, DefaultPathFallsBackToHomeAndEmptyEnvironment) {
     ASSERT_EQ(::stat(xdg_dir.c_str(), &info), 0);
     EXPECT_EQ(static_cast<unsigned>(info.st_mode) & 0777U, 0700U);
 
+    xdg.clear();
     home.clear();
     EXPECT_TRUE(flowget::db::default_queue_database_path().empty());
     std::string missing_error;
