@@ -143,10 +143,64 @@ inline constexpr std::array<FlagHelp, 7> kProbeFlags = {{
     {"-h, --help", "Print this help and exit"},
 }};
 
+// S9f1 queue help tables. `queue run` is deliberately absent from every queue help text (S9f2).
+inline constexpr std::array<FlagHelp, 2> kQueueDbFlags = {{
+    {"--db <path>", "Kuyruk veritabanı yolu (varsayılan: kullanıcı profili)"},
+    {"-h, --help", "Bu yardımı yazdır ve çık"},
+}};
+
+inline constexpr std::array<FlagHelp, 12> kQueueAddFlags = {{
+    {"-o, --output <file>", "Çıktı dosyası (zorunlu; göreli yol mutlak yola çevrilir)"},
+    {"--priority <n>", "İş önceliği (varsayılan 0)"},
+    {"--connections <n>", "Eşzamanlı bağlantı sayısı, 1-64"},
+    {"--rate-limit <rate>",
+     "İşe bağlı hız sınırı: bayt/sn veya K, M, G soneki (1024 tabanlı, ör. 512K, 2M); 0 = "
+     "sınırsız"},
+    {"--sha256 <hex>", "Beklenen SHA-256 (64 onaltılık basamak)"},
+    {"--user-agent <ua>", "User-Agent başlığı"},
+    {"-H, --header \"Name: v\"", "Ek istek başlığı; tekrarlanabilir"},
+    {"--referer <url>", "Referer başlığı"},
+    {"--cookie <data>", "Cookie başlığı"},
+    {"--proxy <url>", "Proxy URL'si; \"\" proxy'yi kapatır"},
+    {"--db <path>", "Kuyruk veritabanı yolu (varsayılan: kullanıcı profili)"},
+    {"-h, --help", "Bu yardımı yazdır ve çık"},
+}};
+
+inline constexpr std::array<FlagHelp, 3> kQueueListFlags = {{
+    {"--state <name>",
+     "Yalnız bu durumdaki işleri göster (queued, running, paused, completed, "
+     "failed, cancelled)"},
+    {"--db <path>", "Kuyruk veritabanı yolu (varsayılan: kullanıcı profili)"},
+    {"-h, --help", "Bu yardımı yazdır ve çık"},
+}};
+
+inline constexpr std::array<FlagHelp, 2> kQueueShowFlags = {{
+    {"--db <path>", "Kuyruk veritabanı yolu (varsayılan: kullanıcı profili)"},
+    {"-h, --help", "Bu yardımı yazdır ve çık"},
+}};
+
+inline constexpr std::array<FlagHelp, 3> kQueueCancelFlags = {{
+    {"--delete-partial", "İşin çıktı dosyasını ve .flowget yan dosyasını da sil"},
+    {"--db <path>", "Kuyruk veritabanı yolu (varsayılan: kullanıcı profili)"},
+    {"-h, --help", "Bu yardımı yazdır ve çık"},
+}};
+
+inline constexpr std::array<FlagHelp, 3> kQueueRemoveFlags = {{
+    {"--delete-files", "İşin çıktı dosyasını ve .flowget yan dosyasını da sil"},
+    {"--db <path>", "Kuyruk veritabanı yolu (varsayılan: kullanıcı profili)"},
+    {"-h, --help", "Bu yardımı yazdır ve çık"},
+}};
+
 // Both texts end with a newline. `program_name` is the argv[0] basename-ish label the top-level
 // usage already prints ("flowget-cli").
 std::string get_help_text(std::string_view program_name);
 std::string probe_help_text(std::string_view program_name);
+std::string queue_help_text(std::string_view program_name);
+std::string queue_add_help_text(std::string_view program_name);
+std::string queue_list_help_text(std::string_view program_name);
+std::string queue_show_help_text(std::string_view program_name);
+// `command` is one of pause, resume, cancel or remove.
+std::string queue_id_help_text(std::string_view program_name, std::string_view command);
 
 } // namespace flowget::cli
 

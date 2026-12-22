@@ -39,6 +39,7 @@ add_executable(flowget_unit_tests
                unit/rate_limit_arg_test.cpp
                unit/get_switch_arg_test.cpp
                unit/get_args_test.cpp
+               unit/queue_args_test.cpp
                unit/probe_args_test.cpp
                unit/subcommand_help_test.cpp
                unit/error_test.cpp
@@ -65,6 +66,7 @@ add_executable(flowget_unit_tests
                ${PROJECT_SOURCE_DIR}/cli/src/get_args.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/common_args.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/probe_args.cpp
+               ${PROJECT_SOURCE_DIR}/cli/src/queue_args.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/help_text.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/exit_code.cpp)
 target_link_libraries(flowget_unit_tests PRIVATE FlowGet::core GTest::gtest_main
@@ -123,6 +125,7 @@ if(FLOWGET_BUILD_CLI)
                    integration/process_hash_test.cpp
                    integration/process_network_test.cpp
                    integration/instance_lock_process_test.cpp
+                   integration/queue_cli_test.cpp
                    support/child_process.cpp
                    support/http_test_server.cpp
                    support/temp_dir.cpp)

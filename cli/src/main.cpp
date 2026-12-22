@@ -9,11 +9,13 @@
 #include <flowget/secret_mask.h>
 #include <flowget/segment_planner.h>
 
+#include "cli_io.h"
 #include "console_cancel.h"
 #include "exit_code.h"
 #include "get_args.h"
 #include "help_text.h"
 #include "probe_args.h"
+#include "queue_command.h"
 
 #include <chrono>
 #include <cinttypes>
@@ -37,37 +39,9 @@
 
 namespace {
 
-constexpr std::string_view kProgramName = "flowget-cli";
-
-void print_usage(std::FILE* out) {
-    std::fprintf(out,
-                 "Usage: %.*s <command> [options]\n"
-                 "\n"
-                 "Commands:\n"
-                 "  get <url> -o <file>   Download one file (segmented when the server allows it)\n"
-                 "                        Run '%.*s get --help' for the full option list\n"
-                 "  probe <url>           Report size, range support and metadata, no download\n"
-                 "                        Run '%.*s probe --help' for the full option list\n"
-                 "  --version, -V         Print version information and exit\n"
-                 "  --help, -h            Print this help and exit\n"
-                 "\n"
-                 "Resume is on by default: a valid sidecar continues the download.\n",
-                 static_cast<int>(kProgramName.size()),
-                 kProgramName.data(),
-                 static_cast<int>(kProgramName.size()),
-                 kProgramName.data(),
-                 static_cast<int>(kProgramName.size()),
-                 kProgramName.data());
-}
-
-void print_error(std::string_view message) {
-    std::fprintf(stderr,
-                 "%.*s: error: %.*s\n",
-                 static_cast<int>(kProgramName.size()),
-                 kProgramName.data(),
-                 static_cast<int>(message.size()),
-                 message.data());
-}
+using flowget::cli::kProgramName;
+using flowget::cli::print_error;
+using flowget::cli::print_usage;
 
 void print_progress(const flowget::DownloadProgress& progress) {
     if (progress.total_bytes > 0) {
@@ -345,6 +319,9 @@ int run_cli(const std::vector<std::string>& args) {
     }
     if (command == "probe") {
         return run_probe(args);
+    }
+    if (command == "queue") {
+        return flowget::cli::run_queue(args);
     }
 
     // Flags are mutually exclusive and terminate the process, so only argv[1] can ever be handled:
