@@ -38,19 +38,14 @@ Geçmiş todo: [`archive/todo-until-S9e.md`](archive/todo-until-S9e.md).
 | S9c | TAMAMLANDI | [S9c.md](archive/S9c.md) |
 | S9d | TAMAMLANDI | [S9d.md](archive/S9d.md) |
 | S9e | TAMAMLANDI | [S9e.md](archive/S9e.md) |
-| **DÜZEN** | **DEVAM EDİYOR** | [duzen.md](archive/duzen.md) (kapanışta) |
+| **DÜZEN** | TAMAMLANDI | [duzen.md](archive/duzen.md) |
 | S9f | SIRADA | [S9-plan.md](S9-plan.md) |
 
-## AKTİF dilim: DÜZEN — klasör/belge düzeni (kod değişmez)
+## Son kapanan dilim: DÜZEN — klasör/belge düzeni (2026-12-22)
 
-- [x] Adım 0 — taban ölçümü + bütçe kırmızı kanıtı (`build/evidence/duzen/`)
-- [x] Adım 1 — `build\` düzeni: 829 dosya dilimlere/bench'e taşındı, zip'ler doğrulandı,
-      151,6 MB `.gz` silindi, kökte boş şablonlar
-- [x] Adım 2 — `tasks\` düzeni: todo arşivi + `deferred.md`, todo indeksi, lessons özeti,
-      measurements klasörü, planlar, arşiv INDEX, RESUME, ADR README/0007
-- [x] Adım 3 — `AGENTS.md` ≤7 KB + oturum başı okuma disiplini
-- [ ] Adım 4 — `scripts/check_context_budget.py` + pre-commit hook + sınama/mutasyon
-- [ ] Adım 5 — sonuç ölçümü, kapanış `archive/duzen.md`, `ozet.md`/`rapor.txt`, commit'ler
+`build\` kökü 674→22 dosya (19 korunan `.ps1` + 3 şablon), kanıtlar `build\evidence\` +
+zip'ler `archive\` altında; `tasks\` indeksleşti, ölçümler klasöre bölündü, bütçe kapısı hook'ta.
+Ayrıntı + önce/sonra tablosu: [duzen.md](archive/duzen.md). Sıradaki aktif dilim: **S9f** ([S9-plan.md](S9-plan.md)).
 
 ## Açık ertelemeler (ayrıntı: [`deferred.md`](deferred.md))
 

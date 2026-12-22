@@ -41,6 +41,7 @@
 | [S9e.md](S9e.md) | S9e — kalıcı iş seçenekleri, ağ/retry ayarları, log olayları, sorgu maskeleme, proxy doğrulaması | 13387 |
 | [M0.md](M0.md) | Arşiv — M0: karar, iskele, CI | 2362 |
 | [M1-design.md](M1-design.md) | Arşiv — M1 tasarımı, test altyapısı, bilinen tuzaklar | 4693 |
+| [duzen.md](duzen.md) | Arşiv — DÜZEN: bağlam tasarrufu için klasör/belge düzeni (2026-12-22) | 7365 |
 | [plans/S6-plan.md](plans/S6-plan.md) | S6 — `RetryPolicy` + `RateLimiter` (plan) | 45397 |
 | [plans/S7-plan.md](plans/S7-plan.md) | S7 planı — `DynamicSplitter`, benchmark ve yeniden ölçümler | 7629 |
 | [plans/S8-plan.md](plans/S8-plan.md) | S8 planı — hash doğrulama, hata modeli, CLI bayrakları, RSS | 4520 |

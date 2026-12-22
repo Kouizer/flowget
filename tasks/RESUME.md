@@ -1,19 +1,14 @@
 # RESUME — aktif dilim
 
-- **Aktif dilim:** DÜZEN — klasör/belge düzeni (kod değişmez)
-- **Güncel adım:** Adım 4 — bütçe betiği + pre-commit hook + sınama/mutasyon
-- **Son commit:** `bf97139` docs(adr): align ADR-0007 status and remove stale postponement note
-- **Açık iş:**
-  - [x] 2d measurements.md → `tasks/measurements/` + yönlendirme/atıf güncellemeleri
-  - [x] 2e planlar → `tasks/archive/plans/`
-  - [x] 2f `tasks/archive/INDEX.md`
-  - [x] 2g `tasks/RESUME.md` (≤3 KB)
-  - [x] 2h ADR README + ADR-0007 eski paragraf
-  - [x] Adım 3 AGENTS.md ≤7 KB
-  - [ ] Adım 4 bütçe betiği + hook + sınama/mutasyon; Adım 5 kapanış
+- **Aktif dilim:** S9f — M2 CLI `queue` komutları (SIRADA; [S9-plan.md](S9-plan.md))
+- **Güncel adım:** DÜZEN kapandı (2026-12-22); S9f başlamaya HAZIR
+- **Son commit:** kapanış `docs: close DÜZEN slice` (bu commit; Adım 4 bütçe hook commit'i ayrı)
+- **Açık iş (≤5):**
+  - [ ] S9f: CLI `queue` komutları + 500 indirmelik sahte-transport benzetimi + çökme kurtarma property testi
+  - [ ] FLAKE-1 (D-036) kök neden araştırması (eşik gevşetme YOK)
+  - [ ] D-019/D-020/D-022..D-026/D-032/D-033 açık ertelemeler ([deferred.md](deferred.md))
 - **Dokunma listesi:** `build\tools`, `build\windows-x64*`, `build\pre-commit-home` / `build\pre_commit_*`,
-  `build\mutations`, `build\perf`, `build\*.ps1`, `build\sonraki.md`; `scripts/check_context_budget.py`
-  Adım 4'e kadar izlenmeyen kalır (`git add -A` yok, yalnız ilgili dosyalar eklenir).
-- **Son doğrulama:** `0c06415` sonrası `git status` → yalnız izlenmeyen `scripts/check_context_budget.py`;
-  zip doğrulaması 24/24 OK (testzip + girdi sayısı).
-- **Sıradaki komut:** `py -X utf8 <betik>` ile measurements.md bölme + dry-run kanıtı.
+  `build\mutations`, `build\perf`, `build\*.ps1`, `build\sonraki.md`; `build\evidence\` kanıtları yerinde.
+- **Son doğrulama:** `py -m pre_commit run --all-files` 2× yeşil; `py scripts\check_context_budget.py` exit 0;
+  `check_linux.ps1` / Windows build-ctest bu dilimde kod değişmediği için çalıştırılmadı (gerekçe `archive\duzen.md`).
+- **Sıradaki komut:** S9f bölümünü oku: `grep -n "S9f" tasks/S9-plan.md` (tam dosya yerine ilgili satırlar).
