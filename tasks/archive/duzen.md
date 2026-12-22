@@ -59,14 +59,14 @@ düşürmek ve geri kaymayı mekanik olarak engellemek. Plan: `build/sonraki.md`
 | `build/rapor.txt` | 8.558 B | 10 B (şablon) | S9e'ye taşındı |
 | `build\` kök dosya | 674 dosya / 180.226.690 B | 22 dosya / 45.579 B | −97% dosya |
 | `build\steps` | 176 dosya / 1.316.905 B | yok | taşındı |
-| **Açılış seti** (AGENTS+RESUME+todo+lessons) | ~85 KB (todo+lessons+AGENTS) | **20.473 B (20,0 KiB)** | hedef ≤28 KB |
+| **Açılış seti** (AGENTS+RESUME+todo+lessons) | ~85 KB (todo+lessons+AGENTS) | **20.499 B (20,0 KiB)** | hedef ≤28 KB |
 
 Not: `build\` kökünde 22 dosya vardır: 19 korunan araç `.ps1` betiği + `sonraki.md` + iki şablon.
 Plan hedefi "≤15 dosya" araç betikleri DOKUNMA listesinde olduğu için literal karşılanmadı; dilim/belge
 dışı dosya sayısı 3'tür. Risk olarak `build/ozet.md` ve `rapor.txt` kapanışta açıkça kaydedilir.
 
 "Taze oturum" provası (hesapla): AGENTS.md oturum-başı listesi = AGENTS.md + RESUME.md + todo.md +
-lessons.md = **20.473 B** (≈5,8k token, bayt/3,5) — hedef ≤28 KB karşılandı.
+lessons.md = **20.499 B** (≈5,9k token, bayt/3,5) — hedef ≤28 KB karşılandı.
 
 ## Atıf güncellemeleri
 

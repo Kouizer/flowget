@@ -32,3 +32,9 @@ repos:
         entry: python scripts/check_utf8.py
         language: python
         types: [text]
+      - id: check-context-budget
+        name: check context budget of session-opening documents
+        entry: python scripts/check_context_budget.py
+        language: python
+        pass_filenames: false
+        always_run: true

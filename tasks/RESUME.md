@@ -2,7 +2,7 @@
 
 - **Aktif dilim:** S9f — M2 CLI `queue` komutları (SIRADA; [S9-plan.md](S9-plan.md))
 - **Güncel adım:** DÜZEN kapandı (2026-12-22); S9f başlamaya HAZIR
-- **Son commit:** kapanış `docs: close DÜZEN slice` (bu commit; Adım 4 bütçe hook commit'i ayrı)
+- **Son commit (kapanış):** `0402f6b` docs: close DÜZEN slice; bu commit: bütçe kapısı hook'u (Adım 4)
 - **Açık iş (≤5):**
   - [ ] S9f: CLI `queue` komutları + 500 indirmelik sahte-transport benzetimi + çökme kurtarma property testi
   - [ ] FLAKE-1 (D-036) kök neden araştırması (eşik gevşetme YOK)
