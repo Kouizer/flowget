@@ -1,8 +1,8 @@
 # RESUME — aktif dilim
 
 - **Aktif dilim:** S9f1 — CLI `queue` çevrimdışı komutları + tek-örnek kilidi + bakım kipi ([S9-plan.md](S9-plan.md))
-- **Güncel adım:** Adım 3 bitti (queue komutları + kilit + D-026); Adım 4 kapılar sırada
-- **Son commit:** `30ac138` fix(core): create owner-only profile directory and test default paths
+- **Güncel adım:** Adım 4 kapılar: Windows ctest 3/3 yeşil; Linux derleme düzeltmesi yapıldı
+- **Son commit:** `894ea76` feat(cli): add offline queue commands with advisory lock
 - **Açık iş (≤5):**
   - [x] Adım 1: Manager `start_jobs=false` bakım kipi + testler + mutasyon
   - [x] Adım 2: `InstanceLock` (kanonikleştirme, kilit dosyası silinmez) + testler

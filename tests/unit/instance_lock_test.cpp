@@ -53,12 +53,14 @@ std::string read_file(const std::filesystem::path& path) {
     return std::string{(std::istreambuf_iterator<char>{stream}), std::istreambuf_iterator<char>{}};
 }
 
+#ifdef _WIN32
 std::string upper_ascii(std::string text) {
     for (char& character : text) {
         character = static_cast<char>(std::toupper(static_cast<unsigned char>(character)));
     }
     return text;
 }
+#endif
 
 class CurrentPathGuard {
 public:
