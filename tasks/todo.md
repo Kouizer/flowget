@@ -48,7 +48,7 @@ Geçmiş todo: [`archive/todo-until-S9e.md`](archive/todo-until-S9e.md).
       151,6 MB `.gz` silindi, kökte boş şablonlar
 - [x] Adım 2 — `tasks\` düzeni: todo arşivi + `deferred.md`, todo indeksi, lessons özeti,
       measurements klasörü, planlar, arşiv INDEX, RESUME, ADR README/0007
-- [ ] Adım 3 — `AGENTS.md` ≤7 KB + oturum başı okuma disiplini
+- [x] Adım 3 — `AGENTS.md` ≤7 KB + oturum başı okuma disiplini
 - [ ] Adım 4 — `scripts/check_context_budget.py` + pre-commit hook + sınama/mutasyon
 - [ ] Adım 5 — sonuç ölçümü, kapanış `archive/duzen.md`, `ozet.md`/`rapor.txt`, commit'ler
 

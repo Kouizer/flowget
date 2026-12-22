@@ -4,11 +4,22 @@ C++ çekirdekli, Flutter arayüzlü, Windows + Android hedefli download manager.
 Bu dosya her oturumun başında okunur. Kısa tutulur; ayrıntı `tasks/` ve `docs/` altındadır.
 
 ## Oturum başında
-1. `tasks/todo.md` **indeksini** oku: hangi milestone/dilimdeyiz, hangi madde açık.
-2. `tasks/lessons.md` **kural özetini** oku: aynı hatayı tekrar etme.
-3. Ayrıntı yalnız gerekiyorsa: `tasks/archive/` ve `tasks/lessons-archive.md` içinde `grep` ile ilgili
-   dilimi/derdi bul; bu dosyaları baştan sona okuma.
-4. Göreve ilgili `docs/adr/*` dosyalarına bak. Kararlarla çelişen bir şey gerekiyorsa dur ve sor.
+1. Sırayla oku: `AGENTS.md`, `tasks/RESUME.md`, `tasks/todo.md` (indeks), `tasks/lessons.md` (özet).
+   Başka dosya okuma; ayrıntı için `grep` ile `tasks/deferred.md`, `tasks/archive/INDEX.md`,
+   `tasks/measurements/INDEX.md`, `docs/adr/README.md`.
+2. **Okuma disiplini:** 300 satırdan büyük dosyayı tam açma (`grep -n` + satır aralığı). Aynı dosyayı
+   oturumda ikinci kez tam okuma (değiştiyse `git diff` ile yalnız farkı gör). `tests/CMakeLists.txt`'i
+   yalnız dosya eklerken oku.
+3. **`build\` klasörünü LİSTELEME.** Log adı gerekiyorsa `build\evidence\<dilim>\INDEX.md` veya
+   `tasks/RESUME.md` / `build\ozet.md` içindeki ad. Yeni loglar `build\evidence\<dilim>\` altına yazılır
+   (dilim öneki yine kullanılır).
+4. **Sıkıştırma sonrası:** yalnız `tasks/RESUME.md`, `git log --oneline -15`, `git diff --stat` ve
+   görevdeki ilgili adım. Baştan her şeyi yeniden okuma.
+5. **RESUME.md her adım sonunda ve her commit'te güncellenir** (güncel adım, son commit, açık iş).
+6. **ozet.md / rapor.txt dilim başına sıfırdan yazılır;** dilim kapanınca `build\evidence\<dilim>\`
+   altına taşınır, kökte boş şablon kalır.
+7. Dilim kapanışında: kanıtı `tasks/archive/<dilim>.md`'ye, ertelemeleri `tasks/deferred.md`'ye,
+   ölçümü `tasks/measurements/M*.md`'ye + INDEX'e, todo.md'de ≤3 satır özet.
 
 ## Plan ve onay
 - Kapsamlı iş (3+ adım veya mimari karar) için önce plan yaz: `tasks/todo.md`'ye işaretlenebilir maddelerle.
@@ -55,6 +66,9 @@ Bu dosya her oturumun başında okunur. Kısa tutulur; ayrıntı `tasks/` ve `do
   `pre-commit.exe` PATH'te olmayabilir; modül olarak çalıştır. Önbellek hatasında (`WinError 5`,
   "manifest is not a file") `PRE_COMMIT_HOME` ve `VIRTUALENV_OVERRIDE_APP_DATA` proje içindeki
   `build/` altına verilir; kullanıcı önbelleğine dokunma.
+- Bütçe kapısı: `scripts/check_context_budget.py` (pre-commit hook'u) AGENTS.md ≤7168, `tasks/todo.md`
+  ≤8192, `tasks/lessons.md` ≤8192, `tasks/RESUME.md` ≤3072, `tasks/measurements/INDEX.md` ≤8192 bayt.
+  Aşımda ayrıntıyı arşivle, indeksi kısalt; sınırı yükseltme.
 - Geçici betikler proje dışına (`AppData\Temp`) konmaz; `build/` altında tutulur ve commit'lenmez.
 - Linux doğrulaması: **commit'ten önce** `.\scripts\check_linux.ps1` (üç preset + tidy kapısı, yukarıda).
   Betik `C:\dev\flowget` içeriğini WSL2'deki `~/flowget` klonuna rsync'ler (`build/`, `.git/` hariç).
