@@ -54,6 +54,7 @@ add_executable(flowget_unit_tests
                unit/db_recovery_test.cpp
                unit/db_crash_property_test.cpp
                unit/download_manager_test.cpp
+               unit/download_manager_maintenance_test.cpp
                unit/download_manager_rate_test.cpp
                unit/download_manager_schedule_test.cpp
                unit/download_manager_settings_test.cpp

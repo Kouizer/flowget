@@ -122,6 +122,7 @@ struct DownloadManager::Impl {
                 return downloader.download(download_options, progress, cancel);
             };
         }
+        start_jobs_ = options.start_jobs;
         max_concurrent_ = std::max(1, options.max_concurrent);
         default_connections_ = std::max(1, options.default_connections);
         total_connection_cap_ = std::max(0, options.total_connection_cap);
@@ -595,6 +596,11 @@ struct DownloadManager::Impl {
 
     void schedule() {
         if (shutting_down_.load()) {
+            return;
+        }
+        // S9f1 maintenance mode: queue pause and schedule settings are persisted but no start is
+        // ever attempted and the runner is never invoked.
+        if (!start_jobs_) {
             return;
         }
         const bool schedule_inactive =
@@ -1175,6 +1181,7 @@ struct DownloadManager::Impl {
 
     std::map<db::JobId, WorkerSlot> workers_;
     std::uint64_t next_generation_ = 1;
+    bool start_jobs_ = true;
     int max_concurrent_ = 3;
     int default_connections_ = 8;
     int total_connection_cap_ = 0;

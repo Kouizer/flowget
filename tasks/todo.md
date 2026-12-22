@@ -45,8 +45,8 @@ Geçmiş todo: [`archive/todo-until-S9e.md`](archive/todo-until-S9e.md).
 
 ## Aktif: S9f1 — `queue` çevrimdışı komutlar + kilit + bakım kipi
 
-- [ ] 0 Plan tablosu (S9f1/S9f2/S9f3, S9g1/S9g2) + todo indeksi
-- [ ] 1 Manager bakım kipi (`start_jobs=false`, kırmızı test + mutasyon)
+- [x] 0 Plan tablosu (S9f1/S9f2/S9f3, S9g1/S9g2) + todo indeksi
+- [x] 1 Manager bakım kipi (`start_jobs=false`, kırmızı test + mutasyon)
 - [ ] 2 Tek-örnek kilidi (`InstanceLock`, kanonikleştirme, süreç/çökme testleri + mutasyon)
 - [ ] 3 CLI `queue` (ortak ayrıştırma, `--db`, kilit çıkış 4, `add/list/show/pause/resume/cancel/remove`, yardım; list/show salt-okur testi; D-026)
 - [ ] 4 Kapılar (Windows ctest 3/3, `check_linux.ps1`, tekrarlar, pre-commit 2×, bütçe)

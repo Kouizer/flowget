@@ -47,6 +47,10 @@ using OptionsProvider = std::function<DownloadOptions(const DownloadJob&)>;
 // std::function uses the system clock; tests can inject a deterministic clock.
 struct ManagerOptions {
     std::string db_path;
+    // S9f1 maintenance mode: when false, start() still opens the database, runs startup recovery
+    // and loads snapshots, but no job is ever started and the runner is never invoked. Queue pause
+    // and schedule settings are persisted but have no effect on starts in this mode.
+    bool start_jobs = true;
     // At least 1. Jobs beyond this many runnable jobs stay queued.
     int max_concurrent = 3;
     // Connection count used by the default OptionsProvider (at least 1).
@@ -110,7 +114,8 @@ public:
     DownloadManager& operator=(DownloadManager&&) = delete;
 
     // Opens the queue database on the manager thread, runs recover_on_startup(), publishes the
-    // loaded jobs and starts queued work. Returns the database error synchronously on failure.
+    // loaded jobs and starts queued work (unless ManagerOptions::start_jobs is false, the S9f1
+    // maintenance mode). Returns the database error synchronously on failure.
     db::DbResult start();
     // Cancels and joins every worker, writes running jobs back as queued, stops the manager thread
     // and closes the database. Idempotent; the destructor calls it. No timeout is applied.

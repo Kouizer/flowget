@@ -1,10 +1,10 @@
 # RESUME — aktif dilim
 
 - **Aktif dilim:** S9f1 — CLI `queue` çevrimdışı komutları + tek-örnek kilidi + bakım kipi ([S9-plan.md](S9-plan.md))
-- **Güncel adım:** Adım 0 (plan tablosu) bitti; Adım 1 (bakım kipi) sırada
-- **Son commit:** `646957f` build(pre-commit): add context budget check hook and script
+- **Güncel adım:** Adım 1 (bakım kipi) bitti; Adım 2 (kilit) sırada
+- **Son commit:** `3a3ec0f` docs(tasks): split S9f/S9g rows and add S9f1 step index
 - **Açık iş (≤5):**
-  - [ ] Adım 1: Manager `start_jobs=false` bakım kipi + testler + mutasyon
+  - [x] Adım 1: Manager `start_jobs=false` bakım kipi + testler + mutasyon
   - [ ] Adım 2: `InstanceLock` (kanonikleştirme, kilit dosyası silinmez) + testler
   - [ ] Adım 3: CLI `queue` komutları, ortak ayrıştırma, kilit (çıkış 4), D-026
   - [ ] Adım 4: kapılar (Windows ctest, check_linux, tekrarlar, pre-commit 2×, bütçe)
