@@ -143,6 +143,14 @@ void ChildProcess::close_handles() {
 #endif
 }
 
+std::uint64_t ChildProcess::pid() const noexcept {
+#ifdef _WIN32
+    return static_cast<std::uint64_t>(pid_);
+#else
+    return pid_ > 0 ? static_cast<std::uint64_t>(pid_) : 0U;
+#endif
+}
+
 #ifdef _WIN32
 
 namespace {

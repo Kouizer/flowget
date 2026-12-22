@@ -55,6 +55,7 @@ add_executable(flowget_unit_tests
                unit/db_crash_property_test.cpp
                unit/download_manager_test.cpp
                unit/download_manager_maintenance_test.cpp
+               unit/instance_lock_test.cpp
                unit/download_manager_rate_test.cpp
                unit/download_manager_schedule_test.cpp
                unit/download_manager_settings_test.cpp
@@ -120,6 +121,7 @@ if(FLOWGET_BUILD_CLI)
                    integration/process_error_exit_test.cpp
                    integration/process_hash_test.cpp
                    integration/process_network_test.cpp
+                   integration/instance_lock_process_test.cpp
                    support/child_process.cpp
                    support/http_test_server.cpp
                    support/temp_dir.cpp)

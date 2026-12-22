@@ -74,6 +74,9 @@ public:
                bool hidden,
                std::string& error);
 
+    // Process id of the running child; 0 when no child is running/reaped.
+    [[nodiscard]] std::uint64_t pid() const noexcept;
+
     // Non-blocking: returns true when the child has already exited.
     bool try_wait(int& exit_code);
 

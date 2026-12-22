@@ -4,6 +4,7 @@
 #include <flowget/error.h>
 #include <flowget/flowget.h>
 #include <flowget/http_client.h>
+#include <flowget/instance_lock.h>
 #include <flowget/probe.h>
 #include <flowget/secret_mask.h>
 #include <flowget/segment_planner.h>
@@ -24,6 +25,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -319,6 +321,25 @@ int run_cli(const std::vector<std::string>& args) {
     }
 
     const std::string_view command = args[1];
+    // Test-only helper (S9f1 process tests): hold the queue lock until killed. Deliberately absent
+    // from the usage and help texts.
+    if (command == "--test-hold-lock") {
+        if (args.size() != 3) {
+            print_error("--test-hold-lock requires a database path");
+            return 2;
+        }
+        flowget::InstanceLock lock;
+        const flowget::InstanceLockResult result = flowget::InstanceLock::acquire(args[2], lock);
+        if (!result.locked()) {
+            print_error(result.busy() ? "lock is busy" : result.error);
+            return 1;
+        }
+        std::printf("locked\n");
+        std::fflush(stdout);
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::hours(1));
+        }
+    }
     if (command == "get") {
         return run_get(args);
     }
