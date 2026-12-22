@@ -56,12 +56,6 @@ using flowget::test::to_utf8;
 
 constexpr const char* kSecret = "S3CR3T-xyz";
 
-std::vector<std::string> db_args(std::vector<std::string> args, const std::string& db_path) {
-    args.push_back("--db");
-    args.push_back(db_path);
-    return args;
-}
-
 CompletedRun run_queue(const std::vector<std::string>& args,
                        const std::filesystem::path& directory,
                        const std::string& name) {

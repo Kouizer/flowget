@@ -1,8 +1,8 @@
 # RESUME — aktif dilim
 
 - **Aktif dilim:** S9f1 — CLI `queue` çevrimdışı komutları + tek-örnek kilidi + bakım kipi ([S9-plan.md](S9-plan.md))
-- **Güncel adım:** Adım 4 kapılar: Windows ctest 3/3 yeşil; Linux derleme düzeltmesi yapıldı
-- **Son commit:** `894ea76` feat(cli): add offline queue commands with advisory lock
+- **Güncel adım:** Adım 4 kapılar: Windows ctest 3/3 yeşil; Linux test derleme düzeltmeleri sürüyor
+- **Son commit:** `4e97ea2` fix(test): guard Windows-only path helper in lock test
 - **Açık iş (≤5):**
   - [x] Adım 1: Manager `start_jobs=false` bakım kipi + testler + mutasyon
   - [x] Adım 2: `InstanceLock` (kanonikleştirme, kilit dosyası silinmez) + testler
