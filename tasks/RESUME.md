@@ -1,11 +1,11 @@
 # RESUME — aktif dilim
 
 - **Aktif dilim:** DÜZEN — klasör/belge düzeni (kod değişmez)
-- **Güncel adım:** Adım 2e — planlar → `tasks/archive/plans/`
-- **Son commit:** `0c06415` docs(tasks): compress lessons.md into a one-line summary index (2d commit'te güncellenecek)
+- **Güncel adım:** Adım 2f — `tasks/archive/INDEX.md`
+- **Son commit:** `77984d0` docs(tasks): split measurements into M1/M2 folder with index
 - **Açık iş:**
   - [x] 2d measurements.md → `tasks/measurements/` + yönlendirme/atıf güncellemeleri
-  - [ ] 2e planlar → `tasks/archive/plans/`
+  - [x] 2e planlar → `tasks/archive/plans/`
   - [ ] 2f `tasks/archive/INDEX.md`
   - [ ] 2g `tasks/RESUME.md` (≤3 KB)
   - [ ] 2h ADR README + ADR-0007 eski paragraf
