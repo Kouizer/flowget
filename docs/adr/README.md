@@ -11,7 +11,7 @@ alternatives. Status is one of `Proposed`, `Accepted`, `Superseded by ADR-XXXX`.
 | [0004](0004-third-party-licensing.md) | Third-party licensing policy | Accepted |
 | [0005](0005-license-and-name.md) | License MIT, product name FlowGet | Accepted |
 | [0006](0006-android-media-pipeline.md) | Android media pipeline | Accepted |
-| [0007](0007-torrent-magnet-scope.md) | Torrent / magnet link scope | Proposed |
+| [0007](0007-torrent-magnet-scope.md) | Torrent / magnet link scope | Accepted (conditional) |
 | [0008](0008-concurrent-downloads.md) | Concurrent downloads: one thread per active job | Accepted |
 | [0009](0009-request-secrets.md) | Storage of request secrets | Accepted |
 

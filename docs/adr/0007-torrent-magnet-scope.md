@@ -24,10 +24,6 @@ finishes.
 
 ## Decision
 
-Postponed. The ADR is `Proposed`; the choice among the options below is pending. Until it is
-accepted, torrent/magnet links stay **out of the shipped feature set** (they are moved to
-"under evaluation" in the README, not to "planned and funded").
-
 **Update 2026-12-09:** the project owner accepted Option A under the conditions in "Sahip kararı
 (2026-12-09)" below. The status is now accepted (conditional); nothing is implemented until the
 license verification is complete, and the work is scheduled after M2.

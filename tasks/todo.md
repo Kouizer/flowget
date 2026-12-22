@@ -43,10 +43,10 @@ Geçmiş todo: [`archive/todo-until-S9e.md`](archive/todo-until-S9e.md).
 
 ## AKTİF dilim: DÜZEN — klasör/belge düzeni (kod değişmez)
 
-- [ ] Adım 0 — taban ölçümü + bütçe kırmızı kanıtı (`build/evidence/duzen/`)
-- [ ] Adım 1 — `build\` düzeni: 829 dosya dilimlere/bench'e taşındı, zip'ler doğrulandı,
+- [x] Adım 0 — taban ölçümü + bütçe kırmızı kanıtı (`build/evidence/duzen/`)
+- [x] Adım 1 — `build\` düzeni: 829 dosya dilimlere/bench'e taşındı, zip'ler doğrulandı,
       151,6 MB `.gz` silindi, kökte boş şablonlar
-- [ ] Adım 2 — `tasks\` düzeni: todo arşivi + `deferred.md`, todo indeksi, lessons özeti,
+- [x] Adım 2 — `tasks\` düzeni: todo arşivi + `deferred.md`, todo indeksi, lessons özeti,
       measurements klasörü, planlar, arşiv INDEX, RESUME, ADR README/0007
 - [ ] Adım 3 — `AGENTS.md` ≤7 KB + oturum başı okuma disiplini
 - [ ] Adım 4 — `scripts/check_context_budget.py` + pre-commit hook + sınama/mutasyon
