@@ -1,42 +1,23 @@
 #include "get_args.h"
 
-#include <flowget/hash_verifier.h>
-#include <flowget/proxy_url.h>
-#include <flowget/segment_planner.h>
-
 #include "arg_values.h"
+#include "common_args.h"
 #include "get_switch_arg.h"
 #include "help_text.h"
 #include "rate_limit_arg.h"
 
-#include <charconv>
 #include <cstddef>
-#include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
 namespace flowget::cli {
 
 namespace {
-
-bool parse_connections(std::string_view text, int& out) {
-    int value = 0;
-    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size()) {
-        return false;
-    }
-    if (value < 1 || value > flowget::kMaxConnections) {
-        return false;
-    }
-    out = value;
-    return true;
-}
 
 // Mutable state shared by the small per-flag handlers. Keeping it out of parse_get_args is what
 // keeps that function a plain lookup + dispatch loop (S8d step 0).
@@ -48,6 +29,7 @@ struct GetParser {
     // Clang's -Wmissing-field-initializers quiet without a redundant `url{}` initializer (S8d).
     std::span<const std::string> args;
     GetParseResult result{};
+    CommonOptionValues common{};
     std::string url;
     std::size_t index = 2;
 
@@ -70,105 +52,38 @@ std::string missing_value(std::string_view arg) {
     return "missing value after " + std::string{arg};
 }
 
+std::optional<CommonFlagId> common_id_for(GetFlagId id) {
+    switch (id) {
+    case GetFlagId::connections:
+        return CommonFlagId::connections;
+    case GetFlagId::rate_limit:
+        return CommonFlagId::rate_limit;
+    case GetFlagId::sha256:
+        return CommonFlagId::sha256;
+    case GetFlagId::user_agent:
+        return CommonFlagId::user_agent;
+    case GetFlagId::header:
+        return CommonFlagId::header;
+    case GetFlagId::referer:
+        return CommonFlagId::referer;
+    case GetFlagId::cookie:
+        return CommonFlagId::cookie;
+    case GetFlagId::proxy:
+        return CommonFlagId::proxy;
+    case GetFlagId::help:
+    case GetFlagId::output:
+    case GetFlagId::no_resume:
+    case GetFlagId::no_dynamic_split:
+    case GetFlagId::verbose:
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
 bool parse_output(GetParser& parser, std::string_view arg) {
     if (!parser.next_value(parser.result.args.options.output_path)) {
         return fail(parser, missing_value(arg), false);
     }
-    return true;
-}
-
-bool parse_connections_flag(GetParser& parser, std::string_view arg) {
-    std::string value;
-    if (!parser.next_value(value)) {
-        return fail(parser, missing_value(arg), false);
-    }
-    if (!parse_connections(value, parser.result.args.options.connections)) {
-        return fail(parser, "--connections expects an integer between 1 and 64", false);
-    }
-    return true;
-}
-
-bool parse_rate_limit_flag(GetParser& parser, std::string_view arg) {
-    std::string value;
-    if (!parser.next_value(value)) {
-        return fail(parser, missing_value(arg), false);
-    }
-    std::uint64_t rate = 0;
-    if (!flowget::cli::parse_rate_limit(value, rate)) {
-        return fail(parser,
-                    "--rate-limit expects bytes per second with an optional K, M or G suffix "
-                    "(e.g. 512K, 2M; 0 = unlimited)",
-                    false);
-    }
-    // 0 means unlimited; the engine treats a null limiter as "no limiting".
-    parser.result.args.options.rate_limiter =
-        rate == 0 ? nullptr : std::make_shared<flowget::RateLimiter>(rate);
-    return true;
-}
-
-bool parse_sha256(GetParser& parser, std::string_view arg) {
-    std::string value;
-    if (!parser.next_value(value)) {
-        return fail(parser, missing_value(arg), false);
-    }
-    const std::optional<std::string> normalized = flowget::normalize_sha256_hex(value);
-    if (!normalized.has_value()) {
-        return fail(parser, "--sha256 expects exactly 64 hexadecimal characters", false);
-    }
-    parser.result.args.options.expected_sha256 = *normalized;
-    return true;
-}
-
-bool parse_user_agent(GetParser& parser, std::string_view arg) {
-    if (!parser.next_value(parser.result.args.options.user_agent)) {
-        return fail(parser, missing_value(arg), false);
-    }
-    return true;
-}
-
-bool parse_header(GetParser& parser, std::string_view arg) {
-    std::string header;
-    if (!parser.next_value(header)) {
-        return fail(parser, missing_value(arg), false);
-    }
-    if (!add_header(parser.result.args.options.headers, header)) {
-        return fail(parser, "--header expects \"Name: value\"", false);
-    }
-    return true;
-}
-
-// --referer and --cookie write the same map entries as --header, so the case-insensitive replace in
-// set_header makes the last spelling win (S8d D1).
-bool parse_referer(GetParser& parser, std::string_view arg) {
-    std::string value;
-    if (!parser.next_value(value)) {
-        return fail(parser, missing_value(arg), false);
-    }
-    set_header(parser.result.args.options.headers, "Referer", value);
-    return true;
-}
-
-bool parse_cookie(GetParser& parser, std::string_view arg) {
-    std::string value;
-    if (!parser.next_value(value)) {
-        return fail(parser, missing_value(arg), false);
-    }
-    set_header(parser.result.args.options.headers, "Cookie", value);
-    return true;
-}
-
-bool parse_proxy(GetParser& parser, std::string_view arg) {
-    std::string value;
-    if (!parser.next_value(value)) {
-        return fail(parser, missing_value(arg), false);
-    }
-    if (!is_valid_proxy_url(value)) {
-        return fail(parser,
-                    "--proxy expects http://, https://, socks5://, socks5h://, socks4:// or "
-                    "socks4a:// followed by the proxy host, or \"\" to disable proxying",
-                    false);
-    }
-    parser.result.args.options.proxy = std::move(value);
     return true;
 }
 
@@ -193,34 +108,55 @@ bool parse_help(GetParser& parser) {
 }
 
 bool apply_get_flag(GetParser& parser, GetFlagId id, std::string_view arg) {
+    if (const std::optional<CommonFlagId> common = common_id_for(id); common.has_value()) {
+        std::string error;
+        if (!parse_common_flag(parser.args, parser.index, arg, *common, parser.common, error)) {
+            return fail(parser, std::move(error), false);
+        }
+        return true;
+    }
     switch (id) {
     case GetFlagId::help:
         return parse_help(parser);
     case GetFlagId::output:
         return parse_output(parser, arg);
-    case GetFlagId::connections:
-        return parse_connections_flag(parser, arg);
     case GetFlagId::no_resume:
     case GetFlagId::no_dynamic_split:
         return parse_switch(parser, arg);
-    case GetFlagId::rate_limit:
-        return parse_rate_limit_flag(parser, arg);
-    case GetFlagId::sha256:
-        return parse_sha256(parser, arg);
-    case GetFlagId::user_agent:
-        return parse_user_agent(parser, arg);
-    case GetFlagId::header:
-        return parse_header(parser, arg);
-    case GetFlagId::referer:
-        return parse_referer(parser, arg);
-    case GetFlagId::cookie:
-        return parse_cookie(parser, arg);
-    case GetFlagId::proxy:
-        return parse_proxy(parser, arg);
     case GetFlagId::verbose:
         return parse_verbose(parser);
+    case GetFlagId::connections:
+    case GetFlagId::rate_limit:
+    case GetFlagId::sha256:
+    case GetFlagId::user_agent:
+    case GetFlagId::header:
+    case GetFlagId::referer:
+    case GetFlagId::cookie:
+    case GetFlagId::proxy:
+        break;
     }
     return false; // unreachable: the switch covers every GetFlagId value
+}
+
+void apply_common_options(GetParser& parser) {
+    DownloadOptions& options = parser.result.args.options;
+    if (parser.common.connections.has_value()) {
+        options.connections = *parser.common.connections;
+    }
+    if (parser.common.rate_limit_bps.has_value()) {
+        const std::uint64_t rate = *parser.common.rate_limit_bps;
+        options.rate_limiter = rate == 0 ? nullptr : std::make_shared<RateLimiter>(rate);
+    }
+    if (parser.common.expected_sha256.has_value()) {
+        options.expected_sha256 = *parser.common.expected_sha256;
+    }
+    if (parser.common.user_agent.has_value()) {
+        options.user_agent = *parser.common.user_agent;
+    }
+    if (parser.common.proxy.has_value()) {
+        options.proxy = *parser.common.proxy;
+    }
+    options.headers = std::move(parser.common.headers);
 }
 
 bool parse_positional(GetParser& parser, std::string_view arg) {
@@ -260,6 +196,7 @@ GetParseResult parse_get_args(const std::vector<std::string>& args) {
         return std::move(parser.result);
     }
 
+    apply_common_options(parser);
     parser.result.args.url = std::move(parser.url);
     parser.result.ok = true;
     return std::move(parser.result);

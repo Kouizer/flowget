@@ -63,6 +63,7 @@ add_executable(flowget_unit_tests
                unit/schedule_test.cpp
                support/temp_dir.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/get_args.cpp
+               ${PROJECT_SOURCE_DIR}/cli/src/common_args.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/probe_args.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/help_text.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/exit_code.cpp)

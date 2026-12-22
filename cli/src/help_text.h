@@ -56,7 +56,7 @@ struct ProbeFlagName {
     ProbeFlagId id;
 };
 
-inline constexpr std::array<GetFlagName, 15> kGetFlagNames = {{
+inline constexpr std::array<GetFlagName, 16> kGetFlagNames = {{
     {"-h", GetFlagId::help},
     {"--help", GetFlagId::help},
     {"-o", GetFlagId::output},
@@ -67,6 +67,7 @@ inline constexpr std::array<GetFlagName, 15> kGetFlagNames = {{
     {"--rate-limit", GetFlagId::rate_limit},
     {"--sha256", GetFlagId::sha256},
     {"--user-agent", GetFlagId::user_agent},
+    {"-H", GetFlagId::header},
     {"--header", GetFlagId::header},
     {"--referer", GetFlagId::referer},
     {"--cookie", GetFlagId::cookie},
@@ -105,6 +106,7 @@ inline constexpr std::array<ProbeFlagName, 8> kProbeFlagNames = {{
 
 inline constexpr std::array<FlagHelp, 13> kGetFlags = {{
     {"-o, --output <file>", "Destination path (UTF-8)"},
+    // -H is the short alias shared with `queue add` (S9f1, common_args.h).
     {"--connections <n>",
      "Concurrent connections, 1-64 (default: 8); 1 skips probing and downloads over "
      "a single stream"},
@@ -114,7 +116,7 @@ inline constexpr std::array<FlagHelp, 13> kGetFlags = {{
      "Cap the total download speed: bytes/s, or with a K, M or G suffix (1024-based, "
      "e.g. 512K, 2M); 0 means unlimited (default)"},
     {"--user-agent <ua>", "User-Agent header (default: FlowGet/0.1.0)"},
-    {"--header \"Name: v\"", "Extra request header; repeatable"},
+    {"-H, --header \"Name: v\"", "Extra request header; repeatable"},
     {"--referer <url>", "Referer request header; same as --header \"Referer: <url>\""},
     {"--cookie <data>", "Cookie request header, e.g. \"a=b; c=d\" (no cookie jar)"},
     {"--proxy <url>",

@@ -1,6 +1,7 @@
 add_executable(flowget-cli
                src/main.cpp
                src/get_args.cpp
+               src/common_args.cpp
                src/probe_args.cpp
                src/help_text.cpp
                src/exit_code.cpp

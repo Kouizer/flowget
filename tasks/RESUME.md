@@ -1,8 +1,8 @@
 # RESUME — aktif dilim
 
 - **Aktif dilim:** S9f1 — CLI `queue` çevrimdışı komutları + tek-örnek kilidi + bakım kipi ([S9-plan.md](S9-plan.md))
-- **Güncel adım:** Adım 2 (kilit) bitti; Adım 3 (CLI `queue`) sırada
-- **Son commit:** `fcf2174` feat(core): add maintenance mode to DownloadManager
+- **Güncel adım:** Adım 3 (CLI `queue`) sürüyor: ortak ayrıştırma çıkarıldı, queue komutları sırada
+- **Son commit:** `cefd10f` feat(core): add advisory single-instance queue lock
 - **Açık iş (≤5):**
   - [x] Adım 1: Manager `start_jobs=false` bakım kipi + testler + mutasyon
   - [x] Adım 2: `InstanceLock` (kanonikleştirme, kilit dosyası silinmez) + testler
