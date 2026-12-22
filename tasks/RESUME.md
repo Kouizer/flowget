@@ -1,14 +1,13 @@
 # RESUME — aktif dilim
 
-- **Aktif dilim:** S9f — M2 CLI `queue` komutları (SIRADA; [S9-plan.md](S9-plan.md))
-- **Güncel adım:** DÜZEN kapandı (2026-12-22); S9f başlamaya HAZIR
-- **Son commit (kapanış):** `0402f6b` docs: close DÜZEN slice; bu commit: bütçe kapısı hook'u (Adım 4)
+- **Aktif dilim:** S9f1 — CLI `queue` çevrimdışı komutları + tek-örnek kilidi + bakım kipi ([S9-plan.md](S9-plan.md))
+- **Güncel adım:** Adım 0 (plan tablosu) bitti; Adım 1 (bakım kipi) sırada
+- **Son commit:** `646957f` build(pre-commit): add context budget check hook and script
 - **Açık iş (≤5):**
-  - [ ] S9f: CLI `queue` komutları + 500 indirmelik sahte-transport benzetimi + çökme kurtarma property testi
-  - [ ] FLAKE-1 (D-036) kök neden araştırması (eşik gevşetme YOK)
-  - [ ] D-019/D-020/D-022..D-026/D-032/D-033 açık ertelemeler ([deferred.md](deferred.md))
-- **Dokunma listesi:** `build\tools`, `build\windows-x64*`, `build\pre-commit-home` / `build\pre_commit_*`,
-  `build\mutations`, `build\perf`, `build\*.ps1`, `build\sonraki.md`; `build\evidence\` kanıtları yerinde.
-- **Son doğrulama:** `py -m pre_commit run --all-files` 2× yeşil; `py scripts\check_context_budget.py` exit 0;
-  `check_linux.ps1` / Windows build-ctest bu dilimde kod değişmediği için çalıştırılmadı (gerekçe `archive\duzen.md`).
-- **Sıradaki komut:** S9f bölümünü oku: `grep -n "S9f" tasks/S9-plan.md` (tam dosya yerine ilgili satırlar).
+  - [ ] Adım 1: Manager `start_jobs=false` bakım kipi + testler + mutasyon
+  - [ ] Adım 2: `InstanceLock` (kanonikleştirme, kilit dosyası silinmez) + testler
+  - [ ] Adım 3: CLI `queue` komutları, ortak ayrıştırma, kilit (çıkış 4), D-026
+  - [ ] Adım 4: kapılar (Windows ctest, check_linux, tekrarlar, pre-commit 2×, bütçe)
+  - [ ] Adım 5: kapanış (ADR-0010, arşiv, deferred, RESUME→S9f2, README)
+- **Dokunma listesi:** `build\evidence\S9f1\` kanıtları, `build\sonraki.md`; `build\` altını listeleme.
+- **Sıradaki komut:** `build\sonraki.md` Adım 1 + kullanıcı notları (a)(b)(c).
