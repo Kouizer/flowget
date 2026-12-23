@@ -101,7 +101,7 @@ std::string describe_operation_error(const DbError& error, JobId id, QueueComman
     default:
         break;
     }
-    const std::string message = masked_error(error.message);
+    std::string message = masked_error(error.message);
     if (!message.empty()) {
         return message;
     }

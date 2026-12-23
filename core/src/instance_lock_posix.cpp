@@ -2,6 +2,7 @@
 
 #include "instance_lock_internal.h"
 
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -28,10 +29,10 @@ std::int64_t read_owner_pid(const std::string& lock_path) {
     if (fd < 0) {
         return 0;
     }
-    char buffer[64] = {};
+    std::array<char, 64> buffer{};
     std::size_t total = 0;
-    while (total < sizeof(buffer)) {
-        const ssize_t got = ::read(fd, buffer + total, sizeof(buffer) - total);
+    while (total < buffer.size()) {
+        const ssize_t got = ::read(fd, buffer.data() + total, buffer.size() - total);
         if (got < 0) {
             if (errno == EINTR) {
                 continue;
@@ -47,7 +48,7 @@ std::int64_t read_owner_pid(const std::string& lock_path) {
     if (total == 0) {
         return 0;
     }
-    return detail::parse_owner_pid(std::string_view{buffer, total});
+    return detail::parse_owner_pid(std::string_view{buffer.data(), total});
 }
 
 // Diagnostic only: failure to record the pid never changes the lock outcome.

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -17,9 +18,9 @@ namespace flowget::cli {
 namespace {
 
 struct QueueParser {
-    explicit QueueParser(const std::vector<std::string>& argv) : args(argv) {}
+    explicit QueueParser(std::span<const std::string> argv) : args(argv) {}
 
-    const std::vector<std::string>& args;
+    std::span<const std::string> args;
     QueueParseResult result{};
     CommonOptionValues common{};
     std::size_t index = 2;
@@ -177,7 +178,7 @@ bool parse_list_token(QueueParser& parser, const std::string& arg) {
             return fail(parser,
                         "--state expects queued, running, paused, completed, failed or cancelled");
         }
-        parser.result.args.state_filter = *state;
+        parser.result.args.state_filter = state;
         return true;
     }
     if (!arg.empty() && arg.front() != '-') {
@@ -253,6 +254,53 @@ void apply_common_options(QueueParser& parser) {
     }
 }
 
+bool parse_global_token(QueueParser& parser, const std::string& arg) {
+    if (arg == "--db") {
+        if (!next_value(parser, parser.result.args.db_path)) {
+            return fail(parser, missing_value(arg));
+        }
+        if (parser.result.args.db_path.empty()) {
+            return fail(parser, "--db expects a non-empty path");
+        }
+        return true;
+    }
+    if (parser.result.args.command == QueueCommand::none) {
+        if (!arg.empty() && arg.front() == '-') {
+            return fail(parser, "unknown option " + arg);
+        }
+        const std::optional<QueueCommand> command = lookup_command(arg);
+        if (!command.has_value()) {
+            return fail(parser, "unknown queue command " + arg);
+        }
+        parser.result.args.command = *command;
+        return true;
+    }
+    return parse_command_token(parser, arg);
+}
+
+bool finalize_queue_args(QueueParser& parser) {
+    const QueueArgs& parsed = parser.result.args;
+    if (parsed.command == QueueCommand::none) {
+        return fail(parser,
+                    "queue requires a subcommand (add, list, show, pause, resume, "
+                    "cancel, remove)",
+                    true);
+    }
+    if (parsed.command == QueueCommand::add) {
+        if (!parser.have_url || parsed.output_path.empty()) {
+            return fail(parser, "queue add requires a URL and -o <file>", true);
+        }
+        apply_common_options(parser);
+        return true;
+    }
+    if (parsed.command != QueueCommand::list && !parser.have_id) {
+        return fail(parser,
+                    "queue " + std::string{command_name(parsed.command)} + " requires a job id",
+                    true);
+    }
+    return true;
+}
+
 } // namespace
 
 QueueParseResult parse_queue_args(const std::vector<std::string>& args) {
@@ -265,54 +313,11 @@ QueueParseResult parse_queue_args(const std::vector<std::string>& args) {
             parser.result.help = true;
             return std::move(parser.result);
         }
-        if (arg == "--db") {
-            if (!next_value(parser, parser.result.args.db_path)) {
-                static_cast<void>(fail(parser, missing_value(arg)));
-                return std::move(parser.result);
-            }
-            if (parser.result.args.db_path.empty()) {
-                static_cast<void>(fail(parser, "--db expects a non-empty path"));
-                return std::move(parser.result);
-            }
-            continue;
-        }
-        if (parser.result.args.command == QueueCommand::none) {
-            if (!arg.empty() && arg.front() == '-') {
-                static_cast<void>(fail(parser, "unknown option " + arg));
-                return std::move(parser.result);
-            }
-            const std::optional<QueueCommand> command = lookup_command(arg);
-            if (!command.has_value()) {
-                static_cast<void>(fail(parser, "unknown queue command " + arg));
-                return std::move(parser.result);
-            }
-            parser.result.args.command = *command;
-            continue;
-        }
-        if (!parse_command_token(parser, arg)) {
+        if (!parse_global_token(parser, arg)) {
             return std::move(parser.result);
         }
     }
-
-    QueueArgs& parsed = parser.result.args;
-    if (parsed.command == QueueCommand::none) {
-        static_cast<void>(fail(parser,
-                               "queue requires a subcommand (add, list, show, pause, resume, "
-                               "cancel, remove)",
-                               true));
-        return std::move(parser.result);
-    }
-    if (parsed.command == QueueCommand::add) {
-        if (!parser.have_url || parsed.output_path.empty()) {
-            static_cast<void>(fail(parser, "queue add requires a URL and -o <file>", true));
-            return std::move(parser.result);
-        }
-        apply_common_options(parser);
-    } else if (parsed.command != QueueCommand::list && !parser.have_id) {
-        static_cast<void>(
-            fail(parser,
-                 "queue " + std::string{command_name(parsed.command)} + " requires a job id",
-                 true));
+    if (!finalize_queue_args(parser)) {
         return std::move(parser.result);
     }
 

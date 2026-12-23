@@ -709,7 +709,7 @@ DbResult DownloadRepository::open(std::string_view utf8_path,
 
 std::string prepare_default_queue_database_path(std::string& error) {
     error.clear();
-    const std::string path = default_queue_database_path();
+    std::string path = default_queue_database_path();
     if (path.empty()) {
         error = "profile directory is unavailable";
         return {};
