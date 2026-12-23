@@ -4,7 +4,6 @@
 
 #include <flowget/db/download_repository.h>
 #include <flowget/download_job.h>
-#include <flowget/instance_lock.h>
 
 #include "support/child_process.h"
 #include "support/temp_dir.h"
@@ -18,7 +17,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -38,9 +36,6 @@ namespace {
 
 using flowget::DownloadJob;
 using flowget::DownloadState;
-using flowget::InstanceLock;
-using flowget::InstanceLockResult;
-using flowget::InstanceLockStatus;
 using flowget::JobOptions;
 using flowget::JobUpdate;
 using flowget::NewJob;
@@ -134,24 +129,6 @@ private:
     std::string value_;
     bool had_value_ = false;
 };
-
-bool wait_until_locked_by_other(const std::string& db_path) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
-    while (std::chrono::steady_clock::now() < deadline) {
-        InstanceLock probe;
-        const InstanceLockResult result = InstanceLock::acquire(db_path, probe);
-        if (result.busy()) {
-            return true;
-        }
-        if (result.status == InstanceLockStatus::io) {
-            ADD_FAILURE() << result.error;
-            return false;
-        }
-        probe.release();
-        std::this_thread::sleep_for(std::chrono::milliseconds{20});
-    }
-    return false;
-}
 
 TEST(QueueCli, UsageErrorsExitWithTwo) {
     const TempDir directory;
@@ -267,8 +244,11 @@ TEST(QueueCli, BusyLockExitsWithFourAndNamesTheOwnerPid) {
                             true,
                             error))
         << error;
-    ASSERT_TRUE(wait_until_locked_by_other(db_path))
-        << flowget::test::read_text_file(directory.path() / "holder.err");
+    // Wait for the child's own marker: polling by acquiring the lock from the parent can win the
+    // race against the one-shot holder and make it exit as busy.
+    ASSERT_TRUE(flowget::test::wait_for_output(
+        directory.path() / "holder.out", "locked", child, std::chrono::seconds{10}, error))
+        << error << ": " << flowget::test::read_text_file(directory.path() / "holder.err");
 
     const CompletedRun list =
         run_to_completion({"queue", "list", "--db", db_path}, directory.path(), "busy_list");

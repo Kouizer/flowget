@@ -23,33 +23,30 @@ using flowget::test::ChildProcess;
 using flowget::test::TempDir;
 using flowget::test::to_utf8;
 
-bool wait_until_busy(const std::string& db_path, std::chrono::milliseconds timeout) {
-    const auto deadline = std::chrono::steady_clock::now() + timeout;
-    while (std::chrono::steady_clock::now() < deadline) {
-        InstanceLock probe;
-        const InstanceLockResult result = InstanceLock::acquire(db_path, probe);
-        if (result.busy()) {
-            return true;
-        }
-        if (result.status == InstanceLockStatus::io) {
-            ADD_FAILURE() << result.error;
-            return false;
-        }
-        probe.release();
-        std::this_thread::sleep_for(std::chrono::milliseconds{20});
-    }
-    return false;
-}
+constexpr const char* kHolderStdout = "lock_holder.stdout.txt";
+constexpr const char* kHolderStderr = "lock_holder.stderr.txt";
 
 bool start_lock_holder(const TempDir& directory,
                        const std::string& db_path,
                        ChildProcess& child,
                        std::string& error) {
     return child.start({"--test-hold-lock", db_path},
-                       directory.path() / "lock_holder.stdout.txt",
-                       directory.path() / "lock_holder.stderr.txt",
+                       directory.path() / kHolderStdout,
+                       directory.path() / kHolderStderr,
                        true,
                        error);
+}
+
+// Waits for the child's own "locked" marker instead of probing the lock from the parent: a parent
+// probe briefly takes the lock and can make the one-shot child acquire fail as busy (observed
+// flake in S9f1 repeat runs). The marker is printed only after the child holds the lock.
+bool wait_until_holder_locked(const TempDir& directory, ChildProcess& child, std::string& error) {
+    if (flowget::test::wait_for_output(
+            directory.path() / kHolderStdout, "locked", child, std::chrono::seconds{10}, error)) {
+        return true;
+    }
+    error += ": " + flowget::test::read_text_file(directory.path() / kHolderStderr);
+    return false;
 }
 
 TEST(InstanceLockProcessTest, ChildProcessHoldingTheLockMakesParentBusy) {
@@ -60,8 +57,7 @@ TEST(InstanceLockProcessTest, ChildProcessHoldingTheLockMakesParentBusy) {
     ChildProcess child;
     std::string error;
     ASSERT_TRUE(start_lock_holder(directory, db_utf8, child, error)) << error;
-    ASSERT_TRUE(wait_until_busy(db_utf8, std::chrono::milliseconds{10'000}))
-        << flowget::test::read_text_file(directory.path() / "lock_holder.stderr.txt");
+    ASSERT_TRUE(wait_until_holder_locked(directory, child, error)) << error;
 
     InstanceLock probe;
     const InstanceLockResult result = InstanceLock::acquire(db_utf8, probe);
@@ -81,7 +77,7 @@ TEST(InstanceLockProcessTest, LockIsAcquirableAfterTheOwnerIsKilled) {
     ChildProcess child;
     std::string error;
     ASSERT_TRUE(start_lock_holder(directory, db_utf8, child, error)) << error;
-    ASSERT_TRUE(wait_until_busy(db_utf8, std::chrono::milliseconds{10'000}));
+    ASSERT_TRUE(wait_until_holder_locked(directory, child, error)) << error;
     ASSERT_TRUE(child.kill(error)) << error;
 
     // Windows may release the killed process's handle a little later; retry for at most 2 s at

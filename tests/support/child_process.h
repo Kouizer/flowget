@@ -117,6 +117,15 @@ CompletedRun run_to_completion(const std::vector<std::string>& arguments,
                                const std::filesystem::path& directory,
                                std::string_view name);
 
+// Polls a child's captured output file until it contains `marker` (for example "locked" after a
+// helper acquired the queue lock). Fails fast when the child exits first instead of waiting out the
+// whole timeout. Returns false and fills `error` on timeout or early exit.
+bool wait_for_output(const std::filesystem::path& output_path,
+                     std::string_view marker,
+                     ChildProcess& child,
+                     std::chrono::milliseconds timeout,
+                     std::string& error);
+
 // Polls the sidecar until it reports at least `threshold` durable bytes. A fixed sleep would make
 // the test both slow and timing-dependent; the sidecar is the state the production code acts on.
 // Returns -1 (and fills `error`) on timeout or when the child exits first.

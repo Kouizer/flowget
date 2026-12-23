@@ -522,6 +522,29 @@ CompletedRun run_to_completion(const std::vector<std::string>& arguments,
     return completed;
 }
 
+bool wait_for_output(const std::filesystem::path& output_path,
+                     std::string_view marker,
+                     ChildProcess& child,
+                     std::chrono::milliseconds timeout,
+                     std::string& error) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+        const std::optional<std::string> text = read_text_file_shared(output_path);
+        if (text.has_value() && text->find(marker) != std::string::npos) {
+            return true;
+        }
+        int exit_code = 0;
+        if (child.try_wait(exit_code)) {
+            error = "the child exited with code " + std::to_string(exit_code) +
+                    " before printing '" + std::string{marker} + "'";
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds{10});
+    }
+    error = "the child did not print '" + std::string{marker} + "' within the timeout";
+    return false;
+}
+
 std::int64_t wait_for_durable(const std::string& output_path,
                               std::int64_t threshold,
                               ChildProcess& process,
