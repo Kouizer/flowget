@@ -39,6 +39,11 @@
       findings above the baseline in scripts/clang_tidy_baseline.txt are reported, not turned into a
       failure of this script (the divergence is intentional until S8). Only a tool error - missing
       clang-tidy-18, missing database, empty file list - stops the run.
+    * TSan suppression matching needs resolved function names, so the TSan stage exports
+      TSAN_SYMBOLIZER_PATH to build/tools/bin/llvm-symbolizer (translated to its /mnt/<drive>/...
+      path). The script stops before any stage if that file is missing: running TSan without a
+      symbolizer prints "invalid path to external symbolizer", leaves frames unresolved and the
+      known SQLite WAL-index suppressions stop matching (false red).
 
 .PARAMETER Distro
     WSL distribution name. Default: Ubuntu.
@@ -119,6 +124,12 @@ try {
         throw 'wsl.exe was not found. Install WSL2 (wsl --install) and retry.'
     }
 
+    $symbolizerPath = Join-Path $repoRoot 'build\tools\bin\llvm-symbolizer'
+    if (-not (Test-Path -LiteralPath $symbolizerPath -PathType Leaf)) {
+        throw "TSan symbolizer not found at '$symbolizerPath'. Suppression matching in tests/tsan.supp needs llvm-symbolizer; refusing to run TSan without it."
+    }
+    $tsanSymbolizer = ConvertTo-WslPath $symbolizerPath
+
     Write-Host "==> WSL distro '$Distro'" -ForegroundColor Cyan
     Invoke-WslScript -FailureMessage "Cannot run a shell inside the WSL distro '$Distro' (check 'wsl -l -v')" -Script @'
 set -e
@@ -157,7 +168,7 @@ rsync -a --checksum --delete --exclude /build/ --exclude /.git/ '$source/' ~/flo
 
     Write-Host '==> linux-x64 (debug) + linux-x64-asan (ASan/UBSan) + linux-x64-tsan (TSan)' -ForegroundColor Cyan
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
-    Invoke-WslScript -FailureMessage 'Linux build/test failed - see the log above' -Script @'
+    $linuxScript = @'
 set -e
 export FLOWGET_VCPKG_ROOT=${FLOWGET_VCPKG_ROOT:-$HOME/vcpkg}
 if [ ! -f "$FLOWGET_VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" ]; then
@@ -195,6 +206,7 @@ echo '=== linux-x64-asan: ctest ==='
 ctest --test-dir build/linux-x64-asan --output-on-failure
 
 echo '=== linux-x64-tsan: configure ==='
+export TSAN_SYMBOLIZER_PATH='@TSAN_SYMBOLIZER@'
 cmake --preset linux-x64-tsan
 echo '=== linux-x64-tsan: build ==='
 cmake --build --preset linux-x64-tsan
@@ -203,6 +215,9 @@ ctest --test-dir build/linux-x64-tsan --output-on-failure
 
 echo 'Linux presets OK: linux-x64 (debug), linux-x64-asan (ASan + UBSan) and linux-x64-tsan (TSan)'
 '@
+    $quotedSymbolizer = $tsanSymbolizer.Replace("'", "'\''")
+    Invoke-WslScript -FailureMessage 'Linux build/test failed - see the log above' `
+        -Script $linuxScript.Replace('@TSAN_SYMBOLIZER@', $quotedSymbolizer)
     $watch.Stop()
 
     $elapsed = '{0:0.0}' -f $watch.Elapsed.TotalMinutes
