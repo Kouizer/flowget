@@ -107,6 +107,20 @@ Other `get` options (see `flowget-cli get --help`):
 Exit codes: `0` success, `1` download failed (network, HTTP, disk or internal), `2` usage error,
 `3` checksum mismatch (file kept), `130` interrupted (Ctrl+C; rerun the same command to continue).
 
+Offline queue commands edit the per-user queue database, or the file given with `--db`:
+
+```powershell
+./build/windows-x64/cli/flowget-cli.exe queue add "https://example.com/file.bin?token=SECRET" -o file.bin --db queue.db
+./build/windows-x64/cli/flowget-cli.exe queue list --db queue.db
+# added job 1
+# ID  STATE  PRIO  URL  OUTPUT  ERROR
+# 1  queued  0  https://example.com/file.bin?token=***  <absolute path to file.bin>
+```
+
+`queue list` and `queue show <id>` mask URL userinfo/query values and sensitive headers; the other
+subcommands are `pause`, `resume`, `cancel` and `remove` (see `flowget-cli queue --help`). A second
+queue command against a database in use exits with `4`. Covered by `QueueCli.*` tests.
+
 Formatting and hygiene checks use the pinned versions in `.pre-commit-config.yaml`:
 
 ```powershell

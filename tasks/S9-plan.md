@@ -36,10 +36,10 @@ Kararlarla çelişen bir şey çıkarsa dur ve sor (AGENTS.md).
 | **S9g1** | soak harness + kısa deneme koşusu |
 | **S9g2** | 8 saatlik soak + analiz + M2 kapanışı |
 
-Durum (2026-12-21): **S9a, S9b, S9c, S9d ve S9e tamamlandı** (kanıt: [S9a.md](archive/S9a.md),
+Durum (2026-12-23): **S9a, S9b, S9c, S9d, S9e ve S9f1 tamamlandı** (kanıt: [S9a.md](archive/S9a.md),
 [S9b.md](archive/S9b.md), [S9c.md](archive/S9c.md), [S9d.md](archive/S9d.md),
-[S9e.md](archive/S9e.md)); sıradaki **S9f** (CLI `queue` komutları + 500 indirmelik sahte-transport
-benzetimi + çökme kurtarma property testi).
+[S9e.md](archive/S9e.md), [S9f1.md](archive/S9f1.md)); sıradaki **S9f2** (`queue run` + Ctrl+C +
+ilerleme çıktısı + uçtan uca gerçek test).
 
 S9e notları:
 - **Kapsam:** Şema v4 iş seçenekleri (`UA`, başlıklar, proxy, bağlantı, SHA-256), genel

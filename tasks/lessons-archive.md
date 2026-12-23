@@ -1269,3 +1269,41 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: Defense-in-depth katmanı ancak tek başına koruyan somut bir yolu testle
   kırmızı gösterebiliyorsa eklenir; testi diğer katmanlar yerindeyken o katmanı geri alarak kırmızı
   olmalı, değilse katman ölü koddur ve kaldırılır.
+
+### 2026-12-22 — XDG testi (ortam değişkeni)
+
+- Belirti: `DownloadRepository.DefaultPathFallsBackToHomeAndEmptyEnvironment` Windows'ta yeşil,
+  Linux'ta `default_queue_database_path().empty()` beklentisi kırmızı; dönüş yolu boş değildi.
+- Kök neden: Test `XDG_DATA_HOME` ve `HOME` değişkenlerini ayarlayıp sildi; ama Linux'ta ortamda
+  bulunan `XDG_DATA_HOME`'u boş beklentisinden önce ayrıca temizlememişti ve `EnvironmentGuard`
+  yalnız kendi yazdığı değişkenleri geri alıyordu. Windows'ta bu değişken olmadığı için fark görünmedi.
+- Düzeltme: Boş-profil beklentisinden önce `xdg.clear()` eklendi; Linux üç preset yeşil.
+- Tekrarını önleyen kontrol: Ortam değişkenine bakan testte tüm ilgili değişkenleri (XDG + HOME /
+  LOCALAPPDATA) beklenti öncesi açıkça temizle; Windows'ta yeşil olması yeterli kanıt değildir.
+
+### 2026-12-23 — TSan sembolleştirici
+
+- Belirti: `check_linux.ps1` TSan aşamasında `invalid path to external symbolizer` uyarısı ve
+  `<null>` çerçeveli veri yarışı raporu (`Database.SeparateConnectionsFromTwoThreadsStayConsistent`);
+  `tests/tsan.supp` içindeki SQLite WAL indeks girdileri uygulanmadı.
+- Kök neden: TSan bastırma eşleşmesi çözülmüş işlev adlarına ihtiyaç duyar; `TSAN_SYMBOLIZER_PATH`
+  ayarlanmadan çalışan TSan sistemi sembolleştiriciyi bulamadı, çerçeveler `<null>` kaldı ve
+  bastırmalar eşleşmedi. Sembolleştirici `build/tools/bin/llvm-symbolizer` mevcuttu ama betik
+  yolunu WSL'ye taşımıyordu.
+- Düzeltme: `scripts/check_linux.ps1` dosyanın varlığını TSan aşamasından önce doğrular (yoksa
+  açık hata + exit 1) ve TSan aşamasında `TSAN_SYMBOLIZER_PATH`'i WSL yoluyla dışa aktarır.
+  Kanıt: `s9f1_tsan_nosym.log` (rapor + exit 66), `s9f1_tsan_sym.log` (0 rapor, exit 0).
+- Tekrarını önleyen kontrol: TSan'ı asla sembolleştiricisiz koşturma; betik sembolleştirici
+  yoksa hiçbir aşamaya girmeden durur. Kırmızı kanıt: `s9f1_checklinux_nosym_red.log` (exit 1).
+
+### 2026-12-23 — kilit yoklama yarışı
+
+- Belirti: Windows 30× tekrarında \InstanceLockProcessTest.LockIsAcquirableAfterTheOwnerIsKilled  zaman aşımına uğradı; \--test-hold-lock\ çocuğu kilit alırken ebeveyn yoklaması \usy\ görüp
+  erken çıkabiliyordu (tek seferlik çocuk ilk denemede kilit alamayınca exit 1).
+- Kök neden: Ebeveyn \InstanceLock::acquire\ ile kilidi yoklayarak çocuğun hazır olmasını bekliyordu;
+  yoklama kilidi geçici olarak kendisi aldığında çocuğun tek seferlik denemesi \usy\ oluyordu.
+- Düzeltme: Çocuk kilidi aldıktan sonra \locked\ yazıp flush ediyor; testler artık çocuğun çıktı
+  dosyasındaki bu işareti \wait_for_output\ ile bekliyor (erken çıkışta hemen hata). Kanıt:
+  \s9f1_step4_repeat_win.log\ (30/30) ve Linux tekrarları.
+- Tekrarını önleyen kontrol: Kilit sahibi süreç testlerinde kilidi ebeveynden yoklamayla değil,
+  çocuğun hazır işaretiyle bekle; 30× Win/ASan/TSan tekrarı.

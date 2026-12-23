@@ -39,24 +39,17 @@ Geçmiş todo: [`archive/todo-until-S9e.md`](archive/todo-until-S9e.md).
 | S9d | TAMAMLANDI | [S9d.md](archive/S9d.md) |
 | S9e | TAMAMLANDI | [S9e.md](archive/S9e.md) |
 | **DÜZEN** | TAMAMLANDI | [duzen.md](archive/duzen.md) |
-| **S9f1** | SIRADA | [S9-plan.md](S9-plan.md) |
-| S9f2–S9f3 | PLAN | `queue run` + benzetim/property |
+| **S9f1** | TAMAMLANDI | [S9f1.md](archive/S9f1.md) |
+| **S9f2** | SIRADA | [S9-plan.md](S9-plan.md) |
+| S9f3 | PLAN | benzetim/property |
 | S9g1–S9g2 | PLAN | soak + M2 kapanışı |
 
-## Aktif: S9f1 — `queue` çevrimdışı komutlar + kilit + bakım kipi
+## Son kapanan dilim: S9f1 — CLI `queue` çevrimdışı komutları + kilit + bakım kipi (2026-12-23)
 
-- [x] 0 Plan tablosu (S9f1/S9f2/S9f3, S9g1/S9g2) + todo indeksi
-- [x] 1 Manager bakım kipi (`start_jobs=false`, kırmızı test + mutasyon)
-- [x] 2 Tek-örnek kilidi (`InstanceLock`, kanonikleştirme, süreç/çökme testleri + mutasyon)
-- [x] 3 CLI `queue` (ortak ayrıştırma, `--db`, kilit çıkış 4, `add/list/show/pause/resume/cancel/remove`, yardım; list/show salt-okur testi; D-026)
-- [ ] 4 Kapılar (Windows ctest 3/3, `check_linux.ps1`, tekrarlar, pre-commit 2×, bütçe)
-- [ ] 5 Kapanış (ADR-0010 + istişari cümle, `archive/S9f1.md`, deferred D-019 kısmi, RESUME→S9f2, README, ozet/rapor)
-
-## Son kapanan dilim: DÜZEN — klasör/belge düzeni (2026-12-22)
-
-`build\` kökü 674→22 dosya (19 korunan `.ps1` + 3 şablon), kanıtlar `build\evidence\` +
-zip'ler `archive\` altında; `tasks\` indeksleşti, ölçümler klasöre bölündü, bütçe kapısı hook'ta.
-Ayrıntı + önce/sonra tablosu: [duzen.md](archive/duzen.md). Sıradaki aktif dilim: **S9f** ([S9-plan.md](S9-plan.md)).
+Windows ctest 3/3, `check_linux.ps1` exit=0 (3 preset, tidy 2 ≤ baseline 3, TSan 0 rapor); tekrarlar
+Windows/ASan/TSan 50×/30×/30× 0 hata; `tests/tsan.supp` değişmedi. Ayrıntı + kanıt:
+[S9f1.md](archive/S9f1.md). Sıradaki aktif dilim: **S9f2** (`queue run` + Ctrl+C + ilerleme çıktısı +
+uçtan uca gerçek test).
 
 ## Açık ertelemeler (ayrıntı: [`deferred.md`](deferred.md))
 
@@ -66,7 +59,8 @@ Ayrıntı + önce/sonra tablosu: [duzen.md](archive/duzen.md). Sıradaki aktif d
 - D-023: Proxy auth/el sıkışma hataları kalıcı sınıflandırılmıyor (M2).
 - D-024: S6c HTTP/1.1 pin protokol düzeyi testi yok (M2).
 - D-025: Windows'a özel dosyalar Linux clang-tidy kapsamı dışı (M2).
-- D-026: `default_queue_database_path()` XDG/HOME dalları birim testi yok (M2/S9f).
+- D-038: `queue add` dosya adı türetme için probe yok; `-o` zorunlu (M2/sonrası).
+- D-039: `queue run` kilidi tutarken dışarıdan pause/cancel/remove yok (M3).
 - D-028: C ABI indirme fonksiyonu eklenirse `guard_entry` sarmalı (M3).
 - D-032: Sidecar seçenek (b) SHA-256 özeti sahip kararı bekliyor (M2).
 - D-033: ADR-0009 şifreleme kararı M3 UI / M4 öncesi yeniden değerlendirilecek.

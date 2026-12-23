@@ -1,9 +1,9 @@
 # Dersler — özet
 
-Her satır: kural+kontrol (k); tam kayıt `lessons-archive.md` (tarih+başlık aynı; Lnn kimlik).
+Her satır: kural+kontrol (k); tam kayıt arşivde (tarih+başlık; Lnn).
 
 ## Kayıt akışı
-- Arşive `### YYYY-MM-DD — Başlık` + 4 alan; buraya aynı başlıkla tek satır (≤200 karakter).
+- Arşiv: `### YYYY-MM-DD — Başlık` + 4 alan; burada aynı başlıkla 1 satır (≤200).
 - Aynı hata → test/CI kontrolünü güçlendir.
 
 ## Kurallar
@@ -17,19 +17,17 @@ Her satır: kural+kontrol (k); tam kayıt `lessons-archive.md` (tarih+başlık a
 - 2026-11-14 L07: typedef + `MSG_NOSIGNAL`; k: Clang -Wconversion, ASan (→ archive: POSIX soket tipi)
 - 2026-11-14 L08: dosya tek satır sonuyla biter; k: pre-commit (→ archive: EOF boş satır)
 - 2026-11-14 L09: makroyu hedef düzeyinde ver; k: MSVC C4003/C2589 (→ archive: curl windows.h)
-- 2026-11-14 L10: `head_timeout_ms` kopyala; k: `head_used==false`, <5 s (→ archive: HEAD zaman aşımı)
+- 2026-11-14 L10: `head_timeout_ms` kopyala; k: `head_used==false` (→ archive: HEAD zaman aşımı)
 - 2026-11-14 L11: 416 anlamlı, diğer 4xx hata; k: 416 testi (→ archive: Probe 416)
-- 2026-11-15 L12: PRE_COMMIT_HOME/VIRTUALENV proje build'ine; k: WinError 5 (→ archive: pre-commit ACL)
+- 2026-11-15 L12: PRE_COMMIT_HOME/VIRTUALENV build'e; k: WinError 5 (→ archive: pre-commit ACL)
 - 2026-11-15 L13: `git fetch --depth=1`; cache anahtarı; k: bootstrap öncesi (→ archive: vcpkg baseline)
 - 2026-11-15 L14: `ninja --version`; k: hata kurulum adımında (→ archive: CMAKE_MAKE_PROGRAM)
 - 2026-11-15 L15: `reopen()` veriyi korur; k: `ReopenAfterTruncateModeKeepsData` (→ archive: reopen truncate)
 - 2026-11-15 L16: satır bazlıda edit/write; k: git diff + pre-commit (→ archive: Set-Content)
 - 2026-11-15 L17: yalnız kullanılan değişkeni yakala; k: Linux Clang build (→ archive: lambda yakalama)
-- 2026-11-16 L18: `LineEnding: LF`; k: 2× pre-commit değişiklik üretmez (→ archive: clang-format LF)
-- 2026-11-16 L19: rsync kaynağı `/` + `bash script.sh`; k: `Building CXX` (→ archive: WSL sahte yeşil)
-- 2026-11-15 L20: commit öncesi `check_linux.ps1`; k: exit 0 (→ archive: Linux CI)
-- 2026-11-16 L21: atomik alan, exchange/shutdown/close/join; k: tsan preset (→ archive: TSan sunucu)
-- 2026-11-16 L22: önce `git add -A`; k: hook sonrası `git status` temiz (→ archive: pre-commit sahne)
+- 2026-11-16 L18: `LineEnding: LF`; k: 2× pre-commit temiz (→ archive: clang-format LF)
+- 2026-11-16 L19/L20: kaynak `/` + `bash script.sh`; commit öncesi `check_linux.ps1`; k: `Building CXX`, exit 0 (→ archive: WSL sahte yeşil, Linux CI)
+- 2026-11-16 L21/L22: atomik alan, exchange/shutdown/close/join; önce `git add -A`; k: tsan preset, status temiz (→ archive: TSan sunucu, pre-commit sahne)
 - 2026-11-16 L23: push sonrası amend yok, yeni commit; k: ahead/behind (→ archive: amend/merge)
 - 2026-11-17 L24: deseni `.*` ile sar; k: örnekte bulgu sayısı düşer (→ archive: tidy IgnoredRegexp)
 - 2026-11-19 L25: sabiti yalnız okunuyorsa tanımla; k: check_linux (→ archive: unused constexpr)
@@ -57,7 +55,7 @@ Her satır: kural+kontrol (k); tam kayıt `lessons-archive.md` (tarih+başlık a
 - 2026-12-06 L47: tek akış `failure_outcome()` uygular; k: 20× Win + Linux (→ archive: iptal exit kodu)
 - 2026-12-08 L48: `cmd /c` + `%ERRORLEVEL%`, tek parse; k: `--selftest` + pilot (→ archive: ölçüm stderr)
 - 2026-12-09 L49: `powershell -File ... > log 2>&1`; k: exit 0 + boş log geçersiz (→ archive: cmd .ps1)
-- 2026-12-09 L50: BOM'suz yaz, `utf-8-sig` oku; k: baseline ilk satır + tidy exit (→ archive: PS5 UTF-8 BOM)
+- 2026-12-09 L50: BOM'suz yaz, `utf-8-sig` oku; k: baseline+tidy exit (→ archive: PS5 UTF-8 BOM)
 - 2026-12-08 L51: `InvariantCulture`; k: alan sayısı + nokta ondalık (→ archive: wan CSV kültür)
 - 2026-12-08 L52: ayrı worktree Release taban + SHA-256; k: tür+hash yazılır (→ archive: Debug/Release)
 - 2026-12-08 L53: yardımcıları koş + `grep run_once`; k: duman testi (→ archive: ab.run_once drift)
@@ -81,5 +79,6 @@ Her satır: kural+kontrol (k); tam kayıt `lessons-archive.md` (tarih+başlık a
 - 2026-12-16 L71: donor 1 MiB/s (eşik aynı); k: ASan yeşil (→ archive: ETA marjı)
 - 2026-12-16 L72: `error_fields_agree` → corrupt; k: tutarsız/tutarlı satır testi (→ archive: yazma değişmezi)
 - 2026-12-17 L73: `begin()` on_start sonrası; k: 50× tekrar (→ archive: runner sayacı)
-- 2026-12-19 L74: 1 KiB parça; k: TSan 50× + check_linux (→ archive: RateLimiter TSan)
-- 2026-12-21 L75: katmanı tek başına geri al; k: kırmızı değilse kaldır (→ archive: defense-in-depth)
+- 2026-12-19 L74/L77: 1 KiB parça; TSan sembolleştiricisiz koşma; k: 50×, erken hata (→ archive: RateLimiter TSan, TSan sembolleştirici)
+- 2026-12-21 L75/L76: katmanı tek başına geri al; ilgili tüm ortam değişkenlerini temizle; k: kırmızı değilse kaldır, check_linux yeşil (→ archive: defense-in-depth, XDG testi)
+- 2026-12-23 L78: yoklama yerine çocuk hazır işaretini bekle; k: 30× Win/ASan/TSan (→ archive: kilit yoklama yarışı)

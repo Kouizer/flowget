@@ -14,6 +14,7 @@ alternatives. Status is one of `Proposed`, `Accepted`, `Superseded by ADR-XXXX`.
 | [0007](0007-torrent-magnet-scope.md) | Torrent / magnet link scope | Accepted (conditional) |
 | [0008](0008-concurrent-downloads.md) | Concurrent downloads: one thread per active job | Accepted |
 | [0009](0009-request-secrets.md) | Storage of request secrets | Accepted |
+| [0010](0010-cli-process-model.md) | CLI process model: advisory lock and maintenance mode | Accepted |
 
 ## When to write one
 
