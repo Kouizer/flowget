@@ -21,7 +21,7 @@ Plan/kanıt: `build/evidence/S9f2/ozet.md` · kapsam: `build/sonraki.md` · ADR:
 - [x] 0: plan + çekirdek eklerin mimari uyum notu
 - [x] 1: çekirdek — `blocked_reason()` + `max_concurrent_override` (kırmızı test → kod)
 - [x] 2: `queue run` ayrıştırma + yardım (kırmızı test → kod)
-- [ ] 3: çalıştırma döngüsü + Ctrl+C + çıkış kodu önceliği (kırmızı test → kod)
+- [x] 3: çalıştırma döngüsü + Ctrl+C + çıkış kodu önceliği (kırmızı test → kod)
 - [ ] 4: ilerleme çıktısı + hız (saf işlevler, sahte saat)
 - [ ] 5: SIGPIPE / kapalı boru
 - [ ] 6: uçtan uca süreç testleri (a–m) + mutasyonlar

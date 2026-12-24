@@ -6,6 +6,7 @@ add_executable(flowget-cli
                src/probe_args.cpp
                src/queue_args.cpp
                src/queue_command.cpp
+               src/queue_run.cpp
                src/help_text.cpp
                src/exit_code.cpp
                src/console_cancel.cpp)

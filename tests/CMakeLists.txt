@@ -40,6 +40,7 @@ add_executable(flowget_unit_tests
                unit/get_switch_arg_test.cpp
                unit/get_args_test.cpp
                unit/queue_args_test.cpp
+               unit/queue_run_test.cpp
                unit/probe_args_test.cpp
                unit/subcommand_help_test.cpp
                unit/error_test.cpp
@@ -68,6 +69,7 @@ add_executable(flowget_unit_tests
                ${PROJECT_SOURCE_DIR}/cli/src/common_args.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/probe_args.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/queue_args.cpp
+               ${PROJECT_SOURCE_DIR}/cli/src/queue_run.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/help_text.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/exit_code.cpp)
 target_link_libraries(flowget_unit_tests PRIVATE FlowGet::core GTest::gtest_main

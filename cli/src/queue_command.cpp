@@ -9,16 +9,20 @@
 #include <flowget/secret_mask.h>
 
 #include "cli_io.h"
+#include "console_cancel.h"
 #include "exit_code.h"
 #include "help_text.h"
 #include "queue_args.h"
+#include "queue_run.h"
 
+#include <atomic>
 #include <cinttypes>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -337,6 +341,73 @@ int run_mutating(const QueueArgs& args, const std::string& db_path) {
     return 0;
 }
 
+std::string blocked_reason_text(flowget::BlockedReason reason) {
+    switch (reason) {
+    case flowget::BlockedReason::queue_paused:
+        return "kuyruk duraklatılmış";
+    case flowget::BlockedReason::outside_schedule:
+        return "çizelge penceresi dışı";
+    case flowget::BlockedReason::none:
+        break;
+    }
+    return "bilinmeyen neden";
+}
+
+void print_run_outcome(const QueueRunOutcome& outcome) {
+    if (outcome.blocked) {
+        print_error("kuyruk engellendi (" + blocked_reason_text(outcome.blocked_reason) +
+                    "): " + std::to_string(outcome.counts.queued) + " iş bekliyor");
+    }
+    if (outcome.counts.paused > 0) {
+        print_error(std::to_string(outcome.counts.paused) + " iş duraklatılmış");
+    }
+}
+
+int run_run(const QueueArgs& args, const std::string& db_path, const std::atomic<bool>& cancel) {
+    std::set<JobId> pre_failed;
+    {
+        std::unique_ptr<DownloadRepository> repository;
+        bool db_exists = false;
+        if (const int status =
+                open_read_only_repository(db_path, QueueCommand::run, repository, db_exists);
+            status != 0) {
+            return status;
+        }
+        if (db_exists) {
+            std::vector<flowget::DownloadJob> failed;
+            const DbResult listed = repository->list_by_state(DownloadState::failed, failed);
+            if (!listed.ok()) {
+                print_error(describe_operation_error(listed.error(), 0, QueueCommand::run));
+                return 1;
+            }
+            for (const flowget::DownloadJob& job : failed) {
+                pre_failed.insert(job.id);
+            }
+        }
+    }
+
+    flowget::ManagerOptions options;
+    options.db_path = db_path;
+    options.start_jobs = true;
+    options.max_concurrent_override = args.max_concurrent_override;
+    flowget::DownloadManager manager{std::move(options)};
+    const DbResult started = manager.start();
+    if (!started.ok()) {
+        manager.stop();
+        print_error(masked_error("kuyruk başlatılamadı: " +
+                                 describe_operation_error(started.error(), 0, QueueCommand::run)));
+        return 1;
+    }
+
+    QueueRunLoopOptions loop_options;
+    loop_options.keep_running = args.keep_running;
+    loop_options.no_progress = args.no_progress;
+    const QueueRunOutcome outcome = run_queue_loop(manager, pre_failed, cancel, loop_options);
+    manager.stop();
+    print_run_outcome(outcome);
+    return outcome.exit_code;
+}
+
 std::string queue_help_for(std::string_view program_name, QueueCommand command) {
     switch (command) {
     case QueueCommand::add:
@@ -409,9 +480,10 @@ int run_queue(const std::vector<std::string>& args) {
     case QueueCommand::cancel:
     case QueueCommand::remove:
         return run_mutating(parsed.args, db_path);
-    case QueueCommand::run:
-        print_error("queue run bu derlemede etkin değil");
-        return 1;
+    case QueueCommand::run: {
+        ConsoleCancelHandler cancel_handler;
+        return run_run(parsed.args, db_path, ConsoleCancelHandler::token());
+    }
     case QueueCommand::none:
         break;
     }
