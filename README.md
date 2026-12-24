@@ -118,8 +118,24 @@ Offline queue commands edit the per-user queue database, or the file given with 
 ```
 
 `queue list` and `queue show <id>` mask URL userinfo/query values and sensitive headers; the other
-subcommands are `pause`, `resume`, `cancel` and `remove` (see `flowget-cli queue --help`). A second
-queue command against a database in use exits with `4`. Covered by `QueueCli.*` tests.
+subcommands are `pause`, `resume`, `cancel`, `remove` and `run` (see `flowget-cli queue --help`). A
+second queue command against a database in use exits with `4`. Covered by `QueueCli.*` tests.
+
+`queue run` downloads the queued jobs with the real `DownloadManager`, prints progress and a summary
+to stderr, and exits with `0` on success, `1` when a new job fails or the queue is blocked
+(paused/outside schedule), or `130` when interrupted with unfinished jobs:
+
+```powershell
+./build/windows-x64/cli/flowget-cli.exe queue add http://127.0.0.1:8765/file.bin -o file.out --db queue.db
+./build/windows-x64/cli/flowget-cli.exe queue run --db queue.db
+# kuyruk: tamamlanan 0, başarısız 0, çalışan 1, bekleyen 0 | toplam 1 | iş %0  0.0 MiB/s
+# özet: tamamlanan 1, başarısız 0, çalışan 0, bekleyen 0, duraklatılmış 0 | toplam 1
+# önceki başarısız: 0
+```
+
+Ctrl+C stops running jobs (`stop()`), returns them to `queued` and keeps their `.flowget` sidecars so
+the next `queue run` resumes them; `--no-progress` silences periodic lines, `--keep-running` keeps
+waiting for new jobs. Covered by `QueueRunCli.*` tests.
 
 Formatting and hygiene checks use the pinned versions in `.pre-commit-config.yaml`:
 
@@ -195,6 +211,8 @@ not isolated and the stack has not been measured on a real network.
 - The resume sidecar stores the request URL with the userinfo masked, but query-string tokens are
   still stored as-is; moving them into a decided, encrypted form is an M2 item (see
   [`tasks/todo.md`](tasks/todo.md)).
+- Two processes writing the same output file concurrently (`get` and `queue run`) can corrupt it.
+  `queue` commands are serialized by a lock among themselves; `get` does not use that lock (D-019).
 
 ## Documentation
 
