@@ -26,7 +26,7 @@ Plan/kanıt: `build/evidence/S9f2/ozet.md` · kapsam: `build/sonraki.md` · ADR:
 - [x] 5: SIGPIPE / kapalı boru
 - [x] 6: uçtan uca süreç testleri (a-m) + mutasyonlar
 - [x] 7: README Known limits D-019 uyarısı + `queue run` örneği
-- [ ] 8: `check_linux.ps1 -BuildOnly` (ayrı commit)
+- [x] 8: `check_linux.ps1 -BuildOnly` (ayrı commit)
 - [ ] 9: kapılar — Windows ctest, tam `check_linux.ps1`, tekrarlar, pre-commit
 - [ ] 10: kapanış — ADR-0010 ek, arşiv, deferred, RESUME → S9f3
 
