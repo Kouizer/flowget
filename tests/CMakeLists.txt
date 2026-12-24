@@ -59,6 +59,7 @@ add_executable(flowget_unit_tests
                unit/instance_lock_test.cpp
                unit/download_manager_rate_test.cpp
                unit/download_manager_schedule_test.cpp
+               unit/download_manager_s9f2_test.cpp
                unit/download_manager_settings_test.cpp
                unit/download_manager_log_test.cpp
                unit/schedule_test.cpp

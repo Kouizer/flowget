@@ -316,6 +316,10 @@ struct DownloadManager::Impl {
                 *stored_concurrency > static_cast<std::int64_t>(std::numeric_limits<int>::max())) {
                 return db_error(db::DbErrorCode::corrupt, "stored max_concurrent is invalid");
             }
+        }
+        if (options.max_concurrent_override.has_value()) {
+            max_concurrent_ = std::clamp(*options.max_concurrent_override, 1, 64);
+        } else if (stored_concurrency.has_value()) {
             max_concurrent_ = static_cast<int>(*stored_concurrency);
         } else {
             max_concurrent_ = std::max(1, options.max_concurrent);
@@ -569,6 +573,23 @@ struct DownloadManager::Impl {
         return system_local_time();
     }
 
+    bool schedule_outside_window() const {
+        return schedule_.enabled && !schedule_.is_active(current_local_time());
+    }
+
+    BlockedReason blocked_reason_on_thread() const {
+        if (!start_jobs_) {
+            return BlockedReason::none;
+        }
+        if (queue_paused_) {
+            return BlockedReason::queue_paused;
+        }
+        if (schedule_outside_window()) {
+            return BlockedReason::outside_schedule;
+        }
+        return BlockedReason::none;
+    }
+
     void preempt_running_for_schedule() {
         if (workers_.empty()) {
             return;
@@ -603,8 +624,7 @@ struct DownloadManager::Impl {
         if (!start_jobs_) {
             return;
         }
-        const bool schedule_inactive =
-            schedule_.enabled && !schedule_.is_active(current_local_time());
+        const bool schedule_inactive = schedule_outside_window();
         if (schedule_inactive) {
             preempt_running_for_schedule();
             return;
@@ -1222,6 +1242,16 @@ void DownloadManager::stop() {
 
 bool DownloadManager::is_running() const noexcept {
     return impl_->running_.load();
+}
+
+BlockedReason DownloadManager::blocked_reason() {
+    BlockedReason reason = BlockedReason::none;
+    const db::DbResult submitted = impl_->submit([this, &reason] {
+        reason = impl_->blocked_reason_on_thread();
+        return db::DbResult{};
+    });
+    static_cast<void>(submitted);
+    return reason;
 }
 
 db::DbResult DownloadManager::enqueue(const NewJob& job, db::JobId& out_id) {

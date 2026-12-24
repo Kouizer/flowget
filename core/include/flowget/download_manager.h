@@ -28,6 +28,15 @@ struct JobSnapshot {
     std::int64_t total_bytes = -1;
 };
 
+// Why new starts are currently blocked (S9f2). Computed on the manager thread from the same
+// schedule/pause state `schedule()` uses; a paused queue takes precedence when both apply.
+// Maintenance mode (`start_jobs = false`) always reports `none`.
+enum class BlockedReason {
+    none,
+    queue_paused,
+    outside_schedule,
+};
+
 // S9c test/extension seam around Downloader::download (ADR-0008: one synchronous download per
 // worker thread). The default runs Downloader with a fresh HttpClient per call, because an
 // HttpClient is a single-thread facade and is not shared between workers.
@@ -53,6 +62,10 @@ struct ManagerOptions {
     bool start_jobs = true;
     // At least 1. Jobs beyond this many runnable jobs stay queued.
     int max_concurrent = 3;
+    // S9f2 one-run cap: when set, it wins over the persisted queue.max_concurrent setting and
+    // `max_concurrent` for this manager lifetime, is clamped to 1..64 and is never written to the
+    // database. Applied in start() before the first schedule pass.
+    std::optional<int> max_concurrent_override;
     // Connection count used by the default OptionsProvider (at least 1).
     int default_connections = 8;
     // 0 means unlimited. When positive, a newly started job gets
@@ -122,6 +135,11 @@ public:
     void stop();
 
     [[nodiscard]] bool is_running() const noexcept;
+
+    // S9f2: runs on the manager thread (same queue as every other manager command). Reports why
+    // queued jobs cannot start right now, or `none` when starts are unblocked (also maintenance
+    // mode). Queue pause wins over an inactive schedule window when both hold.
+    [[nodiscard]] BlockedReason blocked_reason();
 
     // Inserts a queued job and schedules it if a slot is free. A non-terminal job with the same
     // output path (normalised path comparison, case-insensitive on Windows) is rejected with

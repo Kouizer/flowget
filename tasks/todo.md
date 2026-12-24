@@ -18,8 +18,8 @@ Geçmiş todo: [`archive/todo-until-S9e.md`](archive/todo-until-S9e.md).
 
 Plan/kanıt: `build/evidence/S9f2/ozet.md` · kapsam: `build/sonraki.md` · ADR: [0010](docs/adr/0010-cli-process-model.md)
 
-- [ ] 0: plan + çekirdek eklerin mimari uyum notu
-- [ ] 1: çekirdek — `blocked_reason()` + `max_concurrent_override` (kırmızı test → kod)
+- [x] 0: plan + çekirdek eklerin mimari uyum notu
+- [x] 1: çekirdek — `blocked_reason()` + `max_concurrent_override` (kırmızı test → kod)
 - [ ] 2: `queue run` ayrıştırma + yardım (kırmızı test → kod)
 - [ ] 3: çalıştırma döngüsü + Ctrl+C + çıkış kodu önceliği (kırmızı test → kod)
 - [ ] 4: ilerleme çıktısı + hız (saf işlevler, sahte saat)
