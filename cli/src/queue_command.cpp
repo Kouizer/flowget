@@ -13,6 +13,7 @@
 #include "exit_code.h"
 #include "help_text.h"
 #include "queue_args.h"
+#include "queue_progress.h"
 #include "queue_run.h"
 
 #include <atomic>
@@ -358,9 +359,9 @@ void print_run_outcome(const QueueRunOutcome& outcome) {
         print_error("kuyruk engellendi (" + blocked_reason_text(outcome.blocked_reason) +
                     "): " + std::to_string(outcome.counts.queued) + " iş bekliyor");
     }
-    if (outcome.counts.paused > 0) {
-        print_error(std::to_string(outcome.counts.paused) + " iş duraklatılmış");
-    }
+    const std::string summary = format_exit_summary(outcome);
+    std::fwrite(summary.data(), 1, summary.size(), stderr);
+    std::fflush(stderr);
 }
 
 int run_run(const QueueArgs& args, const std::string& db_path, const std::atomic<bool>& cancel) {
@@ -399,11 +400,14 @@ int run_run(const QueueArgs& args, const std::string& db_path, const std::atomic
         return 1;
     }
 
+    QueueProgressReporter reporter(make_stderr_writer(), stderr_is_tty(), !args.no_progress);
     QueueRunLoopOptions loop_options;
     loop_options.keep_running = args.keep_running;
     loop_options.no_progress = args.no_progress;
+    loop_options.progress = &reporter;
     const QueueRunOutcome outcome = run_queue_loop(manager, pre_failed, cancel, loop_options);
     manager.stop();
+    reporter.finish();
     print_run_outcome(outcome);
     return outcome.exit_code;
 }

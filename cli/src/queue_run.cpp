@@ -3,6 +3,8 @@
 #include <flowget/download_job.h>
 #include <flowget/secret_mask.h>
 
+#include "queue_progress.h"
+
 #include <string>
 #include <string_view>
 #include <thread>
@@ -66,6 +68,15 @@ QueueRunOutcome run_queue_loop(DownloadManager& manager,
         outcome.interrupted = cancel.load(std::memory_order_relaxed);
         outcome.unfinished = counts.queued > 0 || counts.running > 0;
 
+        BlockedReason blocked = BlockedReason::none;
+        if (counts.queued > 0 && counts.running == 0) {
+            blocked = manager.blocked_reason();
+        }
+        outcome.blocked_reason = blocked;
+        if (options.progress != nullptr) {
+            options.progress->on_poll(snapshots, outcome);
+        }
+
         if (outcome.interrupted) {
             // Priority 1: cancelled with work still unfinished is 130. Otherwise the new-failure
             // result (priority 2) or success applies.
@@ -80,14 +91,10 @@ QueueRunOutcome run_queue_loop(DownloadManager& manager,
             outcome.exit_code = outcome.new_failed > 0 ? 1 : 0;
             return outcome;
         }
-        if (counts.queued > 0 && counts.running == 0) {
-            const BlockedReason reason = manager.blocked_reason();
-            if (reason != BlockedReason::none) {
-                outcome.blocked = true;
-                outcome.blocked_reason = reason;
-                outcome.exit_code = 1;
-                return outcome;
-            }
+        if (counts.queued > 0 && counts.running == 0 && blocked != BlockedReason::none) {
+            outcome.blocked = true;
+            outcome.exit_code = 1;
+            return outcome;
         }
         std::this_thread::sleep_for(poll_interval);
     }

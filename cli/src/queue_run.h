@@ -12,6 +12,8 @@
 
 namespace flowget::cli {
 
+class QueueProgressReporter;
+
 // Snapshot counts shown in the progress line and the exit summary.
 struct QueueRunCounts {
     std::int64_t total = 0;
@@ -37,6 +39,9 @@ struct QueueRunLoopOptions {
     // Poll interval while work is pending or waiting. Kept within the 100-250 ms contract by the
     // caller; a non-positive value falls back to the default.
     std::chrono::milliseconds poll_interval{100};
+    // Optional progress sink fed once per poll. The loop stays free of stdio and owns neither the
+    // reporter lifetime nor its finish()/summary output.
+    QueueProgressReporter* progress = nullptr;
 };
 
 struct QueueRunOutcome {
