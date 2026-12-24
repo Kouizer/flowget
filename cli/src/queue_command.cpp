@@ -489,7 +489,7 @@ int run_queue(const std::vector<std::string>& args) {
     case QueueCommand::remove:
         return run_mutating(parsed.args, db_path);
     case QueueCommand::run: {
-        ConsoleCancelHandler cancel_handler;
+        const ConsoleCancelHandler cancel_handler;
         return run_run(parsed.args, db_path, ConsoleCancelHandler::token());
     }
     case QueueCommand::none:

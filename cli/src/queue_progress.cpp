@@ -3,6 +3,7 @@
 #include <flowget/secret_mask.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
@@ -81,7 +82,7 @@ double QueueSpeedTracker::mebibytes_per_second(std::int64_t now_ms) const noexce
     if (!(rate > 0.0L)) {
         return 0.0;
     }
-    const long double limit = static_cast<long double>(std::numeric_limits<double>::max());
+    const auto limit = static_cast<long double>(std::numeric_limits<double>::max());
     return static_cast<double>(std::min(rate, limit));
 }
 
@@ -89,8 +90,8 @@ std::string
 format_progress_line(const QueueRunCounts& counts, double mib_per_second, BlockedReason waiting) {
     const double safe_rate =
         (mib_per_second > 0.0 && std::isfinite(mib_per_second)) ? mib_per_second : 0.0;
-    char speed[128];
-    std::snprintf(speed, sizeof(speed), "%.1f", safe_rate);
+    std::array<char, 128> speed{};
+    std::snprintf(speed.data(), speed.size(), "%.1f", safe_rate);
 
     std::int64_t percent = 0;
     if (counts.total > 0) {
@@ -104,7 +105,7 @@ format_progress_line(const QueueRunCounts& counts, double mib_per_second, Blocke
                        std::to_string(counts.failed) + ", çalışan " +
                        std::to_string(counts.running) + ", bekleyen " +
                        std::to_string(counts.queued) + " | toplam " + std::to_string(counts.total) +
-                       " | iş %" + std::to_string(percent) + "  " + speed + " MiB/s";
+                       " | iş %" + std::to_string(percent) + "  " + speed.data() + " MiB/s";
     if (waiting != BlockedReason::none) {
         line += " | bekleniyor: ";
         line += waiting_reason_text(waiting);

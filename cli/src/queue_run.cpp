@@ -18,6 +18,56 @@ std::string masked_text(std::string_view text) {
     return mask_sensitive_headers_in_text(mask_urls_in_text(text));
 }
 
+struct SnapshotTally {
+    QueueRunCounts counts;
+    std::int64_t new_failed = 0;
+    std::int64_t previous_failed = 0;
+    std::vector<QueueRunFailedJob> failed_jobs;
+};
+
+SnapshotTally tally_snapshots(const std::vector<JobSnapshot>& snapshots,
+                              const std::set<db::JobId>& pre_failed) {
+    SnapshotTally tally;
+    tally.counts.total = static_cast<std::int64_t>(snapshots.size());
+    for (const JobSnapshot& snapshot : snapshots) {
+        switch (snapshot.job.state) {
+        case DownloadState::queued:
+            ++tally.counts.queued;
+            break;
+        case DownloadState::running:
+            ++tally.counts.running;
+            break;
+        case DownloadState::paused:
+            ++tally.counts.paused;
+            break;
+        case DownloadState::completed:
+            ++tally.counts.completed;
+            break;
+        case DownloadState::failed:
+            ++tally.counts.failed;
+            if (pre_failed.contains(snapshot.job.id)) {
+                ++tally.previous_failed;
+            } else {
+                ++tally.new_failed;
+                tally.failed_jobs.push_back(
+                    QueueRunFailedJob{snapshot.job.id, masked_text(snapshot.job.error_message)});
+            }
+            break;
+        case DownloadState::cancelled:
+            ++tally.counts.cancelled;
+            break;
+        }
+    }
+    return tally;
+}
+
+int interrupted_exit_code(const QueueRunOutcome& outcome) {
+    if (outcome.unfinished) {
+        return 130;
+    }
+    return outcome.new_failed > 0 ? 1 : 0;
+}
+
 } // namespace
 
 QueueRunOutcome run_queue_loop(DownloadManager& manager,
@@ -30,46 +80,16 @@ QueueRunOutcome run_queue_loop(DownloadManager& manager,
     QueueRunOutcome outcome;
     for (;;) {
         const std::vector<JobSnapshot> snapshots = manager.list_snapshots();
-        QueueRunCounts counts;
-        counts.total = static_cast<std::int64_t>(snapshots.size());
-        outcome.new_failed = 0;
-        outcome.previous_failed = 0;
-        outcome.failed_jobs.clear();
-        for (const JobSnapshot& snapshot : snapshots) {
-            switch (snapshot.job.state) {
-            case DownloadState::queued:
-                ++counts.queued;
-                break;
-            case DownloadState::running:
-                ++counts.running;
-                break;
-            case DownloadState::paused:
-                ++counts.paused;
-                break;
-            case DownloadState::completed:
-                ++counts.completed;
-                break;
-            case DownloadState::failed:
-                ++counts.failed;
-                if (pre_failed.count(snapshot.job.id) != 0) {
-                    ++outcome.previous_failed;
-                } else {
-                    ++outcome.new_failed;
-                    outcome.failed_jobs.push_back(QueueRunFailedJob{
-                        snapshot.job.id, masked_text(snapshot.job.error_message)});
-                }
-                break;
-            case DownloadState::cancelled:
-                ++counts.cancelled;
-                break;
-            }
-        }
-        outcome.counts = counts;
+        SnapshotTally tally = tally_snapshots(snapshots, pre_failed);
+        outcome.counts = tally.counts;
+        outcome.new_failed = tally.new_failed;
+        outcome.previous_failed = tally.previous_failed;
+        outcome.failed_jobs = std::move(tally.failed_jobs);
         outcome.interrupted = cancel.load(std::memory_order_relaxed);
-        outcome.unfinished = counts.queued > 0 || counts.running > 0;
+        outcome.unfinished = outcome.counts.queued > 0 || outcome.counts.running > 0;
 
         BlockedReason blocked = BlockedReason::none;
-        if (counts.queued > 0 && counts.running == 0) {
+        if (outcome.counts.queued > 0 && outcome.counts.running == 0) {
             blocked = manager.blocked_reason();
         }
         outcome.blocked_reason = blocked;
@@ -80,7 +100,7 @@ QueueRunOutcome run_queue_loop(DownloadManager& manager,
         if (outcome.interrupted) {
             // Priority 1: cancelled with work still unfinished is 130. Otherwise the new-failure
             // result (priority 2) or success applies.
-            outcome.exit_code = outcome.unfinished ? 130 : (outcome.new_failed > 0 ? 1 : 0);
+            outcome.exit_code = interrupted_exit_code(outcome);
             return outcome;
         }
         if (options.keep_running) {
@@ -91,7 +111,8 @@ QueueRunOutcome run_queue_loop(DownloadManager& manager,
             outcome.exit_code = outcome.new_failed > 0 ? 1 : 0;
             return outcome;
         }
-        if (counts.queued > 0 && counts.running == 0 && blocked != BlockedReason::none) {
+        if (outcome.counts.queued > 0 && outcome.counts.running == 0 &&
+            blocked != BlockedReason::none) {
             outcome.blocked = true;
             outcome.exit_code = 1;
             return outcome;
