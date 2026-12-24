@@ -40,6 +40,7 @@
 | [S9d.md](S9d.md) | S9d — global + indirme-başı hız sınırı, zaman çizelgesi, `SettingsRepository` (TAMAMLANDI 2026-12-19) | 25537 |
 | [S9e.md](S9e.md) | S9e — kalıcı iş seçenekleri, ağ/retry ayarları, log olayları, sorgu maskeleme, proxy doğrulaması | 13387 |
 | [S9f1.md](S9f1.md) | S9f1 — CLI `queue` çevrimdışı komutları + tek-örnek kilidi + bakım kipi | 10033 |
+| [S9f2.md](S9f2.md) | S9f2 — `queue run` + Ctrl+C + ilerleme + uçtan uca test | 11924 |
 | [M0.md](M0.md) | Arşiv — M0: karar, iskele, CI | 2362 |
 | [M1-design.md](M1-design.md) | Arşiv — M1 tasarımı, test altyapısı, bilinen tuzaklar | 4693 |
 | [duzen.md](duzen.md) | Arşiv — DÜZEN: bağlam tasarrufu için klasör/belge düzeni (2026-12-22) | 7365 |

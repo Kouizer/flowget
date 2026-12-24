@@ -2,7 +2,7 @@
 
 Kaynak: `tasks/archive/todo-until-S9e.md` (S7/S8/M2/Sonra/Doküman/Kapsam dışı bölümleri), `tasks/archive/S9e.md` "Ertelenenler" ve DÜZEN kararları.
 Durum: `açık`, `kapandı` (kanıt bağlantısıyla), `kapsam dışı`, `planlandı`.
-Sayım kanıtı: eski bölümlerde 5+13+9+1+1 = **29 madde**; tabloda D-001…D-029 birebir 29 satır. Ek 10 satır: kapsam dışı/planlandı 2 (D-030–D-031), S9e ek ertelemeleri 3 (D-032–D-034), ev WAN 1 (D-035), FLAKE-1 + CI-1 (D-036–D-037), S9f1 ertelemeleri 2 (D-038–D-039). Toplam **39 satır**.
+Sayım kanıtı: eski bölümlerde 5+13+9+1+1 = **29 madde**; tabloda D-001…D-029 birebir 29 satır. Ek 12 satır: kapsam dışı/planlandı 2 (D-030–D-031), S9e ek ertelemeleri 3 (D-032–D-034), ev WAN 1 (D-035), FLAKE-1 + CI-1 (D-036–D-037), S9f1 ertelemeleri 2 (D-038–D-039), S9f2 ertelemeleri 2 (D-040–D-041). Toplam **41 satır**.
 
 | ID | Kaynak | Madde | Hedef | Durum / kanıt |
 |---|---|---|---|---|
@@ -24,7 +24,7 @@ Sayım kanıtı: eski bölümlerde 5+13+9+1+1 = **29 madde**; tabloda D-001…D-
 | D-016 | S8 | L8 limiter yükü belirsiz: daha büyük örneklem ve sıcak yol | S8e | kapandı — 180 çift CPU 1,0069 [0,9894; 1,0158] (`archive/S8e.md`) |
 | D-017 | S8 | Checkpoint ek yükü belirsiz (S7e CHK): ≥512 MiB veya daha çok çift | S8e | kapandı — S8e belirsiz; S8f kabul edilmiş küçük maliyet (`archive/S8f.md`) |
 | D-018 | S8 | Retry sabit maliyeti 16 MiB'te page cache'e takılabilir | S8f | kapandı — kök neden equal jitter 250–500 ms; ölçüt ofsetsiz düzeltildi (`archive/S8f.md`) |
-| D-019 | M2 | Aynı `-o` dosyasına iki süreç yazarsa dosya bozulur | M2 | açık (kısmi) — queue içi kapandı (kanıt: `QueueCli.BusyLockExitsWithFourAndNamesTheOwnerPid`); `get` ↔ `queue` çakışması açık, sahip kararı bekliyor |
+| D-019 | M2 | Aynı `-o` dosyasına iki süreç yazarsa dosya bozulur | M2 | açık (kısmi) — queue içi kapandı (kanıt: `QueueCli.BusyLockExitsWithFourAndNamesTheOwnerPid`, `QueueRunCli.BusyLockRejectsOtherQueueCommand`); README Known limits uyarısı eklendi (S9f2); `get` ↔ `queue run` çakışması açık, sahip kararı bekliyor |
 | D-020 | M2 | `total_connection_cap` sert toplam değil; çalışan işler yeniden dengelenmiyor | M2/sonrası | açık — dinamik yeniden dengeleme |
 | D-021 | M2 | Sidecar/kuyruk DB'sinde URL sorgu token'ları ham; ADR kararı | M2 | kapandı — ADR-0009 (2026-12-14); sorgu maskesi S9e'de uygulandı; şifreleme D-033 |
 | D-022 | M2 | HTTPS-CONNECT proxy ve gerçek kurumsal proxy doğrulanmadı | M2 | açık — S9e istek düzeyi test; tünel içi TLS/gerçek kurumsal yok; README "Known limits" |
@@ -44,4 +44,6 @@ Sayım kanıtı: eski bölümlerde 5+13+9+1+1 = **29 madde**; tabloda D-001…D-
 | D-036 | S9e Adım 5 (`FLAKE-1`) | `DynamicSplitTest.SplitAfterThrottleDoesNotRaiseBudget` tam ctest yükünde nadiren kırmızı; izole/ASan 200× yeşil; eşik gevşetme YOK | M2 (S9f) | açık — kök neden araştırması açık |
 | D-037 | CI (`CI-1`) | CI süresi ~50 dk teşhisi (job/adım süreleri ve cache hit/miss) | — | kapandı — kullanıcı kararı 2026-12-21: CI #53 toplam 19 dk (Windows 15 dk, configure 8 dk; Linux 19 dk: sanitizer 5 dk, clang-tidy 5 dk); #49 51 dk'da Linux "Install toolchain" apt 35 dk (harici/geçici; vcpkg önbelleği DEĞİL, doğrulanmadı); yeniden açma eşiği toplam >30 dk |
 | D-038 | S9f1 | `queue add` dosya adı türetme için probe yok; `-o` zorunlu | M2/sonrası | açık |
-| D-039 | S9f1 | `queue run` kilidi tutarken dışarıdan pause/cancel/remove yok (IPC yok) | M3 | açık — M3 arayüzü aynı süreçte; sınır ADR-0010 |
+| D-039 | S9f1 | `queue run` kilidi tutarken dışarıdan pause/cancel/remove yok (IPC yok) | M3 | açık (devam) — S9f2 `queue run` bu sınırı koruyor (ADR-0010 eki); M3 arayüzü aynı süreçte |
+| D-040 | S9f2 | Ctrl+C sonrası özet sayaçları `stop()` öncesi son poll'den gelir; iş `queued` olsa da özet "çalışan 1" gösterebilir (kozmetik) | M3/sonrası | açık |
+| D-041 | S9f2 | `queue run` ilerlemesi toplu; iş başına ilerleme/ETA yok, hız yalnız bu çalıştırmada gözlenen baytları sayar (resume öncesi baytlar hariç) | M3 | açık |

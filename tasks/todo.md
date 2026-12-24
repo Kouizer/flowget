@@ -14,21 +14,11 @@ Geçmiş todo: [`archive/todo-until-S9e.md`](archive/todo-until-S9e.md).
   ölçümler `tasks/measurements/M*.md` + `INDEX.md`; burada ≤3 satır özet.
 - Aynı anda tek aktif dilim; `tasks/RESUME.md` her adım/commit'te güncel; push kullanıcıda.
 
-## S9f2 — `queue run` + Ctrl+C + ilerleme + uçtan uca test (aktif)
+## S9f2 — `queue run` + Ctrl+C + ilerleme + uçtan uca test (TAMAMLANDI 2026-12-24)
 
-Plan/kanıt: `build/evidence/S9f2/ozet.md` · kapsam: `build/sonraki.md` · ADR: [0010](docs/adr/0010-cli-process-model.md)
-
-- [x] 0: plan + çekirdek eklerin mimari uyum notu
-- [x] 1: çekirdek — `blocked_reason()` + `max_concurrent_override` (kırmızı test → kod)
-- [x] 2: `queue run` ayrıştırma + yardım (kırmızı test → kod)
-- [x] 3: çalıştırma döngüsü + Ctrl+C + çıkış kodu önceliği (kırmızı test → kod)
-- [x] 4: ilerleme çıktısı + hız (saf işlevler, sahte saat)
-- [x] 5: SIGPIPE / kapalı boru
-- [x] 6: uçtan uca süreç testleri (a-m) + mutasyonlar
-- [x] 7: README Known limits D-019 uyarısı + `queue run` örneği
-- [x] 8: `check_linux.ps1 -BuildOnly` (ayrı commit)
-- [ ] 9: kapılar — Windows ctest, tam `check_linux.ps1`, tekrarlar, pre-commit
-- [ ] 10: kapanış — ADR-0010 ek, arşiv, deferred, RESUME → S9f3
+`queue run` gerçek manager + Ctrl+C + toplu ilerleme/hız + SIGPIPE + 13 uçtan uca süreç testi +
+README Known limits (D-019) + `check_linux.ps1 -BuildOnly`; ADR-0010 eki. Ayrıntı + kanıt:
+[S9f2.md](archive/S9f2.md) · ölçüm: [M2.md](measurements/M2.md) (`S9f2-STOP-LATENCY`).
 
 ## Durum tablosu
 
@@ -56,20 +46,20 @@ Plan/kanıt: `build/evidence/S9f2/ozet.md` · kapsam: `build/sonraki.md` · ADR:
 | S9e | TAMAMLANDI | [S9e.md](archive/S9e.md) |
 | **DÜZEN** | TAMAMLANDI | [duzen.md](archive/duzen.md) |
 | **S9f1** | TAMAMLANDI | [S9f1.md](archive/S9f1.md) |
-| **S9f2** | SIRADA | [S9-plan.md](S9-plan.md) |
-| S9f3 | PLAN | benzetim/property |
+| **S9f2** | TAMAMLANDI | [S9f2.md](archive/S9f2.md) |
+| S9f3 | SIRADA | [S9-plan.md](S9-plan.md) |
 | S9g1–S9g2 | PLAN | soak + M2 kapanışı |
 
-## Son kapanan dilim: S9f1 — CLI `queue` çevrimdışı komutları + kilit + bakım kipi (2026-12-23)
+## Son kapanan dilim: S9f2 — `queue run` + Ctrl+C + ilerleme + uçtan uca test (2026-12-24)
 
 Windows ctest 3/3, `check_linux.ps1` exit=0 (3 preset, tidy 2 ≤ baseline 3, TSan 0 rapor); tekrarlar
-Windows/ASan/TSan 50×/30×/30× 0 hata; `tests/tsan.supp` değişmedi. Ayrıntı + kanıt:
-[S9f1.md](archive/S9f1.md). Sıradaki aktif dilim: **S9f2** (`queue run` + Ctrl+C + ilerleme çıktısı +
-uçtan uca gerçek test).
+birim 50×, `QueueRunCli` Windows 30× + ASan 30×, TSan 25× 0 hata; stop gecikmesi medyan 120 ms
+(eşik 5000 ms); `tests/tsan.supp` değişmedi. Ayrıntı: [S9f2.md](archive/S9f2.md). Sıradaki aktif
+dilim: **S9f3** (500 indirmelik sahte-runner benzetimi + manager çökme kurtarma property testi).
 
 ## Açık ertelemeler (ayrıntı: [`deferred.md`](deferred.md))
 
-- D-019: Aynı `-o` dosyasına iki süreç yazarsa bozulur → tek örnek veya dosya kilidi (M2).
+- D-019: Aynı `-o` dosyasına iki süreç yazarsa bozulur; queue içi kapandı, `get` ↔ `queue run` açık (M2).
 - D-020: `total_connection_cap` sert toplam değil; dinamik yeniden dengeleme yok (M2/sonrası).
 - D-022: HTTPS-CONNECT / gerçek kurumsal proxy doğrulanmadı (M2).
 - D-023: Proxy auth/el sıkışma hataları kalıcı sınıflandırılmıyor (M2).
@@ -77,6 +67,8 @@ uçtan uca gerçek test).
 - D-025: Windows'a özel dosyalar Linux clang-tidy kapsamı dışı (M2).
 - D-038: `queue add` dosya adı türetme için probe yok; `-o` zorunlu (M2/sonrası).
 - D-039: `queue run` kilidi tutarken dışarıdan pause/cancel/remove yok (M3).
+- D-040: Ctrl+C sonrası özet sayaçları `stop()` öncesi son poll'den (kozmetik, M3/sonrası).
+- D-041: `queue run` ilerlemesi toplu; iş başına ilerleme/ETA yok, resume öncesi baytlar hızda yok (M3).
 - D-028: C ABI indirme fonksiyonu eklenirse `guard_entry` sarmalı (M3).
 - D-032: Sidecar seçenek (b) SHA-256 özeti sahip kararı bekliyor (M2).
 - D-033: ADR-0009 şifreleme kararı M3 UI / M4 öncesi yeniden değerlendirilecek.

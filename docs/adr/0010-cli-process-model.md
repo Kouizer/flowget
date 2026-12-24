@@ -59,3 +59,26 @@ Kilit istişaridir (advisory): veritabanına erişen her yol bu protokole uymak 
 | Mandatory file locks on the database | SQLite already serialises page access; still allows state races and does not reject on lock |
 | Named mutex / named semaphore | Platform-specific lifetime and permission quirks; lock-file rule maps to one path per DB |
 | IPC for live pause/cancel | Out of M2 scope; M3 UI shares the manager process |
+
+## Ek — S9f2 (`queue run` yaşam döngüsü, 2026-12-24)
+
+- **Yaşam döngüsü:** `queue run` kilidi alır, `DownloadManager{start_jobs=true}` başlatır; döngü
+  (`cli/src/queue_run.*`) 100 ms'de `list_snapshots()` yoklar ve saftır (stdio yok, iptal bayrağı
+  parametre, manager ömrü/`stop()` çağıranın). Başlangıçta `failed` satırları "önceki başarısız"
+  kümesi olarak okunur; bunlar özet sayımında ayrı gösterilir, yeniden denenmez ve çıkış kodunu 1
+  yapmaz. Normal kipte yeni hata → 1, iptal + bitmemiş iş → 130, aksi halde 0; `--keep-running`
+  boş/engelli kuyrukta bekler.
+- **Engelli kuyruk:** `DownloadManager::blocked_reason()` manager iş parçacığında hesaplanır
+  (`queue_paused` > `outside_schedule`; bakım kipinde `none`). Normal kipte bekleyen iş varken ve
+  çalışan yokken engel varsa döngü hemen `blocked` + exit 1 ile döner, mesaj nedeni ve bekleyen
+  sayısını yazar; engelli olsa bile bekleyen iş yoksa exit 0.
+- **Ctrl+C:** ilk sinyal `ConsoleCancelHandler::token()` bayrağını çevirir; döngü döner, çağıran
+  `manager.stop()` çağırır. `stop()` çalışan işi iptal eder, iş `queued`'a geri alınır ve `.flowget`
+  sidecar korunur; sonraki `queue run` Range/206 ile devam eder. İkinci sinyal varsayılan davranışa
+  döner (süreç anında ölür); kilit OS tarafından bırakılır, sonraki `run` stale `running` satırını
+  kurtarır. POSIX'te `SIGPIPE` yok sayılır; ilerleme borusu EPIPE verirse yalnız ilerleme kapanır.
+- **`max_concurrent_override`:** `queue run --max-concurrent N` için geçici `ManagerOptions`
+  alanıdır; `load_settings()` içinde kayıtlı `queue.max_concurrent` ve varsayılanın önüne geçer,
+  1..64'e kıstırılır ve DB'ye yazılmaz. Kalıcı ayar API'si değişmez.
+- **D-019 sınırı:** bu ek yalnız `queue` komutları arasındaki kilidi genişletmez; `get` aynı `-o`
+  dosyasına eşzamanlı yazabilir (README Known limits).
