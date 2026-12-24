@@ -24,7 +24,7 @@ Plan/kanıt: `build/evidence/S9f2/ozet.md` · kapsam: `build/sonraki.md` · ADR:
 - [x] 3: çalıştırma döngüsü + Ctrl+C + çıkış kodu önceliği (kırmızı test → kod)
 - [x] 4: ilerleme çıktısı + hız (saf işlevler, sahte saat)
 - [x] 5: SIGPIPE / kapalı boru
-- [ ] 6: uçtan uca süreç testleri (a–m) + mutasyonlar
+- [x] 6: uçtan uca süreç testleri (a-m) + mutasyonlar
 - [ ] 7: README Known limits D-019 uyarısı + `queue run` örneği
 - [ ] 8: `check_linux.ps1 -BuildOnly` (ayrı commit)
 - [ ] 9: kapılar — Windows ctest, tam `check_linux.ps1`, tekrarlar, pre-commit

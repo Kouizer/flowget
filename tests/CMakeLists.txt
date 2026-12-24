@@ -131,6 +131,7 @@ if(FLOWGET_BUILD_CLI)
                    integration/process_network_test.cpp
                    integration/instance_lock_process_test.cpp
                    integration/queue_cli_test.cpp
+                   integration/queue_run_cli_test.cpp
                    support/child_process.cpp
                    support/http_test_server.cpp
                    support/temp_dir.cpp)
