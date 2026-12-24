@@ -409,6 +409,10 @@ int run_run(const QueueArgs& args, const std::string& db_path, const std::atomic
     manager.stop();
     reporter.finish();
     print_run_outcome(outcome);
+    if (reporter.output_failed()) {
+        print_error("ilerleme çıktısı yazılamadı");
+        return outcome.exit_code == 0 ? 1 : outcome.exit_code;
+    }
     return outcome.exit_code;
 }
 

@@ -17,6 +17,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -27,8 +28,16 @@
 
 #else
 
+#include <cerrno>
+
+#include <fcntl.h>
+#include <signal.h>
+#include <spawn.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
+
+extern char** environ;
 
 #endif
 
@@ -48,6 +57,102 @@ using flowget::test::from_utf8;
 using flowget::test::run_to_completion;
 using flowget::test::TempDir;
 using flowget::test::to_utf8;
+
+#ifndef _WIN32
+
+struct ClosedPipeRun {
+    bool exited = false;
+    int exit_code = -1;
+    std::string out;
+};
+
+// POSIX-only: stdout goes to a file, stderr goes to the write end of a pipe whose read end is
+// closed before the child is spawned. The child's first progress write therefore gets EPIPE (or
+// SIGPIPE if the CLI has not ignored it).
+ClosedPipeRun run_with_closed_stderr_pipe(const std::vector<std::string>& arguments,
+                                          const std::filesystem::path& directory,
+                                          const std::string& name,
+                                          std::chrono::milliseconds timeout) {
+    ClosedPipeRun result;
+    const std::filesystem::path out_path = directory / (name + ".out");
+    std::vector<std::string> storage;
+    storage.push_back(flowget::test::cli_path().string());
+    storage.insert(storage.end(), arguments.begin(), arguments.end());
+    std::vector<char*> argv;
+    argv.reserve(storage.size() + 1);
+    for (std::string& argument : storage) {
+        argv.push_back(argument.data());
+    }
+    argv.push_back(nullptr);
+
+    int pipe_fds[2] = {-1, -1};
+    if (::pipe(pipe_fds) != 0) {
+        return result;
+    }
+    // Close the reader before spawning: the pipe has no reader, so writing to stderr fails at once.
+    ::close(pipe_fds[0]);
+    posix_spawn_file_actions_t actions;
+    if (posix_spawn_file_actions_init(&actions) != 0) {
+        ::close(pipe_fds[1]);
+        return result;
+    }
+    const int open_result = posix_spawn_file_actions_addopen(
+        &actions, STDOUT_FILENO, out_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    const int dup_result = posix_spawn_file_actions_adddup2(&actions, pipe_fds[1], STDERR_FILENO);
+    const int close_result = posix_spawn_file_actions_addclose(&actions, pipe_fds[1]);
+    posix_spawnattr_t attributes;
+    int attribute_result = posix_spawnattr_init(&attributes);
+    if (attribute_result == 0) {
+        attribute_result = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+    }
+    if (attribute_result == 0) {
+        attribute_result = posix_spawnattr_setpgroup(&attributes, 0);
+    }
+
+    pid_t pid = -1;
+    int spawn_error = EINVAL;
+    if (open_result == 0 && dup_result == 0 && close_result == 0 && attribute_result == 0) {
+        spawn_error = posix_spawn(
+            &pid, flowget::test::cli_path().c_str(), &actions, &attributes, argv.data(), environ);
+    }
+    if (attribute_result == 0) {
+        static_cast<void>(posix_spawnattr_destroy(&attributes));
+    }
+    static_cast<void>(posix_spawn_file_actions_destroy(&actions));
+    ::close(pipe_fds[1]);
+    if (spawn_error != 0) {
+        return result;
+    }
+
+    int status = 0;
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    bool done = false;
+    while (true) {
+        const pid_t waited = ::waitpid(pid, &status, WNOHANG);
+        if (waited == pid) {
+            done = true;
+            break;
+        }
+        if (std::chrono::steady_clock::now() >= deadline) {
+            static_cast<void>(::kill(pid, SIGKILL));
+            static_cast<void>(::waitpid(pid, &status, 0));
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds{10});
+    }
+    result.exited = done;
+    if (done) {
+        if (WIFEXITED(status) != 0) {
+            result.exit_code = WEXITSTATUS(status);
+        } else if (WIFSIGNALED(status) != 0) {
+            result.exit_code = 128 + WTERMSIG(status);
+        }
+    }
+    result.out = flowget::test::read_text_file(out_path);
+    return result;
+}
+
+#endif
 
 constexpr const char* kSecret = "S3CR3T-xyz";
 
@@ -584,6 +689,28 @@ TEST(QueueCli, DefaultDatabasePathIsCreatedOnFirstUse) {
     const std::optional<DownloadJob> job = load_job(*repository, 1);
     ASSERT_TRUE(job.has_value());
     EXPECT_EQ(job->state, DownloadState::queued);
+}
+
+TEST(QueueCli, ClosedStderrPipeDoesNotKillRunAndLockIsReleased) {
+#ifdef _WIN32
+    GTEST_SKIP() << "closed stderr pipe (EPIPE/SIGPIPE) behavior is POSIX-only";
+#else
+    const TempDir directory;
+    const std::string db_path = to_utf8(directory.path() / "closed_pipe.db");
+    const ClosedPipeRun run = run_with_closed_stderr_pipe({"queue", "run", "--db", db_path},
+                                                          directory.path(),
+                                                          "closed_pipe_run",
+                                                          std::chrono::milliseconds{10'000});
+    ASSERT_TRUE(run.exited) << "queue run did not exit after its stderr pipe was closed";
+    // 128 + SIGPIPE (141) means the process was killed without cleanup.
+    EXPECT_EQ(run.exit_code, 0) << "stderr closed must not kill the process (SIGPIPE)";
+
+    // Normal cleanup: the queue lock was released by the normal return path.
+    const CompletedRun list =
+        run_to_completion({"queue", "list", "--db", db_path}, directory.path(), "closed_pipe_list");
+    ASSERT_TRUE(list.exited);
+    EXPECT_EQ(list.exit_code, 0) << list.err;
+#endif
 }
 
 } // namespace

@@ -19,6 +19,7 @@
 
 #include <chrono>
 #include <cinttypes>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <limits>
@@ -393,6 +394,10 @@ int wmain(int argc, wchar_t** argv) {
 #else
 
 int main(int argc, char** argv) {
+    // A closed stderr pipe (for example `queue run 2>&1 | head -n 1`) must surface EPIPE to the
+    // progress reporter instead of killing the process before queue cleanup; the reporter disables
+    // progress output and the downloads finish normally.
+    std::signal(SIGPIPE, SIG_IGN);
     std::vector<std::string> args;
     args.reserve(static_cast<std::size_t>(argc > 0 ? argc : 0));
     for (int index = 0; index < argc; ++index) {

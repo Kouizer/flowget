@@ -23,7 +23,7 @@ Plan/kanıt: `build/evidence/S9f2/ozet.md` · kapsam: `build/sonraki.md` · ADR:
 - [x] 2: `queue run` ayrıştırma + yardım (kırmızı test → kod)
 - [x] 3: çalıştırma döngüsü + Ctrl+C + çıkış kodu önceliği (kırmızı test → kod)
 - [x] 4: ilerleme çıktısı + hız (saf işlevler, sahte saat)
-- [ ] 5: SIGPIPE / kapalı boru
+- [x] 5: SIGPIPE / kapalı boru
 - [ ] 6: uçtan uca süreç testleri (a–m) + mutasyonlar
 - [ ] 7: README Known limits D-019 uyarısı + `queue run` örneği
 - [ ] 8: `check_linux.ps1 -BuildOnly` (ayrı commit)

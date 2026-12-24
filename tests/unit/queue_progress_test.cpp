@@ -318,6 +318,49 @@ TEST(QueueProgressReporterTest, DisabledReporterWritesNothing) {
     EXPECT_TRUE(writes.empty());
 }
 
+TEST(QueueProgressReporterTest, BrokenPipeClosesProgressWithoutOutputFailure) {
+    std::vector<std::string> writes;
+    QueueProgressReporter reporter(
+        [&writes](std::string_view text) {
+            writes.emplace_back(text);
+            return ProgressWriteStatus::broken_pipe;
+        },
+        true,
+        true,
+        [] { return std::int64_t{0}; });
+    QueueRunOutcome outcome;
+    outcome.counts.total = 1;
+    outcome.counts.running = 1;
+    reporter.on_poll({snapshot(1, DownloadState::running, 0)}, outcome);
+    EXPECT_TRUE(reporter.output_closed());
+    EXPECT_FALSE(reporter.output_failed());
+    ASSERT_EQ(writes.size(), 1U);
+    reporter.on_poll({snapshot(1, DownloadState::running, 0)}, outcome);
+    reporter.finish();
+    EXPECT_EQ(writes.size(), 1U);
+}
+
+TEST(QueueProgressReporterTest, IoErrorIsRecordedAndNotTreatedAsBrokenPipe) {
+    std::vector<std::string> writes;
+    QueueProgressReporter reporter(
+        [&writes](std::string_view text) {
+            writes.emplace_back(text);
+            return ProgressWriteStatus::io_error;
+        },
+        true,
+        true,
+        [] { return std::int64_t{0}; });
+    QueueRunOutcome outcome;
+    outcome.counts.total = 1;
+    reporter.on_poll({snapshot(1, DownloadState::running, 0)}, outcome);
+    EXPECT_TRUE(reporter.output_closed());
+    EXPECT_TRUE(reporter.output_failed());
+    ASSERT_EQ(writes.size(), 1U);
+    reporter.on_poll({snapshot(1, DownloadState::running, 0)}, outcome);
+    reporter.finish();
+    EXPECT_EQ(writes.size(), 1U);
+}
+
 TEST(QueueProgressReporterTest, ShowsWaitingReasonWhenQueueIsBlocked) {
     std::vector<std::string> writes;
     QueueProgressReporter reporter(
