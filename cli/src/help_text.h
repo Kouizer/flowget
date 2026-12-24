@@ -191,6 +191,15 @@ inline constexpr std::array<FlagHelp, 3> kQueueRemoveFlags = {{
     {"-h, --help", "Bu yardımı yazdır ve çık"},
 }};
 
+// S9f2 `queue run`. The flag table is the renderer's single source and mirrors the parser.
+inline constexpr std::array<FlagHelp, 5> kQueueRunFlags = {{
+    {"--max-concurrent <n>", "Bu çalıştırma için eşzamanlı iş sayısı, 1-64 (kalıcı ayar yazılmaz)"},
+    {"--keep-running", "Kuyruk boşalsa veya engellense de Ctrl+C'ye kadar bekle"},
+    {"--no-progress", "İlerleme satırını kapat (çıkış özeti yine yazılır)"},
+    {"--db <path>", "Kuyruk veritabanı yolu (varsayılan: kullanıcı profili)"},
+    {"-h, --help", "Bu yardımı yazdır ve çık"},
+}};
+
 // Both texts end with a newline. `program_name` is the argv[0] basename-ish label the top-level
 // usage already prints ("flowget-cli").
 std::string get_help_text(std::string_view program_name);
@@ -199,6 +208,7 @@ std::string queue_help_text(std::string_view program_name);
 std::string queue_add_help_text(std::string_view program_name);
 std::string queue_list_help_text(std::string_view program_name);
 std::string queue_show_help_text(std::string_view program_name);
+std::string queue_run_help_text(std::string_view program_name);
 // `command` is one of pause, resume, cancel or remove.
 std::string queue_id_help_text(std::string_view program_name, std::string_view command);
 

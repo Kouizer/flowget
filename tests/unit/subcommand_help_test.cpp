@@ -121,6 +121,22 @@ TEST(SubcommandHelp, ProbeHelpTableMatchesTheParser) {
 
 // S8d: every spelling the parsers accept must appear in the matching help text. The parse table is
 // the authoritative list, so a flag can no longer be added to the parser without documenting it.
+TEST(SubcommandHelp, QueueRunHelpIsCompleteAndListed) {
+    const std::string help = flowget::cli::queue_run_help_text("flowget-cli");
+    EXPECT_NE(help.find("Usage: flowget-cli queue run [--db <path>] [--max-concurrent N] "
+                        "[--keep-running] [--no-progress]"),
+              std::string::npos)
+        << help;
+    for (const flowget::cli::FlagHelp& flag : flowget::cli::kQueueRunFlags) {
+        EXPECT_NE(help.find(flag.spelling), std::string::npos) << flag.spelling;
+    }
+    EXPECT_NE(help.find("--max-concurrent"), std::string::npos);
+    EXPECT_NE(help.find("1-64"), std::string::npos);
+
+    const std::string queue = flowget::cli::queue_help_text("flowget-cli");
+    EXPECT_NE(queue.find("  run "), std::string::npos) << queue;
+}
+
 TEST(SubcommandHelp, HelpListsEveryFlag) {
     const std::string get_text = flowget::cli::get_help_text("flowget-cli");
     for (const flowget::cli::GetFlagName& flag : flowget::cli::kGetFlagNames) {

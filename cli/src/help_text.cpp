@@ -92,6 +92,15 @@ constexpr std::string_view kQueueExitCodes =
     "  2    kullanım hatası\n"
     "  4    kuyruk meşgul (başka bir süreç kilidi tutuyor)\n";
 
+constexpr std::string_view kQueueRunExitCodes =
+    "\n"
+    "Çıkış kodları:\n"
+    "  0    başarı\n"
+    "  1    işlem hatası (başarısız iş veya engelli kuyruk)\n"
+    "  2    kullanım hatası\n"
+    "  4    kuyruk meşgul (başka bir süreç kilidi tutuyor)\n"
+    "  130  Ctrl+C ile kesildi (yarım işler kuyrukta kalır)\n";
+
 constexpr std::string_view kQueueBusyNote =
     "\n"
     "Kuyruk kilidi her komuttan önce alınır. Çalışan bir kuyruk süreci varken başka bir\n"
@@ -113,6 +122,7 @@ std::string queue_help_text(std::string_view program_name) {
             "  resume <id>           Duraklatılmış/başarısız işi yeniden kuyruğa al\n"
             "  cancel <id>           İşi iptal et (--delete-partial: dosyaları da sil)\n"
             "  remove <id>           İşi kuyruktan kaldır (--delete-files: dosyaları da sil)\n"
+            "  run [options]         Kuyruktaki işleri çalıştır (Ctrl+C: duraklat)\n"
             "\n"
             "Global seçenekler:\n";
     append_flags(text, kQueueDbFlags.data(), kQueueDbFlags.size());
@@ -151,6 +161,26 @@ std::string queue_list_help_text(std::string_view program_name) {
             "Options:\n";
     append_flags(text, kQueueListFlags.data(), kQueueListFlags.size());
     text += kQueueExitCodes;
+    return text;
+}
+
+std::string queue_run_help_text(std::string_view program_name) {
+    std::string text;
+    append_program(text,
+                   program_name,
+                   " queue run [--db <path>] [--max-concurrent N] [--keep-running] "
+                   "[--no-progress]");
+    text += "\n"
+            "Kuyruktaki işleri çalıştırır. Kilit çalıştırma boyunca tutulur; bu sırada\n"
+            "diğer queue komutları 4 ile çıkar. Ctrl+C çalışanları iptal eder, yarım işler\n"
+            "kuyruğa (queued) döner ve yan dosyalar korunur; tekrar 'queue run' devam eder.\n"
+            "\n"
+            "Options:\n";
+    append_flags(text, kQueueRunFlags.data(), kQueueRunFlags.size());
+    text += kQueueRunExitCodes;
+    text += "\nÖrnek:\n  ";
+    text += program_name;
+    text += " queue run --max-concurrent 2\n";
     return text;
 }
 

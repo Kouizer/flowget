@@ -19,6 +19,7 @@ enum class QueueCommand {
     resume,
     cancel,
     remove,
+    run,
 };
 
 struct QueueArgs {
@@ -38,6 +39,10 @@ struct QueueArgs {
     // queue cancel/remove
     bool delete_partial = false;
     bool delete_files = false;
+    // queue run (S9f2). The concurrency override applies to this run only and is never persisted.
+    std::optional<int> max_concurrent_override;
+    bool keep_running = false;
+    bool no_progress = false;
 };
 
 struct QueueParseResult {

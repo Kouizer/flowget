@@ -16,7 +16,7 @@ void print_usage(std::FILE* out) {
         "  probe <url>           Report size, range support and metadata, no download\n"
         "                        Run '%.*s probe --help' for the full option list\n"
         "  queue <command>       Manage the queue database offline (add, list, show, pause,\n"
-        "                        resume, cancel, remove)\n"
+        "                        resume, cancel, remove) or run queued jobs (run)\n"
         "                        Run '%.*s queue --help' for the full command list\n"
         "  --version, -V         Print version information and exit\n"
         "  --help, -h            Print this help and exit\n"

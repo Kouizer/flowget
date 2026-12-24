@@ -68,6 +68,9 @@ std::optional<QueueCommand> lookup_command(std::string_view name) {
     if (name == "remove") {
         return QueueCommand::remove;
     }
+    if (name == "run") {
+        return QueueCommand::run;
+    }
     return std::nullopt;
 }
 
@@ -87,6 +90,8 @@ std::string_view command_name(QueueCommand command) {
         return "cancel";
     case QueueCommand::remove:
         return "remove";
+    case QueueCommand::run:
+        return "run";
     case QueueCommand::none:
         return "queue";
     }
@@ -212,12 +217,45 @@ bool parse_id_token(QueueParser& parser, const std::string& arg) {
     return fail(parser, "unknown option " + arg);
 }
 
+bool parse_run_token(QueueParser& parser, const std::string& arg) {
+    QueueArgs& out = parser.result.args;
+    if (arg == "--max-concurrent") {
+        std::string value;
+        if (!next_value(parser, value)) {
+            return fail(parser, missing_value(arg));
+        }
+        int parsed_value = 0;
+        const auto parsed =
+            std::from_chars(value.data(), value.data() + value.size(), parsed_value);
+        if (parsed.ec != std::errc{} || parsed.ptr != value.data() + value.size() ||
+            parsed_value < 1 || parsed_value > 64) {
+            return fail(parser, "--max-concurrent expects an integer between 1 and 64");
+        }
+        out.max_concurrent_override = parsed_value;
+        return true;
+    }
+    if (arg == "--keep-running") {
+        out.keep_running = true;
+        return true;
+    }
+    if (arg == "--no-progress") {
+        out.no_progress = true;
+        return true;
+    }
+    if (!arg.empty() && arg.front() != '-') {
+        return fail(parser, "queue run accepts no positional arguments");
+    }
+    return fail(parser, "unknown option " + arg);
+}
+
 bool parse_command_token(QueueParser& parser, const std::string& arg) {
     switch (parser.result.args.command) {
     case QueueCommand::add:
         return parse_add_token(parser, arg);
     case QueueCommand::list:
         return parse_list_token(parser, arg);
+    case QueueCommand::run:
+        return parse_run_token(parser, arg);
     case QueueCommand::show:
     case QueueCommand::pause:
     case QueueCommand::resume:
@@ -283,7 +321,7 @@ bool finalize_queue_args(QueueParser& parser) {
     if (parsed.command == QueueCommand::none) {
         return fail(parser,
                     "queue requires a subcommand (add, list, show, pause, resume, "
-                    "cancel, remove)",
+                    "cancel, remove, run)",
                     true);
     }
     if (parsed.command == QueueCommand::add) {
@@ -293,7 +331,8 @@ bool finalize_queue_args(QueueParser& parser) {
         apply_common_options(parser);
         return true;
     }
-    if (parsed.command != QueueCommand::list && !parser.have_id) {
+    if (parsed.command != QueueCommand::list && parsed.command != QueueCommand::run &&
+        !parser.have_id) {
         return fail(parser,
                     "queue " + std::string{command_name(parsed.command)} + " requires a job id",
                     true);

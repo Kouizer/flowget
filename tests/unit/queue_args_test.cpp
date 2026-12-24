@@ -236,7 +236,46 @@ TEST(QueueArgs, UnknownSubcommandAndMissingSubcommandAreUsageErrors) {
     EXPECT_FALSE(parse_queue_args(queue_argv({})).ok);
     EXPECT_FALSE(parse_queue_args(queue_argv({"--bogus"})).ok);
     EXPECT_FALSE(parse_queue_args(queue_argv({"bogus"})).ok);
-    EXPECT_FALSE(parse_queue_args(queue_argv({"run"})).ok);
+    EXPECT_FALSE(parse_queue_args(queue_argv({"start"})).ok);
+}
+
+TEST(QueueArgs, RunParsesOptionsAndDefaults) {
+    const QueueParseResult defaults = parse_queue_args(queue_argv({"run"}));
+    ASSERT_TRUE(defaults.ok) << defaults.error;
+    EXPECT_EQ(defaults.args.command, QueueCommand::run);
+    EXPECT_FALSE(defaults.args.max_concurrent_override.has_value());
+    EXPECT_FALSE(defaults.args.keep_running);
+    EXPECT_FALSE(defaults.args.no_progress);
+    EXPECT_TRUE(defaults.args.db_path.empty());
+
+    const QueueParseResult result = parse_queue_args(queue_argv(
+        {"run", "--max-concurrent", "4", "--keep-running", "--no-progress", "--db", "q.db"}));
+    ASSERT_TRUE(result.ok) << result.error;
+    EXPECT_EQ(result.args.command, QueueCommand::run);
+    ASSERT_TRUE(result.args.max_concurrent_override.has_value());
+    EXPECT_EQ(*result.args.max_concurrent_override, 4);
+    EXPECT_TRUE(result.args.keep_running);
+    EXPECT_TRUE(result.args.no_progress);
+    EXPECT_EQ(result.args.db_path, "q.db");
+
+    const QueueParseResult last_wins =
+        parse_queue_args(queue_argv({"run", "--max-concurrent", "2", "--max-concurrent", "64"}));
+    ASSERT_TRUE(last_wins.ok) << last_wins.error;
+    ASSERT_TRUE(last_wins.args.max_concurrent_override.has_value());
+    EXPECT_EQ(*last_wins.args.max_concurrent_override, 64);
+}
+
+TEST(QueueArgs, RunRejectsBadValuesPositionalsAndUnknownOptions) {
+    for (const std::string& value : {"0", "65", "-1", "abc", "1.5", ""}) {
+        const QueueParseResult result =
+            parse_queue_args(queue_argv({"run", "--max-concurrent", value}));
+        EXPECT_FALSE(result.ok) << value;
+    }
+    EXPECT_FALSE(parse_queue_args(queue_argv({"run", "--max-concurrent"})).ok);
+    EXPECT_FALSE(parse_queue_args(queue_argv({"run", "--bogus"})).ok);
+    EXPECT_FALSE(parse_queue_args(queue_argv({"run", "extra"})).ok);
+    EXPECT_FALSE(parse_queue_args(queue_argv({"run", "7"})).ok);
+    EXPECT_FALSE(parse_queue_args(queue_argv({"run", "--delete-partial"})).ok);
 }
 
 TEST(QueueArgs, HelpWorksBeforeAndAfterTheSubcommand) {
@@ -257,9 +296,10 @@ TEST(QueueArgs, HelpWorksBeforeAndAfterTheSubcommand) {
         QueueCommand::resume,
         QueueCommand::cancel,
         QueueCommand::remove,
+        QueueCommand::run,
     };
-    const char* names[] = {"add", "list", "show", "pause", "resume", "cancel", "remove"};
-    for (std::size_t index = 0; index < 7; ++index) {
+    const char* names[] = {"add", "list", "show", "pause", "resume", "cancel", "remove", "run"};
+    for (std::size_t index = 0; index < 8; ++index) {
         for (const char* flag : {"--help", "-h"}) {
             const QueueParseResult result = parse_queue_args(queue_argv({names[index], flag}));
             ASSERT_TRUE(result.ok) << names[index] << " " << flag;

@@ -130,6 +130,30 @@ private:
     bool had_value_ = false;
 };
 
+TEST(QueueCli, RunHelpIsAvailableAndListedInTopLevelHelp) {
+    const TempDir directory;
+    const CompletedRun run_help =
+        run_to_completion({"queue", "run", "--help"}, directory.path(), "run_help");
+    ASSERT_TRUE(run_help.exited);
+    EXPECT_EQ(run_help.exit_code, 0) << run_help.err;
+    EXPECT_NE(run_help.out.find("queue run [--db <path>] [--max-concurrent N] "
+                                "[--keep-running] [--no-progress]"),
+              std::string::npos)
+        << run_help.out;
+    EXPECT_NE(run_help.out.find("--max-concurrent"), std::string::npos) << run_help.out;
+
+    const CompletedRun queue_help =
+        run_to_completion({"queue", "--help"}, directory.path(), "queue_help");
+    ASSERT_TRUE(queue_help.exited);
+    EXPECT_EQ(queue_help.exit_code, 0) << queue_help.err;
+    EXPECT_NE(queue_help.out.find("  run "), std::string::npos) << queue_help.out;
+
+    const CompletedRun top_help = run_to_completion({"--help"}, directory.path(), "top_help");
+    ASSERT_TRUE(top_help.exited);
+    EXPECT_EQ(top_help.exit_code, 0) << top_help.err;
+    EXPECT_NE(top_help.out.find("run queued jobs"), std::string::npos) << top_help.out;
+}
+
 TEST(QueueCli, UsageErrorsExitWithTwo) {
     const TempDir directory;
     const std::string db_path = to_utf8(directory.path() / "queue.db");

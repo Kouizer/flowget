@@ -302,6 +302,7 @@ int run_mutating(const QueueArgs& args, const std::string& db_path) {
         break;
     case QueueCommand::list:
     case QueueCommand::show:
+    case QueueCommand::run:
     case QueueCommand::none:
         break;
     }
@@ -329,6 +330,7 @@ int run_mutating(const QueueArgs& args, const std::string& db_path) {
         break;
     case QueueCommand::list:
     case QueueCommand::show:
+    case QueueCommand::run:
     case QueueCommand::none:
         break;
     }
@@ -351,6 +353,8 @@ std::string queue_help_for(std::string_view program_name, QueueCommand command) 
         return queue_id_help_text(program_name, "cancel");
     case QueueCommand::remove:
         return queue_id_help_text(program_name, "remove");
+    case QueueCommand::run:
+        return queue_run_help_text(program_name);
     case QueueCommand::none:
         break;
     }
@@ -405,6 +409,9 @@ int run_queue(const std::vector<std::string>& args) {
     case QueueCommand::cancel:
     case QueueCommand::remove:
         return run_mutating(parsed.args, db_path);
+    case QueueCommand::run:
+        print_error("queue run bu derlemede etkin değil");
+        return 1;
     case QueueCommand::none:
         break;
     }
