@@ -56,6 +56,7 @@ add_executable(flowget_unit_tests
                unit/settings_repository_test.cpp
                unit/db_recovery_test.cpp
                unit/db_crash_property_test.cpp
+               unit/fake_runner_test.cpp
                unit/download_manager_test.cpp
                unit/download_manager_maintenance_test.cpp
                unit/instance_lock_test.cpp
@@ -66,6 +67,7 @@ add_executable(flowget_unit_tests
                unit/download_manager_log_test.cpp
                unit/schedule_test.cpp
                support/temp_dir.cpp
+               support/fake_runner.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/get_args.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/common_args.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/probe_args.cpp
