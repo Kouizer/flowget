@@ -14,6 +14,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "support/temp_dir.h"
@@ -91,6 +92,10 @@ struct FakeRunnerOptions {
     // Unset derives success/transient/permanent from the seed; set forces the outcome.
     std::optional<FakeOutcome> force_outcome;
     std::function<void(const FakeInjectionContext&)> on_injection;
+    // Event/counter-based pacing hook, called before each written chunk on the worker thread.
+    // Returning false (or raising the cancel flag) stops the run as cancelled.
+    std::function<bool(std::uint64_t job_key, int chunk_index, const std::atomic<bool>* cancel)>
+        before_chunk;
 };
 
 struct FakeRunnerPlan {
@@ -106,6 +111,9 @@ struct FakeRunnerPlan {
 [[nodiscard]] FakeRunnerPlan fake_job_plan(std::uint64_t seed,
                                             std::uint64_t job_key,
                                             const FakeRunnerOptions& options);
+
+// Strips the fake URL marker. Returns nullopt for a non-fake URL.
+[[nodiscard]] std::optional<std::uint64_t> fake_job_key_from_url(std::string_view url);
 
 // URL "https://flowget.test/fake/job/<key>", output "<directory>/job-<key>.bin".
 [[nodiscard]] NewJob make_fake_job(std::uint64_t job_key,

@@ -51,12 +51,8 @@ std::optional<std::uint64_t> parse_u64(std::string_view text) {
 }
 
 std::uint64_t job_key_from_options(const DownloadOptions& options) {
-    constexpr std::string_view kMarker = "/fake/job/";
-    const auto position = options.url.rfind(kMarker);
-    if (position != std::string::npos) {
-        if (const auto parsed = parse_u64(options.url.substr(position + kMarker.size()))) {
-            return *parsed;
-        }
+    if (const auto parsed = fake_job_key_from_url(options.url)) {
+        return *parsed;
     }
     // Fallback for hand-built jobs: a stable FNV-1a hash of the URL keeps the run deterministic.
     std::uint64_t hash = 1469598103934665603ULL;
@@ -126,6 +122,15 @@ DownloadSummary aborted_summary(std::int64_t bytes_written, std::int64_t total_b
 }
 
 } // namespace
+
+std::optional<std::uint64_t> fake_job_key_from_url(std::string_view url) {
+    constexpr std::string_view kMarker = "/fake/job/";
+    const auto position = url.rfind(kMarker);
+    if (position == std::string_view::npos) {
+        return std::nullopt;
+    }
+    return parse_u64(url.substr(position + kMarker.size()));
+}
 
 const char* injection_point_name(InjectionPoint point) noexcept {
     switch (point) {
@@ -392,7 +397,13 @@ DownloadSummary FakeRunner::operator()(const DownloadOptions& options,
         if (chunk_end <= offset) {
             continue;
         }
+        if (options_.before_chunk && !options_.before_chunk(job_key, index, cancel)) {
+            file.flush();
+            write_sidecar(options, digest, total_bytes, bytes_written);
+            return finish_cancelled(index - 1, bytes_written);
+        }
         if (plan.chunk_count == 1) {
+            write_sidecar(options, digest, total_bytes, bytes_written);
             fire(InjectionPoint::mid_download, index, bytes_written);
             if (aborted()) {
                 file.flush();
@@ -408,7 +419,6 @@ DownloadSummary FakeRunner::operator()(const DownloadOptions& options,
             return finish_failed(HttpError::io, detail + " write failed", 0);
         }
         bytes_written = chunk_end;
-        write_sidecar(options, digest, total_bytes, bytes_written);
         if (progress) {
             progress(DownloadProgress{bytes_written, total_bytes});
         }
@@ -417,6 +427,7 @@ DownloadSummary FakeRunner::operator()(const DownloadOptions& options,
                   bytes_written,
                   detail + " chunk=" + std::to_string(index));
         if (plan.chunk_count > 1 && index == (plan.chunk_count / 2) - 1) {
+            write_sidecar(options, digest, total_bytes, bytes_written);
             fire(InjectionPoint::mid_download, index, bytes_written);
             if (aborted()) {
                 file.flush();
