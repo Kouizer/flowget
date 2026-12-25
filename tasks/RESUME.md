@@ -1,11 +1,14 @@
 # RESUME — aktif dilim
 
-- **Aktif dilim:** S9f3 — 500 indirmelik sahte-runner benzetimi + manager çökme kurtarma property testi ([S9-plan.md](S9-plan.md))
-- **Güncel adım:** S9f2 kapandı (TAMAMLANDI 2026-12-24, arşiv [archive/S9f2.md](archive/S9f2.md)); S9f3 henüz başlamadı — ilk adım plan + kapsam okuma
-- **Son commit:** `docs(s9f2): close slice with archive, ADR addendum and measurements (S9f2)` (bu commit)
-- **Çalışılan dosyalar:** `tasks/archive/S9f2.md`, `tasks/RESUME.md`, `tasks/todo.md`, `tasks/deferred.md`, `tasks/measurements/M2.md`, `tasks/measurements/INDEX.md`, `docs/adr/0010-cli-process-model.md`
+- **Aktif dilim:** S9f3 — 500 işlik sahte-runner benzetimi + manager çökme kurtarma property testi ([S9-plan.md](S9-plan.md))
+- **Güncel adım:** Adım 0 — plan `tasks/todo.md`'ye yazıldı, keşif `build/evidence/S9f3/ozet.md`'de
+- **Son commit:** `44528bf docs(s9f2): close slice with archive, ADR addendum and measurements (S9f2)`
+- **Çalışılan dosyalar:** `tasks/todo.md`, `tasks/RESUME.md`, `build/evidence/S9f3/ozet.md`, `tests/support/*`, `tests/unit/download_manager_support.h`
 - **Açık iş (≤5):**
-  - [ ] S9f3: plan (onay beklemeden devam yetkisi S9f2'de verildi) + 500 işlik sahte-runner benzetimi + manager çökme kurtarma property testi
-  - [ ] FLAKE-1 (D-036) kök neden araştırması (eşik gevşetme YOK)
-  - [ ] D-019 (`get` ↔ `queue run`), D-038, D-039, D-040, D-041 açık ertelemeler
-- **Sıradaki komut:** `tasks/S9-plan.md` S9f3 satırını ve `build/sonraki.md` ilgili bölümünü oku; planı `tasks/todo.md`'ye yaz.
+  - [ ] S9f3 Adım 1: seedli sahte runner + 4 enjeksiyon noktası + birim testleri (kırmızı → yeşil)
+  - [ ] S9f3 Adım 2: 500 işlik benzetim + değişmezler + mutasyonlar
+  - [ ] S9f3 Adım 3: çökme-kurtarma property testi + mutasyonlar
+  - [ ] S9f3 Adım 4: kilit çökme + takılı sunucu `stop()` süreç testleri + M2 ölçümü
+  - [ ] S9f3 Adım 5–6: kapılar, kapanış, arşiv
+  - [ ] FLAKE-1 (D-036), D-019, D-038…D-041 açık ertelemeler
+- **Sıradaki komut:** Adım 1 — `tests/support` altında sahte runner genişletmesi; önce kırmızı birim testleri.

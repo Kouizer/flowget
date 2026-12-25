@@ -14,6 +14,17 @@ Geçmiş todo: [`archive/todo-until-S9e.md`](archive/todo-until-S9e.md).
   ölçümler `tasks/measurements/M*.md` + `INDEX.md`; burada ≤3 satır özet.
 - Aynı anda tek aktif dilim; `tasks/RESUME.md` her adım/commit'te güncel; push kullanıcıda.
 
+## S9f3 — 500 işlik benzetim + çökme-kurtarma property testi + takılı sunucuda stop() (SIRADA)
+
+Plan (`build/sonraki.md` S9f3):
+- [ ] 0: plan + keşif (mevcut sahte runner/test desteği; ozet'e 10 satır not)
+- [ ] 1: `tests/support` seedli sahte runner + enjeksiyon noktaları (kırmızı → yeşil)
+- [ ] 2: 500 işlik benzetim × `max_concurrent` {1,4,16,64} + değişmezler 1–6 + mutasyonlar
+- [ ] 3: manager çökme-kurtarma property testi (senaryo 1–6, anlık DB kopyası) + mutasyonlar
+- [ ] 4: takılı sunucu (`stall_after_headers`) `queue run` + Ctrl+C ölçümü + M2 kaydı
+- [ ] 5: kapılar — Windows ctest, tam `check_linux.ps1`, tekrarlar, pre-commit 2×, bütçe
+- [ ] 6: kapanış — `archive/S9f3.md`, `deferred.md`, `M2.md`/`INDEX.md`, RESUME → S9g1
+
 ## S9f2 — `queue run` + Ctrl+C + ilerleme + uçtan uca test (TAMAMLANDI 2026-12-24)
 
 `queue run` gerçek manager + Ctrl+C + toplu ilerleme/hız + SIGPIPE + 13 uçtan uca süreç testi +
