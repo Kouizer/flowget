@@ -1,5 +1,11 @@
 #include "support/thread_count.h"
 
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define FLOWGET_TEST_TSAN_RUNTIME 1
+#endif
+#endif
+
 #ifdef _WIN32
 // clang-format off
 #include <windows.h>
@@ -8,6 +14,9 @@
 #else
 #include <filesystem>
 #include <system_error>
+#ifdef FLOWGET_TEST_TSAN_RUNTIME
+#include <thread>
+#endif
 #endif
 
 namespace flowget::test {
@@ -45,6 +54,24 @@ bool starts_in_main_module(HANDLE thread) {
 } // namespace
 #endif
 
+#ifdef FLOWGET_TEST_TSAN_RUNTIME
+namespace {
+
+// ThreadSanitizer lazily creates its own background thread during the first thread creation.
+// Start it before taking a baseline so the runtime thread is counted both before and after; it is
+// runtime bookkeeping, not a manager/worker leak.
+void start_tsan_background_thread() {
+    static const bool started = [] {
+        std::thread worker([] {});
+        worker.join();
+        return true;
+    }();
+    static_cast<void>(started);
+}
+
+} // namespace
+#endif
+
 std::size_t current_process_thread_count() {
 #ifdef _WIN32
     const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
@@ -77,6 +104,9 @@ std::size_t current_process_thread_count() {
     CloseHandle(snapshot);
     return count;
 #else
+#ifdef FLOWGET_TEST_TSAN_RUNTIME
+    start_tsan_background_thread();
+#endif
     std::error_code error;
     std::size_t count = 0;
     std::filesystem::directory_iterator it{"/proc/self/task", error};

@@ -1307,3 +1307,48 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   \s9f1_step4_repeat_win.log\ (30/30) ve Linux tekrarları.
 - Tekrarını önleyen kontrol: Kilit sahibi süreç testlerinde kilidi ebeveynden yoklamayla değil,
   çocuğun hazır işaretiyle bekle; 30× Win/ASan/TSan tekrarı.
+
+### 2026-12-26 — clang-format Win32 başlık sırası
+
+- Belirti: `3c37e9d` biçimlendirme commit'inden sonra Windows MSVC derlemesi
+  `tests/support/thread_count.cpp` içinde `tlhelp32.h(33): error C2146: ';' eksik ('WINAPI' öncesi)`
+  ve ardından `C3646` hatalarıyla kırmızı oldu (`s9f3_step5_dbg_build.log`); Linux build etkilenmedi.
+- Kök neden: clang-format aynı bloktaki include'ları alfabetik sıraladı; `<tlhelp32.h>` `<windows.h>`'dan
+  önce geldi. Windows SDK `tlhelp32.h` `WINAPI`/`DWORD` türleri için `windows.h`'ın önce dahil
+  edilmesini bekler.
+- Düzeltme: `tests/support/thread_count.cpp` içinde `#include <windows.h>` + `#include <tlhelp32.h>`
+  bloğu `// clang-format off/on` ile sarıldı; Windows build tekrar yeşil
+  (`s9f3_step5_final_build.log`).
+- Tekrarını önleyen kontrol: Sıralaması bağımlı Win32 başlıklarını `clang-format off/on` bloğunda tut;
+  biçimlendirme commit'inden sonra yalnız Linux'u değil Windows MSVC build'ini de derle.
+
+### 2026-12-26 — thread havuzu sayımı (sızıntı testi)
+
+- Belirti: S9f3 benzetim + property 30× Windows tekrarında
+  `ManagerSimulationTest.FiveHundredJobsAcrossConcurrencyCapsKeepInvariants` 3/30 koşuda yalnız
+  `thread count changed: before=X after=Y` ihlaliyle kırmızı oldu (5→3, 3→2, 2→4; diğer tüm
+  değişmezler/DB/özetler yeşil; `s9f3_step5_sim_crash_win_repeat30.log`). Aynı koşuyu tekrarlamak
+  flake'i hemen üretmedi.
+- Kök neden: `current_process_thread_count()` Windows'ta Toolhelp anlık görüntüsündeki tüm canlı
+  iş parçacıklarını sayıyordu. Tanılama, test sırasında eklenen/silinen iş parçacıklarının başlangıç
+  adresinin `ntdll.dll` (OS thread pool) olduğunu gösterdi; havuz iş parçacıkları eşzamansız doğup
+  öldüğü için sızıntı değişmezi rastgele ihlal ediliyordu (üretim manager/worker sayacı sızmıyordu).
+- Düzeltme: `tests/support/thread_count.cpp` her iş parçacığı için
+  `NtQueryInformationThread(ThreadQuerySetWin32StartAddress)` ile başlangıç adresini sorar ve yalnız
+  ana çalıştırılabilir modülde başlayanları sayar; `ntdll.dll` thread pool iş parçacıkları hariç
+  tutulur. Testte `SCOPED_TRACE` yerine seed/cap hata mesajına eklendi. Eşik/iddia gevşetilmedi.
+- Kanıt: Windows benzetim + çökme property 30× tekrar 30/30 geçti (0 hata;
+  `s9f3_step5_sim_crash_win_repeat30.log`); tanılama logları `s9f3_step5_dbg_threads*.log`,
+  başlangıç adresi probu `thread_start_probe.cpp`.
+- Ek belirti (TSan 20× ilk tur): aynı test TSan'da ilk turda `before=1 after=2` ile düştü. Kök
+  neden: TSan çalışma zamanı ilk iş parçacığı oluşturulduğunda kendi arka plan iş parçacığını
+  tembel başlatıyor; `/proc/self/task` sayımı bunu da ekliyordu (probe: başlangıç 1, ilk
+  `std::thread` sonrası kalıcı 2; birleştirilen iş parçacıkları birikmiyor). Düzeltme:
+  `__has_feature(thread_sanitizer)` altında `current_process_thread_count()` ilk çağrıda sahte bir
+  `std::thread` başlatıp birleştiriyor; böylece taban çizgisi TSan arka plan iş parçacığını içeriyor
+  ve sızıntı deltası korunuyor. Kanıt: TSan 20× 160 test 0 hata / 0 TSan raporu
+  (`s9f3_step5_sim_crash_tsan_repeat20.log`).
+- Tekrarını önleyen kontrol: Windows'ta süreç iş parçacığı sayısıyla sızıntı ölçerken OS thread pool
+  iş parçacıklarını dışla (başlangıç modülü = ana modül); TSan altında taban çizgisini runtime arka
+  plan iş parçacığı başladıktan sonra al; flake şüphesinde iş parçacığı kimliklerini ve başlangıç
+  adreslerini logla, eşiği gevşetme.
