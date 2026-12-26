@@ -8,8 +8,7 @@ namespace flowget::test {
 // Deterministic xorshift64: a failing seed can always be replayed exactly.
 class SeededRng {
 public:
-    explicit SeededRng(std::uint64_t seed)
-        : state_(seed == 0 ? 0x9E3779B97F4A7C15ULL : seed) {}
+    explicit SeededRng(std::uint64_t seed) : state_(seed == 0 ? 0x9E3779B97F4A7C15ULL : seed) {}
 
     std::uint64_t next() {
         state_ ^= state_ << 13U;

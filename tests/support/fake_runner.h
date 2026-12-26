@@ -4,6 +4,8 @@
 #include <flowget/download.h>
 #include <flowget/download_job.h>
 
+#include "support/temp_dir.h"
+
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -16,8 +18,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-#include "support/temp_dir.h"
 
 namespace flowget::test {
 
@@ -75,9 +75,9 @@ public:
     void record(FakeRunnerEvent event);
     [[nodiscard]] std::vector<FakeRunnerEvent> events() const;
     [[nodiscard]] std::size_t count(FakeRunnerEventKind kind) const;
-    [[nodiscard]] bool wait_for(
-        const std::function<bool(const std::vector<FakeRunnerEvent>&)>& predicate,
-        std::chrono::milliseconds timeout = std::chrono::milliseconds{10'000}) const;
+    [[nodiscard]] bool
+    wait_for(const std::function<bool(const std::vector<FakeRunnerEvent>&)>& predicate,
+             std::chrono::milliseconds timeout = std::chrono::milliseconds{10'000}) const;
 
 private:
     mutable std::mutex mutex_;
@@ -108,9 +108,8 @@ struct FakeRunnerPlan {
 [[nodiscard]] std::string fake_content(std::uint64_t job_key);
 [[nodiscard]] std::string fake_content_digest(std::uint64_t job_key);
 
-[[nodiscard]] FakeRunnerPlan fake_job_plan(std::uint64_t seed,
-                                            std::uint64_t job_key,
-                                            const FakeRunnerOptions& options);
+[[nodiscard]] FakeRunnerPlan
+fake_job_plan(std::uint64_t seed, std::uint64_t job_key, const FakeRunnerOptions& options);
 
 // Strips the fake URL marker. Returns nullopt for a non-fake URL.
 [[nodiscard]] std::optional<std::uint64_t> fake_job_key_from_url(std::string_view url);
@@ -127,8 +126,7 @@ void fire_fake_injection(const FakeRunnerOptions& options, FakeInjectionContext 
 
 class FakeRunner {
 public:
-    explicit FakeRunner(FakeRunnerOptions options,
-                        std::shared_ptr<FakeRunnerLog> log = nullptr);
+    explicit FakeRunner(FakeRunnerOptions options, std::shared_ptr<FakeRunnerLog> log = nullptr);
 
     DownloadSummary operator()(const DownloadOptions& options,
                                const ProgressCallback& progress,

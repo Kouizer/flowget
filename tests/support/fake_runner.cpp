@@ -87,7 +87,8 @@ void write_sidecar(const DownloadOptions& options,
     state.segments.push_back(ResumeSegment{0, total_bytes, done_bytes});
 
     const std::filesystem::path sidecar = path_from_utf8(resume_sidecar_path(options.output_path));
-    const std::filesystem::path temp = path_from_utf8(resume_sidecar_temp_path(options.output_path));
+    const std::filesystem::path temp =
+        path_from_utf8(resume_sidecar_temp_path(options.output_path));
     {
         std::ofstream stream(temp, std::ios::binary | std::ios::trunc);
         if (!stream.is_open()) {
@@ -189,9 +190,8 @@ std::string fake_content_digest(std::uint64_t job_key) {
     return Sha256::hex_digest(content.data(), content.size());
 }
 
-FakeRunnerPlan fake_job_plan(std::uint64_t seed,
-                             std::uint64_t job_key,
-                             const FakeRunnerOptions& options) {
+FakeRunnerPlan
+fake_job_plan(std::uint64_t seed, std::uint64_t job_key, const FakeRunnerOptions& options) {
     FakeRunnerPlan plan;
     Rng rng(mix64(seed ^ mix64(job_key + 0x5851F42D4C957F2DULL)));
 
@@ -253,9 +253,7 @@ DownloadSummary FakeRunner::operator()(const DownloadOptions& options,
         return local_abort.load(std::memory_order_relaxed) ||
                (cancel != nullptr && cancel->load(std::memory_order_relaxed));
     };
-    const auto fire = [&](InjectionPoint point,
-                          int chunk_index,
-                          std::int64_t bytes_written) {
+    const auto fire = [&](InjectionPoint point, int chunk_index, std::int64_t bytes_written) {
         if (options_.on_injection) {
             FakeInjectionContext context;
             context.point = point;
@@ -288,15 +286,11 @@ DownloadSummary FakeRunner::operator()(const DownloadOptions& options,
         log_->record(std::move(event));
     };
     const auto finish_cancelled = [&](int chunk_index, std::int64_t bytes_written) {
-        log_event(FakeRunnerEventKind::cancelled,
-                  chunk_index,
-                  bytes_written,
-                  detail + " cancelled");
+        log_event(
+            FakeRunnerEventKind::cancelled, chunk_index, bytes_written, detail + " cancelled");
         return aborted_summary(bytes_written, total_bytes);
     };
-    const auto finish_failed = [&](HttpError error,
-                                   std::string message,
-                                   long status) {
+    const auto finish_failed = [&](HttpError error, std::string message, long status) {
         DownloadSummary summary;
         summary.http.error = error;
         summary.http.message = message;
@@ -339,9 +333,8 @@ DownloadSummary FakeRunner::operator()(const DownloadOptions& options,
                       plan.chunk_count - 1,
                       total_bytes,
                       detail + " already-complete");
-            fire(InjectionPoint::after_complete_before_db_update,
-                 plan.chunk_count - 1,
-                 total_bytes);
+            fire(
+                InjectionPoint::after_complete_before_db_update, plan.chunk_count - 1, total_bytes);
             return summary;
         }
     }
@@ -351,13 +344,16 @@ DownloadSummary FakeRunner::operator()(const DownloadOptions& options,
     if (options.resume && std::filesystem::exists(sidecar)) {
         const std::string text = read_file(sidecar);
         const ResumeParseResult parsed = parse_resume_state(text);
-        if (parsed.ok() && parsed.state.url == options.url &&
-            has_resume_validator(parsed.state) && parsed.state.total_bytes == total_bytes) {
+        if (parsed.ok() && parsed.state.url == options.url && has_resume_validator(parsed.state) &&
+            parsed.state.total_bytes == total_bytes) {
             const std::int64_t done = parsed.state.bytes_done();
             if (done > 0 && done < total_bytes) {
                 const std::string existing = read_file(output);
                 if (static_cast<std::int64_t>(existing.size()) >= done &&
-                    existing.compare(0, static_cast<std::size_t>(done), content, 0,
+                    existing.compare(0,
+                                     static_cast<std::size_t>(done),
+                                     content,
+                                     0,
                                      static_cast<std::size_t>(done)) == 0) {
                     offset = done;
                     resumed = true;
@@ -459,13 +455,9 @@ DownloadSummary FakeRunner::operator()(const DownloadOptions& options,
             summary.message = "checksum mismatch (" + detail + ")";
         }
     }
-    log_event(FakeRunnerEventKind::completed,
-              plan.chunk_count - 1,
-              total_bytes,
-              detail + " completed");
-    fire(InjectionPoint::after_complete_before_db_update,
-         plan.chunk_count - 1,
-         total_bytes);
+    log_event(
+        FakeRunnerEventKind::completed, plan.chunk_count - 1, total_bytes, detail + " completed");
+    fire(InjectionPoint::after_complete_before_db_update, plan.chunk_count - 1, total_bytes);
     return summary;
 }
 

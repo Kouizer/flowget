@@ -50,21 +50,21 @@ using flowget::db::DbResult;
 using flowget::db::JobId;
 using flowget::db::Statement;
 using flowget::db::StepOutcome;
+using flowget::test::current_process_thread_count;
+using flowget::test::fake_content;
+using flowget::test::fake_content_digest;
+using flowget::test::fake_job_key_from_url;
 using flowget::test::FakeInjectionContext;
 using flowget::test::FakeRunner;
 using flowget::test::FakeRunnerEventKind;
 using flowget::test::FakeRunnerLog;
 using flowget::test::FakeRunnerOptions;
 using flowget::test::InjectionPoint;
-using flowget::test::SeededRng;
-using flowget::test::TempDir;
-using flowget::test::current_process_thread_count;
-using flowget::test::fake_content;
-using flowget::test::fake_content_digest;
-using flowget::test::fake_job_key_from_url;
 using flowget::test::make_fake_job;
 using flowget::test::path_from_utf8;
+using flowget::test::SeededRng;
 using flowget::test::simulation_seed_count;
+using flowget::test::TempDir;
 using flowget::test::utf8_path;
 
 constexpr int kJobCount = 500;
@@ -165,8 +165,8 @@ public:
     bool wait_run_finished_until(std::uint64_t& seen,
                                  std::chrono::steady_clock::time_point deadline) {
         std::unique_lock lock(mutex_);
-        const bool finished = cv_.wait_until(
-            lock, deadline, [&] { return runs_finished_ != seen; });
+        const bool finished =
+            cv_.wait_until(lock, deadline, [&] { return runs_finished_ != seen; });
         seen = runs_finished_;
         return finished;
     }
@@ -236,9 +236,7 @@ std::string join_violations(const std::vector<std::string>& violations) {
 class SimulationRun {
 public:
     SimulationRun(int initial_cap, std::uint64_t seed, const std::filesystem::path& root)
-        : cap_(initial_cap),
-          seed_(seed),
-          rng_(seed),
+        : cap_(initial_cap), seed_(seed), rng_(seed),
           run_dir_(root / ("sim-" + std::to_string(initial_cap) + "-" + std::to_string(seed))),
           db_path_(run_dir_ / "queue.db") {
         cap_.store(initial_cap, std::memory_order_relaxed);
@@ -296,9 +294,7 @@ private:
                 }
             }
         };
-        runner_options.before_chunk = [this](std::uint64_t,
-                                             int,
-                                             const std::atomic<bool>* cancel) {
+        runner_options.before_chunk = [this](std::uint64_t, int, const std::atomic<bool>* cancel) {
             return gate_.chunk_permit(cancel);
         };
         FakeRunner runner(std::move(runner_options), log_);
@@ -307,10 +303,9 @@ private:
         options.db_path = utf8_path(db_path_);
         options.max_concurrent = cap_.load(std::memory_order_relaxed);
         options.schedule_poll_ms = std::chrono::milliseconds{1000};
-        options.runner = [this, runner = std::move(runner)](
-                             const DownloadOptions& download_options,
-                             const ProgressCallback& progress,
-                             const std::atomic<bool>* cancel) {
+        options.runner = [this, runner = std::move(runner)](const DownloadOptions& download_options,
+                                                            const ProgressCallback& progress,
+                                                            const std::atomic<bool>* cancel) {
             gate_.enter_run();
             struct ActiveRunGuard {
                 PaceGate* gate;
@@ -448,8 +443,7 @@ private:
         const JobId id = pick_target(snapshots, [](DownloadState state) {
             return state == DownloadState::running || state == DownloadState::queued;
         });
-        return id != 0 &&
-               run_blocking_operation([&] { return manager_->pause(id).ok(); });
+        return id != 0 && run_blocking_operation([&] { return manager_->pause(id).ok(); });
     }
 
     bool apply_resume(const std::vector<JobSnapshot>& snapshots) {
@@ -467,8 +461,7 @@ private:
             return false;
         }
         const bool delete_partial = (rng_.next() & 1U) != 0U;
-        return run_blocking_operation(
-            [&] { return manager_->cancel(id, delete_partial).ok(); });
+        return run_blocking_operation([&] { return manager_->cancel(id, delete_partial).ok(); });
     }
 
     bool apply_remove(const std::vector<JobSnapshot>& snapshots) {
@@ -477,8 +470,7 @@ private:
             return false;
         }
         const bool delete_files = (rng_.next() & 1U) != 0U;
-        return run_blocking_operation(
-            [&] { return manager_->remove(id, delete_files).ok(); });
+        return run_blocking_operation([&] { return manager_->remove(id, delete_files).ok(); });
     }
 
     bool apply_set_max(const std::vector<JobSnapshot>& snapshots) {
@@ -642,8 +634,7 @@ private:
                 add_violation("job key " + std::to_string(key) + " completed " +
                               std::to_string(count) + " times");
             }
-            const std::filesystem::path output =
-                run_dir_ / ("job-" + std::to_string(key) + ".bin");
+            const std::filesystem::path output = run_dir_ / ("job-" + std::to_string(key) + ".bin");
             if (std::filesystem::exists(output)) {
                 check_content(utf8_path(output), key, true);
             }
@@ -652,25 +643,22 @@ private:
 
     void check_completed_log_events(Database& database) {
         Statement duplicates;
-        DbResult prepared = database.prepare(
-            "SELECT download_id, COUNT(*) FROM log_events "
-            "WHERE download_id IS NOT NULL AND message LIKE 'job completed:%' "
-            "GROUP BY download_id HAVING COUNT(*) > 1",
-            duplicates);
+        DbResult prepared =
+            database.prepare("SELECT download_id, COUNT(*) FROM log_events "
+                             "WHERE download_id IS NOT NULL AND message LIKE 'job completed:%' "
+                             "GROUP BY download_id HAVING COUNT(*) > 1",
+                             duplicates);
         if (!prepared.ok()) {
             add_violation("log duplicate query failed: " + prepared.error().message);
             return;
         }
         while (duplicates.step() == StepOutcome::row) {
-            add_violation("job " + std::to_string(duplicates.column_int64(0)) +
-                          " has " + std::to_string(duplicates.column_int64(1)) +
-                          " completed log events");
+            add_violation("job " + std::to_string(duplicates.column_int64(0)) + " has " +
+                          std::to_string(duplicates.column_int64(1)) + " completed log events");
         }
     }
 
-    void check_content(const std::string& utf8_output,
-                       std::uint64_t key,
-                       bool file_required) {
+    void check_content(const std::string& utf8_output, std::uint64_t key, bool file_required) {
         const std::filesystem::path output = path_from_utf8(utf8_output);
         if (!std::filesystem::exists(output)) {
             if (file_required) {
@@ -729,10 +717,10 @@ private:
         }
         const int added = static_cast<int>(added_ids_.size());
         if (added != completed + failed + cancelled + removed) {
-            add_violation("counts unbalanced: added=" + std::to_string(added) + " completed=" +
-                          std::to_string(completed) + " failed=" + std::to_string(failed) +
-                          " cancelled=" + std::to_string(cancelled) +
-                          " removed=" + std::to_string(removed));
+            add_violation(
+                "counts unbalanced: added=" + std::to_string(added) +
+                " completed=" + std::to_string(completed) + " failed=" + std::to_string(failed) +
+                " cancelled=" + std::to_string(cancelled) + " removed=" + std::to_string(removed));
         }
         outcome_.completed = completed;
         outcome_.failed = failed;
@@ -759,8 +747,7 @@ private:
         }
         Statement check;
         const DbResult prepared = database->prepare("PRAGMA integrity_check", check);
-        if (!prepared.ok() || check.step() != StepOutcome::row ||
-            check.column_text(0) != "ok") {
+        if (!prepared.ok() || check.step() != StepOutcome::row || check.column_text(0) != "ok") {
             add_violation("PRAGMA integrity_check did not return ok");
         }
         check_completed_log_events(*database);
@@ -807,20 +794,18 @@ TEST(ManagerSimulationTest, FiveHundredJobsAcrossConcurrencyCapsKeepInvariants) 
     for (int seed_index = 0; seed_index < seed_count; ++seed_index) {
         for (const int cap : caps) {
             TempDir directory;
-            const std::uint64_t seed =
-                0x9F300000ULL + static_cast<std::uint64_t>(seed_index) * 1000003ULL +
-                static_cast<std::uint64_t>(cap) * 7919ULL;
+            const std::uint64_t seed = 0x9F300000ULL +
+                                       static_cast<std::uint64_t>(seed_index) * 1000003ULL +
+                                       static_cast<std::uint64_t>(cap) * 7919ULL;
             SimulationRun simulation(cap, seed, directory.path());
             const SimulationOutcome outcome = simulation.execute();
             std::cout << "[S9f3-SIM] seed=" << seed << " cap=" << cap
                       << " peak=" << outcome.peak_running << " completed=" << outcome.completed
                       << " failed=" << outcome.failed << " cancelled=" << outcome.cancelled
-                      << " removed=" << outcome.removed
-                      << " steps=" << outcome.control_steps
-                      << " ms(enqueue=" << outcome.enqueue_ms
-                      << ",controls=" << outcome.controls_ms
-                      << ",cleanup=" << outcome.cleanup_ms
-                      << ",verify=" << outcome.verify_ms << ") applied=[";
+                      << " removed=" << outcome.removed << " steps=" << outcome.control_steps
+                      << " ms(enqueue=" << outcome.enqueue_ms << ",controls=" << outcome.controls_ms
+                      << ",cleanup=" << outcome.cleanup_ms << ",verify=" << outcome.verify_ms
+                      << ") applied=[";
             for (std::size_t index = 0; index < outcome.applied.size(); ++index) {
                 if (index != 0) {
                     std::cout << ",";
@@ -829,8 +814,7 @@ TEST(ManagerSimulationTest, FiveHundredJobsAcrossConcurrencyCapsKeepInvariants) 
             }
             std::cout << "]" << std::endl;
             SCOPED_TRACE(testing::Message() << "seed=" << seed << " cap=" << cap);
-            EXPECT_TRUE(outcome.violations.empty())
-                << join_violations(outcome.violations);
+            EXPECT_TRUE(outcome.violations.empty()) << join_violations(outcome.violations);
             ++runs;
         }
     }

@@ -1,8 +1,8 @@
 #include "support/thread_count.h"
 
 #ifdef _WIN32
-#include <windows.h>
 #include <tlhelp32.h>
+#include <windows.h>
 #else
 #include <filesystem>
 #include <system_error>
@@ -32,8 +32,8 @@ std::size_t current_process_thread_count() {
                 continue;
             }
             DWORD exit_code = 0;
-            const bool active = GetExitCodeThread(thread, &exit_code) != 0 &&
-                                exit_code == STILL_ACTIVE;
+            const bool active =
+                GetExitCodeThread(thread, &exit_code) != 0 && exit_code == STILL_ACTIVE;
             CloseHandle(thread);
             if (active) {
                 ++count;

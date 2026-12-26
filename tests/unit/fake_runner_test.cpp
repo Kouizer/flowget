@@ -26,6 +26,9 @@ using flowget::ErrorCode;
 using flowget::HttpError;
 using flowget::resume_sidecar_path;
 using flowget::resume_sidecar_temp_path;
+using flowget::test::fake_content;
+using flowget::test::fake_content_digest;
+using flowget::test::fake_job_plan;
 using flowget::test::FakeInjectionContext;
 using flowget::test::FakeOutcome;
 using flowget::test::FakeRunner;
@@ -33,13 +36,10 @@ using flowget::test::FakeRunnerEvent;
 using flowget::test::FakeRunnerEventKind;
 using flowget::test::FakeRunnerLog;
 using flowget::test::FakeRunnerOptions;
-using flowget::test::InjectionPoint;
-using flowget::test::TempDir;
-using flowget::test::fake_content;
-using flowget::test::fake_content_digest;
-using flowget::test::fake_job_plan;
 using flowget::test::injection_point_name;
+using flowget::test::InjectionPoint;
 using flowget::test::make_fake_job;
+using flowget::test::TempDir;
 using flowget::test::utf8_path;
 
 std::string read_bytes(const std::filesystem::path& path) {
@@ -140,10 +140,8 @@ TEST(FakeRunnerTest, SameSeedProducesIdenticalEventSequenceAndContent) {
             EXPECT_TRUE(first.summary.ok());
             EXPECT_EQ(first.summary.actual_sha256, fake_content_digest(key));
 
-            const std::string first_content =
-                read_bytes(directory_path(first_dir, key));
-            const std::string second_content =
-                read_bytes(directory_path(second_dir, key));
+            const std::string first_content = read_bytes(directory_path(first_dir, key));
+            const std::string second_content = read_bytes(directory_path(second_dir, key));
             EXPECT_EQ(first_content, second_content);
             EXPECT_EQ(first_content, fake_content(key));
             EXPECT_EQ(flowget::Sha256::hex_digest(first_content.data(), first_content.size()),
@@ -217,9 +215,8 @@ TEST(FakeRunnerTest, HooksFireInOrderAndMidDownloadCanAbort) {
     resume_options.max_chunks = 4;
     FakeRunnerLog resume_log;
     FakeRunner runner(resume_options, nullptr);
-    const DownloadSummary resumed = runner(make_options(directory, 3),
-                                           flowget::ProgressCallback{},
-                                           nullptr);
+    const DownloadSummary resumed =
+        runner(make_options(directory, 3), flowget::ProgressCallback{}, nullptr);
     EXPECT_TRUE(resumed.ok());
     EXPECT_TRUE(resumed.resumed);
     EXPECT_EQ(resumed.resumed_from_bytes, static_cast<std::int64_t>(partial_size));
@@ -237,8 +234,7 @@ TEST(FakeRunnerTest, OutcomesMapToExpectedSummariesAndEvents) {
         EXPECT_EQ(result.summary.http.error, HttpError::connect);
         EXPECT_EQ(flowget::job_result_from_summary(result.summary).state,
                   flowget::DownloadState::failed);
-        EXPECT_EQ(flowget::job_result_from_summary(result.summary).error_code,
-                  ErrorCode::network);
+        EXPECT_EQ(flowget::job_result_from_summary(result.summary).error_code, ErrorCode::network);
         EXPECT_EQ(last_kind(result.events), FakeRunnerEventKind::failed);
     }
     {
@@ -248,13 +244,12 @@ TEST(FakeRunnerTest, OutcomesMapToExpectedSummariesAndEvents) {
         const RunResult result = run_once(5, 22, options, directory);
         EXPECT_EQ(result.summary.http.error, HttpError::http_status);
         EXPECT_EQ(result.summary.http.response.status, 404L);
-        const flowget::DownloadJobResult mapped =
-            flowget::job_result_from_summary(result.summary);
+        const flowget::DownloadJobResult mapped = flowget::job_result_from_summary(result.summary);
         EXPECT_EQ(mapped.state, flowget::DownloadState::failed);
         EXPECT_EQ(mapped.error_code, ErrorCode::not_found);
         EXPECT_EQ(last_kind(result.events), FakeRunnerEventKind::failed);
-        EXPECT_FALSE(std::filesystem::exists(
-            flowget::test::path_from_utf8(options_for(directory, 22))));
+        EXPECT_FALSE(
+            std::filesystem::exists(flowget::test::path_from_utf8(options_for(directory, 22))));
     }
     {
         TempDir directory;
@@ -262,12 +257,10 @@ TEST(FakeRunnerTest, OutcomesMapToExpectedSummariesAndEvents) {
         options.force_outcome = FakeOutcome::success;
         const RunResult result = run_once(5, 23, options, directory);
         EXPECT_TRUE(result.summary.ok());
-        const flowget::DownloadJobResult mapped =
-            flowget::job_result_from_summary(result.summary);
+        const flowget::DownloadJobResult mapped = flowget::job_result_from_summary(result.summary);
         EXPECT_EQ(mapped.state, flowget::DownloadState::completed);
         EXPECT_EQ(mapped.error_code, ErrorCode::ok);
-        EXPECT_EQ(result.summary.bytes_written,
-                  static_cast<std::int64_t>(fake_content(23).size()));
+        EXPECT_EQ(result.summary.bytes_written, static_cast<std::int64_t>(fake_content(23).size()));
         EXPECT_EQ(result.summary.http.response.content_length,
                   static_cast<std::int64_t>(fake_content(23).size()));
         EXPECT_EQ(last_kind(result.events), FakeRunnerEventKind::completed);
@@ -280,12 +273,11 @@ TEST(FakeRunnerTest, CancellationStopsBeforeWritingAndAbortedSummary) {
     FakeRunnerOptions options = base_options(77);
     options.force_outcome = FakeOutcome::success;
     FakeRunner runner(options);
-    const DownloadSummary summary = runner(make_options(directory, 99),
-                                           flowget::ProgressCallback{},
-                                           &cancel);
+    const DownloadSummary summary =
+        runner(make_options(directory, 99), flowget::ProgressCallback{}, &cancel);
     EXPECT_EQ(summary.http.error, HttpError::aborted);
-    EXPECT_FALSE(std::filesystem::exists(
-        flowget::test::path_from_utf8(options_for(directory, 99))));
+    EXPECT_FALSE(
+        std::filesystem::exists(flowget::test::path_from_utf8(options_for(directory, 99))));
 }
 
 TEST(FakeRunnerTest, SeedSelectionHelpersUseFakeJobUrls) {
