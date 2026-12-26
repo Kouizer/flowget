@@ -15,6 +15,7 @@
 #include <atomic>
 #include <charconv>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -754,6 +755,88 @@ TEST(QueueRunCli, StopLatencyAfterInterruptOnThrottledJob) {
     EXPECT_EQ(exit_code, 130) << read_text_file(stderr_path);
     // Fixed threshold written before measuring; never relaxed after seeing the result.
     EXPECT_LE(stop_latency_ms, 5000) << "measured stop() latency " << stop_latency_ms << " ms";
+}
+
+// k2) Ctrl+C while the server has sent response headers but never sends a body byte. The wait is
+// on the server's headers-sent event, not a fixed delay; the fixed 5 s threshold matches k).
+TEST(QueueRunCli, StopLatencyAfterInterruptOnStalledHeadersJob) {
+    std::string error;
+    if (!ensure_console(error)) {
+        GTEST_SKIP() << "SKIPPED: " << error;
+    }
+
+    const std::string payload = make_payload(64U * 1024U);
+
+    class HeaderSignal {
+    public:
+        void signal() {
+            {
+                const std::lock_guard lock(mutex_);
+                signaled_ = true;
+            }
+            cv_.notify_all();
+        }
+
+        bool wait(std::chrono::milliseconds timeout) {
+            std::unique_lock lock(mutex_);
+            return cv_.wait_for(lock, timeout, [&] { return signaled_; });
+        }
+
+    private:
+        std::mutex mutex_;
+        std::condition_variable cv_;
+        bool signaled_ = false;
+    };
+
+    HeaderSignal headers_sent;
+    HttpTestServer server([&](const Request& request) {
+        Response response = ranged_response(payload);
+        if (request.method == "GET") {
+            response.stall_after_headers = true;
+            response.on_headers_sent = [&headers_sent] { headers_sent.signal(); };
+        }
+        return response;
+    });
+    const TempDir directory;
+    const std::string db_path = to_utf8(directory.path() / "stalled.db");
+    const std::string output_path = to_utf8(directory.path() / "stalled.bin");
+    add_job(directory.path(),
+            db_path,
+            server.url("/stalled.bin"),
+            output_path,
+            "stalled",
+            {"--connections", "1"});
+
+    const std::filesystem::path stdout_path = directory.path() / "stalled.stdout.txt";
+    const std::filesystem::path stderr_path = directory.path() / "stalled.stderr.txt";
+    ChildProcess process;
+    ASSERT_TRUE(
+        process.start({"queue", "run", "--db", db_path}, stdout_path, stderr_path, false, error))
+        << error;
+    ASSERT_TRUE(headers_sent.wait(std::chrono::milliseconds{30'000}))
+        << "stalled response headers were never sent: " << read_text_file(stderr_path);
+
+    const auto interrupt_at = std::chrono::steady_clock::now();
+#ifdef _WIN32
+    if (!process.send_interrupt(error)) {
+        static_cast<void>(process.kill(error));
+        GTEST_SKIP() << "SKIPPED: Ctrl+C could not be delivered (" << error << ")";
+    }
+#else
+    ASSERT_TRUE(process.send_interrupt(error)) << error;
+#endif
+    int exit_code = -1;
+    ASSERT_TRUE(process.wait(std::chrono::milliseconds{120 * 1000}, exit_code))
+        << read_text_file(stderr_path);
+    const auto stop_latency_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                     std::chrono::steady_clock::now() - interrupt_at)
+                                     .count();
+    std::printf("MEASURED_STOP_STALL_LATENCY_MS=%lld\n", static_cast<long long>(stop_latency_ms));
+    std::fflush(stdout);
+    EXPECT_EQ(exit_code, 130) << read_text_file(stderr_path);
+    // Fixed 5 s threshold written before measuring; never relaxed after seeing the result.
+    EXPECT_LE(stop_latency_ms, 5000)
+        << "measured stalled stop() latency " << stop_latency_ms << " ms";
 }
 
 // l) Turkish/UTF-8 output paths survive the run and its summary/error output unchanged.

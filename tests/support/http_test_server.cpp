@@ -463,15 +463,20 @@ struct HttpTestServer::Impl {
                 if (!served.content_range_override.empty()) {
                     served.headers["Content-Range"] = served.content_range_override;
                 }
-                if (write_head(client, served) && request.method != "HEAD") {
-                    if (served.stall_after_headers) {
-                        // Headers are on the wire; the body never is. Read until the peer gives up
-                        // so server teardown still unblocks this thread.
-                        char byte = 0;
-                        while (::recv(client, &byte, static_cast<SocketIoSize>(1), 0) > 0) {
+                if (write_head(client, served)) {
+                    if (served.on_headers_sent) {
+                        served.on_headers_sent();
+                    }
+                    if (request.method != "HEAD") {
+                        if (served.stall_after_headers) {
+                            // Headers are on the wire; the body never is. Read until the peer gives
+                            // up so server teardown still unblocks this thread.
+                            char byte = 0;
+                            while (::recv(client, &byte, static_cast<SocketIoSize>(1), 0) > 0) {
+                            }
+                        } else {
+                            static_cast<void>(write_body(client, served));
                         }
-                    } else {
-                        static_cast<void>(write_body(client, served));
                     }
                 }
             }

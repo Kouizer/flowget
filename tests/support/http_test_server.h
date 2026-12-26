@@ -52,6 +52,9 @@ struct Response {
     // Send the status line and headers, then go silent: the body never arrives. This is the S6c
     // stall-guard case (LOW_SPEED no longer exists).
     bool stall_after_headers = false;
+    // Called on the server worker thread after the sleep-free `write_head` succeeded. Lets a test
+    // wait on the on-wire event instead of using a fixed delay before acting.
+    std::function<void()> on_headers_sent;
     // Convenience for the S6 retry tests: written as a `Retry-After` header when non-empty.
     std::string retry_after;
 };
