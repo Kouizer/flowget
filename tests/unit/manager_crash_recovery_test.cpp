@@ -1650,8 +1650,7 @@ TEST(CrashRecoveryProperty, RandomCrashSequenceRecoversWithInvariants) {
         std::string error;
         const bool ok = run.execute(error);
         run.print_summary();
-        SCOPED_TRACE(testing::Message() << "crash seed_index=" << seed_index);
-        EXPECT_TRUE(ok) << error;
+        EXPECT_TRUE(ok) << "crash seed_index=" << seed_index << ": " << error;
         ++runs;
     }
     EXPECT_EQ(runs, seed_count);

@@ -5,8 +5,9 @@
 
 namespace flowget::test {
 
-// Number of OS threads in the current process. Used to prove manager/worker/runner teardown leaks
-// no threads (Windows Toolhelp snapshot, Linux /proc/self/task). Returns 0 when unavailable.
+// Number of OS threads started by the current executable. On Windows, OS thread-pool threads
+// (ntdll.dll start address) are excluded. Used to prove manager/worker/runner teardown leaks no
+// threads (Windows Toolhelp snapshot, Linux /proc/self/task). Returns 0 when unavailable.
 std::size_t current_process_thread_count();
 
 } // namespace flowget::test

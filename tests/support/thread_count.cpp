@@ -1,14 +1,49 @@
 #include "support/thread_count.h"
 
 #ifdef _WIN32
-#include <tlhelp32.h>
+// clang-format off
 #include <windows.h>
+#include <tlhelp32.h>
+// clang-format on
 #else
 #include <filesystem>
 #include <system_error>
 #endif
 
 namespace flowget::test {
+
+#ifdef _WIN32
+namespace {
+
+// Threads created by the executable itself (std::thread/manager/workers) start in the main module.
+// OS thread-pool threads start in ntdll and appear/expire asynchronously, so counting them would
+// produce false leak failures.
+bool starts_in_main_module(HANDLE thread) {
+    using NtQuery = long(NTAPI*)(HANDLE, int, void*, unsigned long, unsigned long*);
+    static const auto query = reinterpret_cast<NtQuery>(reinterpret_cast<void*>(
+        GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationThread")));
+    if (query == nullptr) {
+        return false;
+    }
+    constexpr int kThreadQuerySetWin32StartAddress = 9;
+    void* start = nullptr;
+    unsigned long returned = 0;
+    if (query(thread, kThreadQuerySetWin32StartAddress, &start, sizeof(start), &returned) != 0 ||
+        start == nullptr) {
+        return false;
+    }
+    HMODULE module = nullptr;
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           static_cast<LPCWSTR>(start),
+                           &module) == 0) {
+        return false;
+    }
+    return module == GetModuleHandleW(nullptr);
+}
+
+} // namespace
+#endif
 
 std::size_t current_process_thread_count() {
 #ifdef _WIN32
@@ -26,18 +61,17 @@ std::size_t current_process_thread_count() {
                 continue;
             }
             // A joined thread can linger in the system snapshot briefly; only count live ones.
-            const HANDLE thread =
-                OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ThreadID);
+            const HANDLE thread = OpenThread(THREAD_QUERY_INFORMATION, FALSE, entry.th32ThreadID);
             if (thread == nullptr) {
                 continue;
             }
             DWORD exit_code = 0;
             const bool active =
                 GetExitCodeThread(thread, &exit_code) != 0 && exit_code == STILL_ACTIVE;
-            CloseHandle(thread);
-            if (active) {
+            if (active && starts_in_main_module(thread)) {
                 ++count;
             }
+            CloseHandle(thread);
         } while (Thread32Next(snapshot, &entry));
     }
     CloseHandle(snapshot);

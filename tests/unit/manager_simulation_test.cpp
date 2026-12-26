@@ -813,8 +813,8 @@ TEST(ManagerSimulationTest, FiveHundredJobsAcrossConcurrencyCapsKeepInvariants) 
                 std::cout << outcome.applied[index];
             }
             std::cout << "]" << std::endl;
-            SCOPED_TRACE(testing::Message() << "seed=" << seed << " cap=" << cap);
-            EXPECT_TRUE(outcome.violations.empty()) << join_violations(outcome.violations);
+            EXPECT_TRUE(outcome.violations.empty())
+                << "seed=" << seed << " cap=" << cap << ": " << join_violations(outcome.violations);
             ++runs;
         }
     }
