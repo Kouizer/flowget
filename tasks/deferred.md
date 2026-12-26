@@ -2,7 +2,7 @@
 
 Kaynak: `tasks/archive/todo-until-S9e.md` (S7/S8/M2/Sonra/Doküman/Kapsam dışı bölümleri), `tasks/archive/S9e.md` "Ertelenenler" ve DÜZEN kararları.
 Durum: `açık`, `kapandı` (kanıt bağlantısıyla), `kapsam dışı`, `planlandı`.
-Sayım kanıtı: eski bölümlerde 5+13+9+1+1 = **29 madde**; tabloda D-001…D-029 birebir 29 satır. Ek 12 satır: kapsam dışı/planlandı 2 (D-030–D-031), S9e ek ertelemeleri 3 (D-032–D-034), ev WAN 1 (D-035), FLAKE-1 + CI-1 (D-036–D-037), S9f1 ertelemeleri 2 (D-038–D-039), S9f2 ertelemeleri 2 (D-040–D-041), S9f3 1 (D-042). Toplam **42 satır**.
+Sayım kanıtı: eski bölümlerde 5+13+9+1+1 = **29 madde**; tabloda D-001…D-029 birebir 29 satır. Ek 14 satır: kapsam dışı/planlandı 2 (D-030–D-031), S9e ek ertelemeleri 3 (D-032–D-034), ev WAN 1 (D-035), FLAKE-1 + CI-1 (D-036–D-037), S9f1 ertelemeleri 2 (D-038–D-039), S9f2 ertelemeleri 2 (D-040–D-041), S9f3 2 (D-042–D-043). Toplam **43 satır**.
 
 | ID | Kaynak | Madde | Hedef | Durum / kanıt |
 |---|---|---|---|---|
@@ -47,4 +47,5 @@ Sayım kanıtı: eski bölümlerde 5+13+9+1+1 = **29 madde**; tabloda D-001…D-
 | D-039 | S9f1 | `queue run` kilidi tutarken dışarıdan pause/cancel/remove yok (IPC yok) | M3 | açık (devam) — S9f2 `queue run` bu sınırı koruyor (ADR-0010 eki); M3 arayüzü aynı süreçte |
 | D-040 | S9f2 | Ctrl+C sonrası özet sayaçları `stop()` öncesi son poll'den gelir; iş `queued` olsa da özet "çalışan 1" gösterebilir (kozmetik) | M3/sonrası | açık |
 | D-041 | S9f2 | `queue run` ilerlemesi toplu; iş başına ilerleme/ETA yok, hız yalnız bu çalıştırmada gözlenen baytları sayar (resume öncesi baytlar hariç) | M3 | açık |
-| D-042 | S9f3 | Bağlantı hiç kurulmayan/SYN yanıtsız sunucuda `stop()` gecikmesi ölçülemedi; loopback'te taşınabilir deterministik kurulum yok (accept etmeyen soket handshake'i çekirdek backlog'unda tamamlar, kapalı port anında reddeder, kara delik IP ağa bağımlı) | M2/sonrası | açık — `stall_after_headers` (başlık sonrası sessiz) ölçüldü: S9f3-STOP-STALL |
+| D-042 | S9f3 | Bağlantı hiç kurulmayan/SYN yanıtsız sunucuda `stop()` gecikmesi ölçülemedi; loopback'te taşınabilir deterministik kurulum yok (accept etmeyen soket handshake'i çekirdek backlog'unda tamamlar, kapalı port anında reddeder, kara delik IP ağa bağımlı) | M2/sonrası | açık - `stall_after_headers` (başlık sonrası sessiz) ölçüldü: S9f3-STOP-STALL |
+| D-043 | S9f3 | Manager düzeyi çökme benzetimi DB kopyasını manager iş parçacığı sınırlarında alır; SQLite commit'i ortasında torn WAL/yarım yazma manager düzeyinde enjekte edilemez (mevcut `DbCrashProperty` kapsar; `during_db_update` yalnız commit öncesi/sonrası sınır kopyasıdır) | M2/sonrası | açık - çökme-kurtarma property'si worker enjeksiyonu ve gerçek süreç öldürmeyi de kapsar (S9f3) |

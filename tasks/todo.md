@@ -14,16 +14,12 @@ Geçmiş todo: [`archive/todo-until-S9e.md`](archive/todo-until-S9e.md).
   ölçümler `tasks/measurements/M*.md` + `INDEX.md`; burada ≤3 satır özet.
 - Aynı anda tek aktif dilim; `tasks/RESUME.md` her adım/commit'te güncel; push kullanıcıda.
 
-## S9f3 — 500 işlik benzetim + çökme-kurtarma property testi + takılı sunucuda stop() (SIRADA)
+## S9f3 — 500 işlik benzetim + çökme-kurtarma property testi + takılı sunucuda stop() (TAMAMLANDI 2026-12-26)
 
-Plan (`build/sonraki.md` S9f3):
-- [x] 0: plan + keşif (mevcut sahte runner/test desteği; ozet'e 10 satır not)
-- [x] 1: `tests/support` seedli sahte runner + enjeksiyon noktaları (kırmızı → yeşil)
-- [x] 2: 500 işlik benzetim × `max_concurrent` {1,4,16,64} + değişmezler 1–6 + mutasyonlar
-- [x] 3: manager çökme-kurtarma property testi (senaryo 1–6, anlık DB kopyası) + mutasyonlar
-- [x] 4: takılı sunucu (`stall_after_headers`) `queue run` + Ctrl+C ölçümü + M2 kaydı
-- [ ] 5: kapılar — Windows ctest, tam `check_linux.ps1`, tekrarlar, pre-commit 2×, bütçe
-- [ ] 6: kapanış — `archive/S9f3.md`, `deferred.md`, `M2.md`/`INDEX.md`, RESUME → S9g1
+500 işlik seedli benzetim (cap {1,4,16,64}, değişmezler 1–6 + mutasyonlar), manager çökme-kurtarma
+property'si (anlık DB kopyası, 6 senaryo + mutasyonlar), takılı sunucu `stop()` süreç testi; Windows/
+Linux kapıları ve 30×/20× tekrarlar yeşil. Ayrıntı: [S9f3.md](archive/S9f3.md) · ölçüm:
+[M2.md](measurements/M2.md) (`S9f3-STOP-STALL`).
 
 ## S9f2 — `queue run` + Ctrl+C + ilerleme + uçtan uca test (TAMAMLANDI 2026-12-24)
 
@@ -58,15 +54,17 @@ README Known limits (D-019) + `check_linux.ps1 -BuildOnly`; ADR-0010 eki. Ayrın
 | **DÜZEN** | TAMAMLANDI | [duzen.md](archive/duzen.md) |
 | **S9f1** | TAMAMLANDI | [S9f1.md](archive/S9f1.md) |
 | **S9f2** | TAMAMLANDI | [S9f2.md](archive/S9f2.md) |
-| S9f3 | SIRADA | [S9-plan.md](S9-plan.md) |
-| S9g1–S9g2 | PLAN | soak + M2 kapanışı |
+| **S9f3** | TAMAMLANDI | [S9f3.md](archive/S9f3.md) |
+| **S9g1** | SIRADA | [S9-plan.md](S9-plan.md) |
+| S9g2 | PLAN | 8 saatlik soak + M2 kapanışı |
 
-## Son kapanan dilim: S9f2 — `queue run` + Ctrl+C + ilerleme + uçtan uca test (2026-12-24)
+## Son kapanan dilim: S9f3 — 500 işlik benzetim + çökme-kurtarma property testi + takılı sunucuda stop() (2026-12-26)
 
-Windows ctest 3/3, `check_linux.ps1` exit=0 (3 preset, tidy 2 ≤ baseline 3, TSan 0 rapor); tekrarlar
-birim 50×, `QueueRunCli` Windows 30× + ASan 30×, TSan 25× 0 hata; stop gecikmesi medyan 120 ms
-(eşik 5000 ms); `tests/tsan.supp` değişmedi. Ayrıntı: [S9f2.md](archive/S9f2.md). Sıradaki aktif
-dilim: **S9f3** (500 indirmelik sahte-runner benzetimi + manager çökme kurtarma property testi).
+Windows ctest 3/3, tam `check_linux.ps1` exit=0 (3 preset 3/3, tidy 2 ≤ baseline 3, TSan 0 rapor);
+tekrarlar `FakeRunnerTest` 50×, benzetim + çökme property Windows 30× + ASan 30× + TSan 20× 0 hata;
+takılı sunucu `stop()` medyan 123,5 ms (Windows) / 121 ms (WSL ASan), eşik 5000 ms; `tests/tsan.supp`
+değişmedi. Ayrıntı: [S9f3.md](archive/S9f3.md). Sıradaki aktif dilim: **S9g1** (soak harness + kısa
+deneme koşusu).
 
 ## Açık ertelemeler (ayrıntı: [`deferred.md`](deferred.md))
 
@@ -80,6 +78,8 @@ dilim: **S9f3** (500 indirmelik sahte-runner benzetimi + manager çökme kurtarm
 - D-039: `queue run` kilidi tutarken dışarıdan pause/cancel/remove yok (M3).
 - D-040: Ctrl+C sonrası özet sayaçları `stop()` öncesi son poll'den (kozmetik, M3/sonrası).
 - D-041: `queue run` ilerlemesi toplu; iş başına ilerleme/ETA yok, resume öncesi baytlar hızda yok (M3).
+- D-042: Bağlantı hiç kurulmayan/SYN yanıtsız sunucuda `stop()` gecikmesi ölçülemedi (M2/sonrası).
+- D-043: Manager düzeyi çökme benzetimi SQLite commit'i ortasında torn WAL enjekte edemez; `DbCrashProperty` kapsar (M2/sonrası).
 - D-028: C ABI indirme fonksiyonu eklenirse `guard_entry` sarmalı (M3).
 - D-032: Sidecar seçenek (b) SHA-256 özeti sahip kararı bekliyor (M2).
 - D-033: ADR-0009 şifreleme kararı M3 UI / M4 öncesi yeniden değerlendirilecek.
