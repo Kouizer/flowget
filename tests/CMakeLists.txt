@@ -178,6 +178,16 @@ if(FLOWGET_BUILD_CLI)
                          PROPERTIES TIMEOUT 300 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 endif()
 
+# Soak analyzer unit tests (Python standard library only; no extra dependency). If no interpreter
+# is available the entry is skipped and the script can still be run manually (documented in
+# scripts/soak/analyze.py).
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME soak_analyzer_tests
+             COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/soak/test_analyze.py)
+    set_tests_properties(soak_analyzer_tests PROPERTIES TIMEOUT 120)
+endif()
+
 # SQLite keeps the WAL index in the shared-memory mapping that all connections of one process share;
 # it serialises the accesses with OS file locks, which TSan cannot see. Without the suppressions the
 # two-connection test reports a race inside sqlite3.c even though SQLite is holding its own locks.

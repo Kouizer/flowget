@@ -19,7 +19,7 @@ Geçmiş todo: [`archive/todo-until-S9e.md`](archive/todo-until-S9e.md).
 Plan (`build/sonraki.md` S9g1):
 - [x] 0: plan + keşif + `FLOWGET_SIM_SEEDS=50` benzetim/çökme property kanıtı (`ozet.md` notu)
 - [x] 1: ön kayıt `tasks/measurements/S9g-soak-criteria.md` (ayrı ilk commit)
-- [ ] 2: `scripts/soak/analyze.py` + sentetik testler (kırmızı → yeşil; ctest girişi)
+- [x] 2: `scripts/soak/analyze.py` + sentetik testler (kırmızı → yeşil; ctest girişi)
 - [ ] 3: örnekleyici + deterministik içerik + soak sunucusu (`tests/soak/` + birim testleri)
 - [ ] 4: soak harness (`flowget_soak`) + ince süreç/birim testleri + `soak_smoke`
 - [ ] 5: gözetmen `scripts/soak/supervisor.py` + smoke testi
