@@ -14,6 +14,19 @@ Geçmiş todo: [`archive/todo-until-S9e.md`](archive/todo-until-S9e.md).
   ölçümler `tasks/measurements/M*.md` + `INDEX.md`; burada ≤3 satır özet.
 - Aynı anda tek aktif dilim; `tasks/RESUME.md` her adım/commit'te güncel; push kullanıcıda.
 
+## S9g1 — Soak düzeneği + önceden kayıtlı ölçütler + kısa deneme koşusu (SIRADA)
+
+Plan (`build/sonraki.md` S9g1):
+- [ ] 0: plan + keşif + `FLOWGET_SIM_SEEDS=50` benzetim/çökme property kanıtı (`ozet.md` notu)
+- [ ] 1: ön kayıt `tasks/measurements/S9g-soak-criteria.md` (ayrı ilk commit)
+- [ ] 2: `scripts/soak/analyze.py` + sentetik testler (kırmızı → yeşil; ctest girişi)
+- [ ] 3: örnekleyici + deterministik içerik + soak sunucusu (`tests/soak/` + birim testleri)
+- [ ] 4: soak harness (`flowget_soak`) + ince süreç/birim testleri + `soak_smoke`
+- [ ] 5: gözetmen `scripts/soak/supervisor.py` + smoke testi
+- [ ] 6: deneme koşuları (kırmızı kanıtlar, Windows Release 15+10 dk, WSL ASan 10+5 dk)
+- [ ] 7: kapılar — Windows ctest, tam `check_linux.ps1`, tekrarlar, pre-commit 2×, bütçe
+- [ ] 8: kapanış — `archive/S9g1.md`, `deferred.md`, `M2.md`/`INDEX.md`, RESUME → S9g2
+
 ## S9f3 — 500 işlik benzetim + çökme-kurtarma property testi + takılı sunucuda stop() (TAMAMLANDI 2026-12-26)
 
 500 işlik seedli benzetim (cap {1,4,16,64}, değişmezler 1–6 + mutasyonlar), manager çökme-kurtarma
