@@ -68,10 +68,17 @@ add_executable(flowget_unit_tests
                unit/download_manager_settings_test.cpp
                unit/download_manager_log_test.cpp
                unit/schedule_test.cpp
+               soak/soak_content.cpp
+               soak/soak_content_test.cpp
+               soak/soak_sampler.cpp
+               soak/soak_sampler_test.cpp
+               soak/soak_server.cpp
+               soak/soak_server_test.cpp
                support/temp_dir.cpp
                support/fake_runner.cpp
                support/crash_snapshot.cpp
                support/thread_count.cpp
+               support/http_test_server.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/get_args.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/common_args.cpp
                ${PROJECT_SOURCE_DIR}/cli/src/probe_args.cpp
@@ -82,6 +89,10 @@ add_executable(flowget_unit_tests
                ${PROJECT_SOURCE_DIR}/cli/src/exit_code.cpp)
 target_link_libraries(flowget_unit_tests PRIVATE FlowGet::core GTest::gtest_main
                                                 Threads::Threads)
+if(WIN32)
+    # The soak server unit tests run the in-process HttpTestServer (tests/support).
+    target_link_libraries(flowget_unit_tests PRIVATE ws2_32)
+endif()
 # core/src is on the include path for the internal test seams that are not public API:
 # resume_checkpoint.h (flush-before-publish invariant). Same idea as the integration target.
 # cli/src holds the header-only argument parser; the core library never depends on the CLI.
@@ -123,6 +134,22 @@ if(WIN32)
 endif()
 
 flowget_set_warnings(flowget_integration_tests)
+
+# Standalone soak HTTP server (separate process for the soak harness). Shares the in-process
+# HttpTestServer fixture and the soak content generator; linked against core only for Sha256.
+add_executable(flowget_soak_server
+               soak/soak_server.cpp
+               soak/soak_server_main.cpp
+               soak/soak_content.cpp
+               soak/soak_sampler.cpp
+               support/http_test_server.cpp
+               support/thread_count.cpp)
+target_include_directories(flowget_soak_server PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(flowget_soak_server PRIVATE FlowGet::core Threads::Threads)
+if(WIN32)
+    target_link_libraries(flowget_soak_server PRIVATE ws2_32)
+endif()
+flowget_set_warnings(flowget_soak_server)
 
 # Real-process tests: the CLI runs as a child process, so the Windows Ctrl+C handler and a killed
 # transfer are exercised for real. FLOWGET_CLI_PATH is baked in at compile time because the test
