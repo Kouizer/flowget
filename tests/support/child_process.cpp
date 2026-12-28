@@ -211,7 +211,15 @@ bool ChildProcess::start(const std::vector<std::string>& arguments,
                          const std::filesystem::path& stderr_path,
                          bool hidden,
                          std::string& error) {
-    const std::filesystem::path executable = cli_path();
+    return start_program(cli_path(), arguments, stdout_path, stderr_path, hidden, error);
+}
+
+bool ChildProcess::start_program(const std::filesystem::path& executable,
+                                 const std::vector<std::string>& arguments,
+                                 const std::filesystem::path& stdout_path,
+                                 const std::filesystem::path& stderr_path,
+                                 bool hidden,
+                                 std::string& error) {
     std::wstring command_line = quote_argument(executable.wstring());
     for (const std::string& argument : arguments) {
         command_line.push_back(L' ');
@@ -367,10 +375,19 @@ int decode_wait_status(int status) {
 bool ChildProcess::start(const std::vector<std::string>& arguments,
                          const std::filesystem::path& stdout_path,
                          const std::filesystem::path& stderr_path,
-                         bool /*hidden*/,
+                         bool hidden,
                          std::string& error) {
+    return start_program(cli_path(), arguments, stdout_path, stderr_path, hidden, error);
+}
+
+bool ChildProcess::start_program(const std::filesystem::path& executable,
+                                 const std::vector<std::string>& arguments,
+                                 const std::filesystem::path& stdout_path,
+                                 const std::filesystem::path& stderr_path,
+                                 bool /*hidden*/,
+                                 std::string& error) {
     std::vector<std::string> storage;
-    storage.push_back(cli_path().string());
+    storage.push_back(executable.string());
     storage.insert(storage.end(), arguments.begin(), arguments.end());
     std::vector<char*> argv;
     argv.reserve(storage.size() + 1);
@@ -409,7 +426,7 @@ bool ChildProcess::start(const std::vector<std::string>& arguments,
     }
 
     const int spawned =
-        posix_spawn(&pid_, cli_path().c_str(), &actions, &attributes, argv.data(), environ);
+        posix_spawn(&pid_, executable.c_str(), &actions, &attributes, argv.data(), environ);
     static_cast<void>(posix_spawnattr_destroy(&attributes));
     static_cast<void>(posix_spawn_file_actions_destroy(&actions));
     if (spawned != 0) {

@@ -74,6 +74,15 @@ public:
                bool hidden,
                std::string& error);
 
+    // Same as start(), but runs an explicit executable (for helpers other than flowget-cli such as
+    // flowget_soak and flowget_soak_server).
+    bool start_program(const std::filesystem::path& executable,
+                       const std::vector<std::string>& arguments,
+                       const std::filesystem::path& stdout_path,
+                       const std::filesystem::path& stderr_path,
+                       bool hidden,
+                       std::string& error);
+
     // Process id of the running child; 0 when no child is running/reaped.
     [[nodiscard]] std::uint64_t pid() const noexcept;
 

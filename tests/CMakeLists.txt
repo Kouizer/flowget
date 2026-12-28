@@ -20,6 +20,7 @@ FetchContent_MakeAvailable(googletest)
 
 find_package(Threads REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
+find_package(SQLite3 REQUIRED)
 
 add_executable(flowget_unit_tests
                unit/version_test.cpp
@@ -70,6 +71,8 @@ add_executable(flowget_unit_tests
                unit/schedule_test.cpp
                soak/soak_content.cpp
                soak/soak_content_test.cpp
+               soak/soak_harness_config.cpp
+               soak/soak_harness_config_test.cpp
                soak/soak_sampler.cpp
                soak/soak_sampler_test.cpp
                soak/soak_server.cpp
@@ -151,6 +154,43 @@ if(WIN32)
 endif()
 flowget_set_warnings(flowget_soak_server)
 
+# Soak harness: real DownloadManager + real libcurl runner + InstanceLock in one long-lived
+# process. SQLite is linked for the separate read-only integrity_check / log queries.
+add_executable(flowget_soak
+               soak/soak_harness_main.cpp
+               soak/soak_harness.cpp
+               soak/soak_harness_config.cpp
+               soak/soak_content.cpp
+               soak/soak_sampler.cpp
+               soak/soak_server.cpp
+               support/thread_count.cpp)
+target_include_directories(flowget_soak PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(flowget_soak PRIVATE FlowGet::core Threads::Threads SQLite3::SQLite3)
+if(WIN32)
+    target_link_libraries(flowget_soak PRIVATE ws2_32)
+endif()
+flowget_set_warnings(flowget_soak)
+
+# Real-process soak tests: run flowget_soak_server + flowget_soak as child processes. Kept out of
+# FLOWGET_BUILD_CLI so the soak gate exists in every build configuration.
+add_executable(flowget_soak_smoke_tests
+               integration/soak_smoke_test.cpp
+               support/child_process.cpp
+               support/temp_dir.cpp)
+target_include_directories(flowget_soak_smoke_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(flowget_soak_smoke_tests PRIVATE FlowGet::core GTest::gtest_main
+                                                         Threads::Threads SQLite3::SQLite3)
+target_compile_definitions(
+    flowget_soak_smoke_tests
+    PRIVATE FLOWGET_SOAK_PATH="$<TARGET_FILE:flowget_soak>"
+            FLOWGET_SOAK_SERVER_PATH="$<TARGET_FILE:flowget_soak_server>"
+            FLOWGET_CLI_PATH="$<TARGET_FILE:flowget_soak>")
+add_dependencies(flowget_soak_smoke_tests flowget_soak flowget_soak_server)
+if(WIN32)
+    target_link_libraries(flowget_soak_smoke_tests PRIVATE ws2_32)
+endif()
+flowget_set_warnings(flowget_soak_smoke_tests)
+
 # Real-process tests: the CLI runs as a child process, so the Windows Ctrl+C handler and a killed
 # transfer are exercised for real. FLOWGET_CLI_PATH is baked in at compile time because the test
 # binary and the CLI share a build tree, which keeps the CTest entry free of environment plumbing.
@@ -215,6 +255,17 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties(soak_analyzer_tests PROPERTIES TIMEOUT 120)
 endif()
 
+# Soak smoke (event-based --jobs 150, no fixed duration): watchdog only.
+add_test(NAME soak_smoke
+         COMMAND flowget_soak_smoke_tests --gtest_filter=SoakSmoke.Jobs150)
+set_tests_properties(soak_smoke
+                     PROPERTIES TIMEOUT 300 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME soak_harness_process_tests
+         COMMAND flowget_soak_smoke_tests
+                 --gtest_filter=SoakSmoke.*-SoakSmoke.Jobs150)
+set_tests_properties(soak_harness_process_tests
+                     PROPERTIES TIMEOUT 300 WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+
 # SQLite keeps the WAL index in the shared-memory mapping that all connections of one process share;
 # it serialises the accesses with OS file locks, which TSan cannot see. Without the suppressions the
 # two-connection test reports a race inside sqlite3.c even though SQLite is holding its own locks.
@@ -224,7 +275,8 @@ endif()
 # llvm-symbolizer (TSAN_SYMBOLIZER_PATH when it is not at the compiler's default path).
 if(CMAKE_CXX_FLAGS MATCHES "fsanitize=thread")
     set(FLOWGET_TSAN_SUPPRESSIONS "TSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/tests/tsan.supp")
-    foreach(flowget_test flowget_unit_tests flowget_integration_tests flowget_process_tests)
+    foreach(flowget_test flowget_unit_tests flowget_integration_tests flowget_process_tests
+                         soak_smoke soak_harness_process_tests)
         if(TEST ${flowget_test})
             set_tests_properties(${flowget_test} PROPERTIES ENVIRONMENT
                                                              "${FLOWGET_TSAN_SUPPRESSIONS}")

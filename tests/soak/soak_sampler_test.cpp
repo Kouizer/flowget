@@ -190,6 +190,48 @@ TEST(SoakSampler, AppendsAcrossRestartWithoutDuplicatingTheHeader) {
     EXPECT_EQ(rows[2][24], "0"); // first row of a new process has no in-process previous
 }
 
+TEST(SoakSampler, DropsUnterminatedTrailingRowBeforeAppending) {
+    test::TempDir temp_dir;
+    FakeTime time;
+    const std::filesystem::path samples = temp_dir.path() / "samples.csv";
+    const std::filesystem::path db = temp_dir.path() / "soak.db";
+    SampleExtra extra;
+    {
+        SoakSampler first(samples, db, 1000, fake_clock(time));
+        ASSERT_TRUE(first.sample_now("start", extra));
+    }
+    {
+        // Simulate a kill in the middle of a row: no trailing newline, partial columns.
+        std::ofstream append(samples, std::ios::app | std::ios::binary);
+        append << "1700000005000,105000,1000,steady,perio";
+    }
+    {
+        SoakSampler second(samples, db, 1000, fake_clock(time));
+        ASSERT_TRUE(second.sample_now("periodic", extra));
+    }
+    const auto rows = read_csv(samples);
+    ASSERT_EQ(rows.size(), 3U);
+    EXPECT_EQ(rows[0].size(), 29U); // header
+    EXPECT_EQ(rows[1].size(), 29U); // start row kept
+    EXPECT_EQ(rows[2].size(), 29U); // fresh row, not glued to the fragment
+    EXPECT_EQ(rows[2][4], "periodic");
+
+    // A non-terminated header (crash before the first newline) is replaced, not kept as garbage.
+    const std::filesystem::path empty_header = temp_dir.path() / "partial_header.csv";
+    {
+        std::ofstream write(empty_header, std::ios::binary);
+        write << "wall_ms,mono_ms";
+    }
+    {
+        SoakSampler third(empty_header, db, 1000, fake_clock(time));
+        ASSERT_TRUE(third.sample_now("start", extra));
+    }
+    const auto repaired = read_csv(empty_header);
+    ASSERT_EQ(repaired.size(), 2U);
+    EXPECT_EQ(repaired[0].size(), 29U);
+    EXPECT_EQ(repaired[1].size(), 29U);
+}
+
 TEST(SoakSampler, FileSizeBytesHandlesMissingAndExistingFiles) {
     test::TempDir temp_dir;
     const std::filesystem::path path = temp_dir.path() / "data.bin";

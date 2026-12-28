@@ -13,6 +13,7 @@
 #include <system_error>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -39,6 +40,40 @@ std::int64_t now_ms(std::chrono::system_clock::time_point time) {
 
 std::int64_t now_mono_ms(std::chrono::steady_clock::time_point time) {
     return std::chrono::duration_cast<std::chrono::milliseconds>(time.time_since_epoch()).count();
+}
+
+// A kernel kill can leave the last sample row half written. Append mode would glue the next row to
+// that fragment and corrupt an otherwise analysable file, so drop an unterminated trailing line
+// (or an unterminated header) before appending.
+void drop_trailing_partial_line(const std::filesystem::path& path) {
+    const std::int64_t size = file_size_bytes(path);
+    if (size <= 0) {
+        return;
+    }
+    std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+    if (!file.is_open()) {
+        return;
+    }
+    file.seekg(-1, std::ios::end);
+    char last = '\0';
+    if (!file.get(last) || last == '\n') {
+        return;
+    }
+    const auto total = static_cast<std::size_t>(size);
+    std::vector<char> content(total, '\0');
+    file.clear();
+    file.seekg(0, std::ios::beg);
+    file.read(content.data(), static_cast<std::streamsize>(content.size()));
+    const auto read_count = static_cast<std::size_t>(file.gcount());
+    std::size_t keep = 0;
+    const std::string_view view(content.data(), read_count);
+    const std::size_t newline = view.rfind('\n');
+    if (newline != std::string_view::npos) {
+        keep = newline + 1;
+    }
+    file.close();
+    std::error_code error;
+    std::filesystem::resize_file(path, keep, error);
 }
 
 #ifndef _WIN32
@@ -132,6 +167,7 @@ struct SoakSampler::Impl {
         if (samples_path.has_parent_path()) {
             std::filesystem::create_directories(samples_path.parent_path(), error);
         }
+        drop_trailing_partial_line(samples_path);
         const bool is_new = file_size_bytes(samples_path) == 0;
         stream.open(samples_path, std::ios::out | std::ios::app | std::ios::binary);
         if (stream.is_open() && is_new) {
