@@ -441,6 +441,53 @@ TEST_F(SoakSmoke, Jobs150) {
     EXPECT_FALSE(contains_secret(flowget::test::read_text_file(server_stderr_)));
 }
 
+TEST_F(SoakSmoke, PausedJobDoesNotBlockDrain) {
+    // Regression: a pause issued right before a drain used to be missed by the cached job state,
+    // leaving one job paused and the drain loop waiting forever.
+    const std::filesystem::path out = temp_.path() / "drain_pause_run";
+    const std::filesystem::path db = temp_.path() / "drain_pause.db";
+    const auto run = run_harness_sync({"--db",
+                                       flowget::test::to_utf8(db),
+                                       "--out",
+                                       flowget::test::to_utf8(out),
+                                       "--server",
+                                       server_url_,
+                                       "--seed",
+                                       "1",
+                                       "--phase",
+                                       "steady",
+                                       "--duration-min",
+                                       "0.05",
+                                       "--sample-sec",
+                                       "0.1",
+                                       "--drain-every-min",
+                                       "0.01",
+                                       "--max-concurrent",
+                                       "4",
+                                       "--size-min-kib",
+                                       "4",
+                                       "--size-max-kib",
+                                       "32"},
+                                      temp_.path() / "drain_pause.stdout.txt",
+                                      temp_.path() / "drain_pause.stderr.txt",
+                                      std::chrono::seconds{120});
+    ASSERT_TRUE(run.exited) << run.start_error;
+    EXPECT_EQ(run.exit_code, 0) << run.err;
+    const auto samples = read_csv(out / "samples.csv");
+    const int quiescent =
+        static_cast<int>(std::count_if(samples.begin(), samples.end(), [](const auto& row) {
+            return row.size() == 29U && row[kColKind] == "quiescent";
+        }));
+    EXPECT_GE(quiescent, 2);
+    const auto& final_row = samples.back();
+    ASSERT_EQ(final_row.size(), 29U);
+    EXPECT_EQ(final_row[kColKind], "final");
+    EXPECT_EQ(parse_i64(final_row[kColRunning]), 0);
+    EXPECT_EQ(parse_i64(final_row[kColTracked]), 0);
+    EXPECT_EQ(final_row[kColLockFree], "1");
+    EXPECT_EQ(final_row[kColOrphans], "0");
+}
+
 TEST_F(SoakSmoke, CorruptInjectionFlagsHashMismatch) {
     const std::filesystem::path out = temp_.path() / "corrupt_run";
     const std::filesystem::path db = temp_.path() / "corrupt.db";

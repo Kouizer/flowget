@@ -1352,3 +1352,19 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   iş parçacıklarını dışla (başlangıç modülü = ana modül); TSan altında taban çizgisini runtime arka
   plan iş parçacığı başladıktan sonra al; flake şüphesinde iş parçacığı kimliklerini ve başlangıç
   adreslerini logla, eşiği gevşetme.
+
+### 2026-12-28 — Soak drain'de bekleyen pause (L81)
+
+- Belirti: `flowget_soak` deneme koşusu 2 dk steady'de 60. s'deki boşaltmada takıldı;
+  `samples.csv` periyodik satırları sürdü, `tracked_jobs=1`, `paused=1`, boşaltma tamamlanmadı.
+- Kök neden: `maybe_control` bir işi pause etti; `begin_drain` yalnız önbellekteki `last_state ==
+  paused` olan işleri resume etti ve `pending_resume` listesini temizledi. Pause manager'a ulaşıp
+  önbellek henüz güncellenmeden drain başladığında iş paused kaldı; drain `tracked_.empty()`
+  beklediği için sonsuza kadar asıldı (harness hatası, ürün hatası değil).
+- Düzeltme: `begin_drain` tüm izlenen işler için `resume` dener; drain döngüsünde `poll_tracked`
+  sonrası paused kalan işleri tekrar resume eder. `SoakSmoke.PausedJobDoesNotBlockDrain` süreç
+  testi eklendi (kısa duration + sık drain, final satırı `tracked=0`, `lock_free=1` bekler).
+- Tekrarını önleyen kontrol: drain beklerken yalnız önbellek durumuna güvenme; her turda canlı
+  paused işi resume et ve süreç testinde sık drain + rastgele kontrol işlemlerini birlikte koştur.
+  Kanıt: `s9g1_step6_fix_build.log`, `s9g1_step6_fix_test.log` (5,45 s), `s9g1_step6_leak.log`
+  (ölçüt 1 FAIL), `s9g1_step6_corrupt.log` (ölçüt 5 FAIL).

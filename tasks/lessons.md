@@ -77,5 +77,5 @@ Her satır: kural+kontrol (k); tam kayıt arşivde (tarih+başlık; Lnn).
 - 2026-12-19 L74/L77: 1 KiB parça; TSan sembolleştiricisiz koşma; k: 50×, erken hata (→ archive: RateLimiter TSan, TSan sembolleştirici)
 - 2026-12-21 L75/L76: katmanı tek başına geri al; ilgili tüm ortam değişkenlerini temizle; k: kırmızı değilse kaldır, check_linux yeşil (→ archive: defense-in-depth, XDG testi)
 - 2026-12-23 L78: yoklama yerine çocuk hazır işaretini bekle; k: 30× Win/ASan/TSan (→ archive: kilit yoklama yarışı)
-- 2026-12-26 L79: Win32 başlık sırası için clang-format off; k: MSVC build (→ archive: clang-format Win32 başlık sırası)
-- 2026-12-26 L80: exe thread'i say (pool/TSan bg hariç); k: 30×/TSan 20× (→ archive: thread havuzu sayımı)
+- 2026-12-26 L79/L80: Win32 başlık clang-format off; exe thread'i say; k: MSVC build, 30×/TSan 20× (→ archive: Win32 başlık, thread havuzu)
+- 2026-12-28 L81: drain'de pause resume; k: PausedJobDoesNotBlockDrain (→ archive: drain pause)

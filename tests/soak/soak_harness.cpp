@@ -1072,11 +1072,12 @@ void Harness::begin_drain(bool final_drain,
                           bool& rate_raised) {
     (void)final_drain;
     (void)pending_resume;
+    // Resume every tracked job, not only those whose cached state says paused: a pause issued by
+    // maybe_control may have reached the manager while the cache still shows queued/running, and a
+    // paused job left in tracked_ makes the drain wait forever.
     for (auto& [id, job] : tracked_) {
-        if (job.last_state == DownloadState::paused) {
-            if (manager_->resume(id).ok()) {
-                job.last_state = DownloadState::queued;
-            }
+        if (manager_->resume(id).ok()) {
+            job.last_state = DownloadState::queued;
         }
     }
     pending_resume.clear();
@@ -1357,6 +1358,14 @@ int Harness::run(std::string& error) {
         }
 
         if (draining) {
+            // A pause that became visible only after begin_drain must not keep the drain waiting.
+            for (auto& [id, job] : tracked_) {
+                if (job.last_state == DownloadState::paused) {
+                    if (manager_->resume(id).ok()) {
+                        job.last_state = DownloadState::queued;
+                    }
+                }
+            }
             if (tracked_.empty()) {
                 if (drain_final) {
                     break;
