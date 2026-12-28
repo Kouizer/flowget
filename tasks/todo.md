@@ -23,7 +23,7 @@ Plan (`build/sonraki.md` S9g1):
 - [x] 3: örnekleyici + deterministik içerik + soak sunucusu (`tests/soak/` + birim testleri)
 - [x] 4: soak harness (`flowget_soak`) + ince süreç/birim testleri + `soak_smoke`
 - [x] 5: gözetmen `scripts/soak/supervisor.py` + smoke testi
-- [ ] 6: deneme koşuları (kırmızı kanıtlar, Windows Release 15+10 dk, WSL ASan 10+5 dk)
+- [x] 6: deneme koşuları (kırmızı kanıtlar, Windows Release 15+10 dk, WSL ASan 10+5 dk) — `ozet.md`/`rapor.txt`
 - [ ] 7: kapılar — Windows ctest, tam `check_linux.ps1`, tekrarlar, pre-commit 2×, bütçe
 - [ ] 8: kapanış — `archive/S9g1.md`, `deferred.md`, `M2.md`/`INDEX.md`, RESUME → S9g2
 

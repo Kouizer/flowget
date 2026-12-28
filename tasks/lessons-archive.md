@@ -1416,3 +1416,31 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   1/1 Passed (7,40 s).
 - Tekrarını önleyen kontrol: sanitizer'lı ikiliyi çocuk süreç olarak koşturan CTest girişine
   `TSAN_OPTIONS`'ı yolları koruyarak birlikte ver; yeni suppression yerine ortam aktarımını düzelt.
+
+### 2026-12-28 — Deneme koşusunda Debug/Release preseti (L85)
+
+- Belirti: Windows deneme koşusu bitince `run.json` `build.type = Debug` çıktı; `build/windows-x64`
+  presetinin `CMAKE_BUILD_TYPE` değeri `Debug` idi. Şart "Windows Release" idi; koşu geçersiz.
+- Kök neden: varsayılan `build/windows-x64` dizini Debug; `windows-x64-release` preseti ayrı bir
+  dizin (`build/windows-x64-release`) kullanıyor. Komut varsayılan dizine gitti ve deneme bu ikiliyle
+  başlatıldı; `run.json` incelemesi yakaladı.
+- Düzeltme: `build/windows-x64-release` hedefleri `flowget_soak`/`flowget_soak_server` derlendi
+  (`s9g1_step6_win_release_build.log` exit 0, `CMAKE_BUILD_TYPE=Release`) ve deneme Release
+  ikilileriyle yeniden koşuldu.
+- Tekrarını önleyen kontrol: deneme/ölçüm öncesi `run.json`/`CMakeCache.txt` içindeki `build.type`
+  ve `CMAKE_BUILD_TYPE` değerini doğrula; Windows Release için `build\windows-x64-release` kullan.
+
+### 2026-12-28 — Deneme ölçeğinde DB ve 3 nokta medyanı (L86)
+
+- Belirti: Windows denemesinde ölçüt 6 FAIL (DB 0,11→0,19 MiB, oran 1,655); WSL denemesinde
+  ölçüt 6 PASS (oran 1,000) ama ham DB 94→156 KB büyüdü.
+- Kök neden: harness terminal işleri son 2000 satıra kırpar; 25 dk'da ~780 iş olduğundan eşik
+  dolmaz, DB büyümesi normaldir. WSL'de 10 dk steady + 2 dk drain + ilk 2 ısınma noktası
+  çıkarılınca yalnız 3 kullanılabilir nokta kalır; ilk3 ve son3 aynı küme olduğundan medyan
+  oranı otomatik 1,000 olur (plateau kanıtı değil).
+- Düzeltme: ürün/eşik değişikliği yok; ön kayıt gevşetilmedi. Tam 8 saatlik koşuda 30 iş/dk ile
+  ~14.400 iş olur, kırpma ~67 dk'da devreye girer; tam mod ısınması ilk 3 boşaltma (20/40/60 dk)
+  olduğundan 80 dk'dan sonraki noktalar plateau'u ölçer.
+- Tekrarını önleyen kontrol: deneme hükmünü düzenek doğrulaması olarak yorumla; ölçüt 6'da
+  kullanılabilir nokta sayısı ≤3 ise oranı PASS sayma, ham DB serisini ve kırpma eşiğini raporla;
+  S9g2'de nokta sayısı ve plateau ayrıca doğrulanır.
