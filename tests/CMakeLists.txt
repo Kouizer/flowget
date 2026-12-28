@@ -253,6 +253,13 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME soak_analyzer_tests
              COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/soak/test_analyze.py)
     set_tests_properties(soak_analyzer_tests PROPERTIES TIMEOUT 120)
+    add_test(NAME soak_supervisor_tests
+             COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/soak/test_supervisor.py)
+    set_tests_properties(
+        soak_supervisor_tests
+        PROPERTIES TIMEOUT 240
+                   ENVIRONMENT
+                   "FLOWGET_SOAK_PATH=$<TARGET_FILE:flowget_soak>;FLOWGET_SOAK_SERVER_PATH=$<TARGET_FILE:flowget_soak_server>")
 endif()
 
 # Soak smoke (event-based --jobs 150, no fixed duration): watchdog only.
