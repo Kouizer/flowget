@@ -158,6 +158,15 @@ bool parse_harness_options(const std::vector<std::string>& arguments,
                 return false;
             }
             out.max_concurrent = static_cast<int>(parsed);
+        } else if (flag == "--jobs-per-min") {
+            const std::string* value = value_after(index, flag);
+            if (value == nullptr) {
+                return false;
+            }
+            if (!parse_positive_double(*value, out.jobs_per_min)) {
+                error = "--jobs-per-min must be a positive number";
+                return false;
+            }
         } else if (flag == "--inject-leak-kib-per-job") {
             const std::string* value = value_after(index, flag);
             if (value == nullptr) {

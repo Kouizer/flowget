@@ -28,6 +28,8 @@ struct HarnessOptions {
     double sample_sec = 30.0;
     double drain_every_min = 20.0;
     int max_concurrent = 4;
+    // Enqueue pacing; 0 means unlimited (event-based --jobs tests use the default).
+    double jobs_per_min = 0.0;
     std::int64_t inject_leak_kib_per_job = 0;
     std::uint64_t inject_corrupt_every = 0;
     std::uint64_t size_min_bytes = 4096;

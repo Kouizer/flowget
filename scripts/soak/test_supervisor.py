@@ -132,6 +132,7 @@ class SupervisorDryRunTest(unittest.TestCase):
             self.assertEqual(manifest["status"], "ok")
             self.assertEqual(manifest["seed"], 5)
             self.assertEqual(manifest["jobs"], 30)
+            self.assertIsNone(manifest["jobs_per_min"])
             self.assertEqual(manifest["kills"], [])
             self.assertEqual(manifest["restart_locks"], [])
             self.assertEqual(manifest["secret_scan"]["hits"], 0)
@@ -187,6 +188,8 @@ class SupervisorDryRunTest(unittest.TestCase):
                 "0.1",
                 "--max-concurrent",
                 "2",
+                "--jobs-per-min",
+                "600",
                 "--size-min-kib",
                 "4",
                 "--size-max-kib",
@@ -212,6 +215,7 @@ class SupervisorDryRunTest(unittest.TestCase):
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
             manifest = json.loads((out / "run.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["status"], "ok")
+            self.assertEqual(manifest["jobs_per_min"], 600.0)
             self.assertGreaterEqual(len(manifest["kills"]), 1)
             self.assertEqual(len(manifest["restart_locks"]), len(manifest["kills"]))
             for restart in manifest["restart_locks"]:

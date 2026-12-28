@@ -427,8 +427,7 @@ private:
                                      const std::filesystem::path& output_fs,
                                      std::int64_t finished_ms,
                                      std::int64_t attempts);
-    void append_job_row(std::int64_t id,
-                        const SoakTarget& target,
+    void append_job_row(const SoakTarget& target,
                         const char* final_state,
                         const char* hash_result,
                         std::int64_t completed_logs,
@@ -478,6 +477,7 @@ private:
     std::ofstream intents_out_;
     ReadOnlyDb ro_;
 
+    // Soak ids (persistent URL/file id) already recorded in jobs.csv, not database rowids.
     std::unordered_set<std::int64_t> recorded_ids_;
     std::vector<PendingIntent> intents_;
     Totals totals_;
@@ -604,16 +604,17 @@ bool Harness::prepare_output_files(std::string& error) {
     return true;
 }
 
-void Harness::append_job_row(std::int64_t id,
-                             const SoakTarget& target,
+void Harness::append_job_row(const SoakTarget& target,
                              const char* final_state,
                              const char* hash_result,
                              std::int64_t completed_logs,
                              std::int64_t attempts,
                              std::int64_t finished_ms) {
-    jobs_out_ << id << ',' << soak_behavior_name(target.behavior) << ',' << target.size << ','
-              << final_state << ',' << hash_result << ',' << completed_logs << ',' << attempts
-              << ',' << finished_ms << '\n';
+    // Use the persistent soak id from the URL, not the database rowid: SQLite may reuse a deleted
+    // highest rowid, which would make two different jobs share an id in jobs.csv.
+    jobs_out_ << target.job_id << ',' << soak_behavior_name(target.behavior) << ',' << target.size
+              << ',' << final_state << ',' << hash_result << ',' << completed_logs << ','
+              << attempts << ',' << finished_ms << '\n';
     jobs_out_.flush();
 }
 
@@ -663,7 +664,7 @@ bool Harness::verify_and_record_completed(std::int64_t id,
     }
     const std::int64_t completed_logs = ro_.completed_log_count_when_visible(id);
     append_job_row(
-        id, target, "completed", ok ? "ok" : "mismatch", completed_logs, attempts, finished_ms);
+        target, "completed", ok ? "ok" : "mismatch", completed_logs, attempts, finished_ms);
     apply_leak_injection();
     remove_job_artifacts(test::utf8_path(output_fs));
     return true;
@@ -700,11 +701,11 @@ bool Harness::handle_terminal(std::int64_t id, DownloadState state, std::string&
     if (state == DownloadState::failed) {
         remove_job_artifacts(job.output_path);
         append_job_row(
-            id, job.target, "failed", "skipped", 0, std::max<std::int64_t>(1, attempts), now);
+            job.target, "failed", "skipped", 0, std::max<std::int64_t>(1, attempts), now);
         ++totals_.failed;
     } else if (state == DownloadState::cancelled) {
         remove_job_artifacts(job.output_path);
-        append_job_row(id, job.target, "cancelled", "skipped", 0, attempts, now);
+        append_job_row(job.target, "cancelled", "skipped", 0, attempts, now);
         ++totals_.cancelled;
     } else {
         return true;
@@ -782,29 +783,16 @@ bool Harness::reconcile(std::string& error) {
     if (!ro_.downloads(rows, error)) {
         return false;
     }
-    std::unordered_set<std::int64_t> db_ids;
-    db_ids.reserve(rows.size());
-    for (const auto& row : rows) {
-        db_ids.insert(row.id);
-    }
 
-    // A kill after the remove() row vanished but before its jobs.csv line is recovered from the
-    // intent journal. An intent whose row still exists means the remove did not happen.
-    for (const PendingIntent& intent : intents_) {
-        if (recorded_ids_.contains(intent.job_id) || db_ids.contains(intent.job_id)) {
-            continue;
-        }
+    struct ParsedRow {
+        ReadOnlyDb::Row row;
         SoakTarget target;
-        target.job_id = static_cast<std::uint64_t>(intent.job_id);
-        target.file_id = static_cast<std::uint64_t>(intent.job_id);
-        target.size = intent.size;
-        target.behavior = intent.behavior;
-        append_job_row(intent.job_id, target, "removed", "skipped", 0, 0, intent.wall_ms);
-        recorded_ids_.insert(intent.job_id);
-        ++totals_.removed;
-    }
+    };
 
-    std::uint64_t max_file_id = 0;
+    std::vector<ParsedRow> parsed_rows;
+    parsed_rows.reserve(rows.size());
+    std::unordered_set<std::uint64_t> db_soak_ids;
+    db_soak_ids.reserve(rows.size());
     for (const auto& row : rows) {
         const std::size_t soak_path = row.url.find("/soak?");
         if (soak_path == std::string::npos) {
@@ -818,7 +806,31 @@ bool Harness::reconcile(std::string& error) {
             error = "cannot parse soak URL from database: " + parse_error;
             return false;
         }
-        const SoakTarget target = *parsed;
+        db_soak_ids.insert(parsed->job_id);
+        parsed_rows.push_back(ParsedRow{row, *parsed});
+    }
+
+    // A kill after the remove() row vanished but before its jobs.csv line is recovered from the
+    // intent journal. An intent whose row still exists means the remove did not happen.
+    for (const PendingIntent& intent : intents_) {
+        if (recorded_ids_.contains(intent.job_id) ||
+            db_soak_ids.contains(static_cast<std::uint64_t>(intent.job_id))) {
+            continue;
+        }
+        SoakTarget target;
+        target.job_id = static_cast<std::uint64_t>(intent.job_id);
+        target.file_id = static_cast<std::uint64_t>(intent.job_id);
+        target.size = intent.size;
+        target.behavior = intent.behavior;
+        append_job_row(target, "removed", "skipped", 0, 0, intent.wall_ms);
+        recorded_ids_.insert(intent.job_id);
+        ++totals_.removed;
+    }
+
+    std::uint64_t max_file_id = 0;
+    for (auto& parsed_row : parsed_rows) {
+        const ReadOnlyDb::Row& row = parsed_row.row;
+        const SoakTarget& target = parsed_row.target;
         max_file_id = std::max(max_file_id, target.file_id);
         const auto state = download_state_from_int(row.state);
         if (!state.has_value()) {
@@ -827,7 +839,7 @@ bool Harness::reconcile(std::string& error) {
         }
         if (harness_terminal(*state)) {
             const std::filesystem::path output_fs = test::path_from_utf8(row.output_path);
-            if (recorded_ids_.contains(row.id)) {
+            if (recorded_ids_.contains(static_cast<std::int64_t>(target.file_id))) {
                 // A kill between the jobs.csv append and the artifact cleanup leaves an output or
                 // sidecar behind; clean it up so it is not counted as an orphan on the next run.
                 remove_job_artifacts(row.output_path);
@@ -841,8 +853,7 @@ bool Harness::reconcile(std::string& error) {
                     row.id, target, output_fs, row.updated_at, std::max<std::int64_t>(1, attempts));
             } else if (*state == DownloadState::failed) {
                 remove_job_artifacts(row.output_path);
-                append_job_row(row.id,
-                               target,
+                append_job_row(target,
                                "failed",
                                "skipped",
                                0,
@@ -851,10 +862,10 @@ bool Harness::reconcile(std::string& error) {
                 ++totals_.failed;
             } else {
                 remove_job_artifacts(row.output_path);
-                append_job_row(row.id, target, "cancelled", "skipped", 0, attempts, row.updated_at);
+                append_job_row(target, "cancelled", "skipped", 0, attempts, row.updated_at);
                 ++totals_.cancelled;
             }
-            recorded_ids_.insert(row.id);
+            recorded_ids_.insert(static_cast<std::int64_t>(target.file_id));
             continue;
         }
         TrackedJob job;
@@ -1022,11 +1033,11 @@ void Harness::maybe_control(std::mt19937_64& rng,
         const std::int64_t started = ro_.started_log_count(*id);
         const std::int64_t attempts = std::max<std::int64_t>(job.attempts, started);
         const std::int64_t intent_wall = wall_now_ms();
-        intents_out_ << *id << ',' << job.target.size << ','
+        intents_out_ << job.target.job_id << ',' << job.target.size << ','
                      << soak_behavior_name(job.target.behavior) << ',' << intent_wall << '\n';
         intents_out_.flush();
         if (manager_->remove(*id, true).ok()) {
-            append_job_row(*id, job.target, "removed", "skipped", 0, attempts, wall_now_ms());
+            append_job_row(job.target, "removed", "skipped", 0, attempts, wall_now_ms());
             ++totals_.removed;
             tracked_.erase(found);
             refresh_stats();
@@ -1286,13 +1297,24 @@ int Harness::run(std::string& error) {
     std::int64_t jobs_created = 0;
     const std::int64_t jobs_target =
         options_.has_jobs ? static_cast<std::int64_t>(options_.jobs) : 0;
+    const std::size_t queue_depth =
+        static_cast<std::size_t>(std::max(2, options_.max_concurrent * 2));
+    const double max_feed_tokens = static_cast<double>(queue_depth);
+    double feed_tokens = options_.jobs_per_min > 0.0 ? max_feed_tokens : 0.0;
+    std::int64_t feed_refill_ms = mono_now_ms();
     bool draining = false;
     bool drain_final = false;
     bool stop_requested = false;
-    std::int64_t last_mono = mono_now_ms();
+    std::int64_t last_mono = feed_refill_ms;
 
     for (;;) {
         last_mono = mono_now_ms();
+        if (options_.jobs_per_min > 0.0 && last_mono > feed_refill_ms) {
+            const double added =
+                static_cast<double>(last_mono - feed_refill_ms) * options_.jobs_per_min / 60'000.0;
+            feed_tokens = std::min(max_feed_tokens, feed_tokens + added);
+            feed_refill_ms = last_mono;
+        }
         const std::int64_t elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                                             std::chrono::steady_clock::now() - loop_start)
                                             .count();
@@ -1382,12 +1404,14 @@ int Harness::run(std::string& error) {
                 next_drain_elapsed_ms = elapsed_ms + drain_every_ms;
             }
         } else {
-            const std::size_t queue_depth =
-                static_cast<std::size_t>(std::max(2, options_.max_concurrent * 2));
             while (tracked_.size() < queue_depth &&
-                   (!options_.has_jobs || jobs_created < jobs_target)) {
+                   (!options_.has_jobs || jobs_created < jobs_target) &&
+                   (options_.jobs_per_min <= 0.0 || feed_tokens >= 1.0)) {
                 if (!enqueue_job(rng, error)) {
                     break;
+                }
+                if (options_.jobs_per_min > 0.0) {
+                    feed_tokens -= 1.0;
                 }
                 ++jobs_created;
                 maybe_control(rng,

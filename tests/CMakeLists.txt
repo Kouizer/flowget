@@ -255,11 +255,11 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties(soak_analyzer_tests PROPERTIES TIMEOUT 120)
     add_test(NAME soak_supervisor_tests
              COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/soak/test_supervisor.py)
-    set_tests_properties(
-        soak_supervisor_tests
-        PROPERTIES TIMEOUT 240
-                   ENVIRONMENT
-                   "FLOWGET_SOAK_PATH=$<TARGET_FILE:flowget_soak>;FLOWGET_SOAK_SERVER_PATH=$<TARGET_FILE:flowget_soak_server>")
+    set(FLOWGET_SOAK_SUPERVISOR_ENV
+        "FLOWGET_SOAK_PATH=$<TARGET_FILE:flowget_soak>;FLOWGET_SOAK_SERVER_PATH=$<TARGET_FILE:flowget_soak_server>")
+    set_tests_properties(soak_supervisor_tests
+                         PROPERTIES TIMEOUT 240
+                                    ENVIRONMENT "${FLOWGET_SOAK_SUPERVISOR_ENV}")
 endif()
 
 # Soak smoke (event-based --jobs 150, no fixed duration): watchdog only.
@@ -289,4 +289,10 @@ if(CMAKE_CXX_FLAGS MATCHES "fsanitize=thread")
                                                              "${FLOWGET_TSAN_SUPPRESSIONS}")
         endif()
     endforeach()
+    # The supervisor test spawns the TSan harness in a child process, so it needs the SQLite WAL
+    # suppressions too, alongside the binary paths its Python process already uses.
+    if(TEST soak_supervisor_tests)
+        set_tests_properties(soak_supervisor_tests PROPERTIES ENVIRONMENT
+                                                              "${FLOWGET_SOAK_SUPERVISOR_ENV};${FLOWGET_TSAN_SUPPRESSIONS}")
+    endif()
 endif()

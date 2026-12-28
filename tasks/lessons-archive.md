@@ -1368,3 +1368,51 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
   paused işi resume et ve süreç testinde sık drain + rastgele kontrol işlemlerini birlikte koştur.
   Kanıt: `s9g1_step6_fix_build.log`, `s9g1_step6_fix_test.log` (5,45 s), `s9g1_step6_leak.log`
   (ölçüt 1 FAIL), `s9g1_step6_corrupt.log` (ölçüt 5 FAIL).
+
+### 2026-12-28 — Soak jobs.csv job_id tekrarı (L82)
+
+- Belirti: Linux'ta `SoakSmoke.Jobs150` ~1/5 koşuda `duplicate job_id` ile düştü; `jobs.csv`'de
+  aynı DB id'si iki farklı iş olarak vardı (biri `removed`, biri `completed`).
+- Kök neden: harness `jobs.csv` kimliği olarak SQLite `downloads.id` rowid'sini yazıyordu. Şema
+  `INTEGER PRIMARY KEY` (AUTOINCREMENT yok); en yüksek id'li satır `remove` ile silinince SQLite
+  sonraki eklemede o id'yi yeniden kullanabilir; iki farklı iş aynı `job_id` ile kaydedildi.
+  (Aynı pencere Windows'ta da var; Linux'ta zamanlama yüzünden görüldü.)
+- Düzeltme: `jobs.csv` ve `intents.csv` artık URL'de kalıcı olan soak id'sini (`target.job_id`)
+  yazar; reconcile ve `recorded_ids_` bu kalıcı kimlikle çalışır, DB satırı eşleşmesi ayrı tutulur.
+  `append_job_row` DB id parametresini almaz. `Jobs150` 1..150 kalıcı kimliklerini doğrular.
+  Kanıt: `s9g1_step6_fix2_build.log` exit 0, `s9g1_step6_fix2_test.log` 4/4 Passed (Windows).
+- Tekrarını önleyen kontrol: dışa yazılan kalıcı iş kimliği için silinebilir DB rowid'sine güvenme;
+  kalıcı alan (URL'deki soak id) kullan ve reconnect/property testlerinde kayıp/tekrar kimlik ara.
+  Linux tarafı: `check_linux.ps1` + 30× `soak_smoke`/`Jobs150` (Adım 7).
+
+### 2026-12-28 — Hedef yük pacing'i (L83)
+
+- Belirti: deneme öncesi hesapla görüldü; harness kuyruk derinliğini (max_concurrent×2) sınırsız
+  hızda dolduruyordu (4-64 KiB ile ~2900 iş/dk). Varsayılan 4 KiB-32 MiB boyutta 8 saatte yazma
+  ön kayıttaki ~100 GB hedefini kat kat aşar ve ≈30 iş/dk hedef yükünü temsil etmezdi.
+- Kök neden: `Hedef yük` "öneri, ajan gerekçeyle kesinleştirir" maddesi harness tasarımına
+  aktarılmamıştı; besleme yalnız kuyruk derinliğiyle sınırlıydı, zaman tabanlı hız sınırı yoktu.
+- Düzeltme: harness'a `--jobs-per-min` (varsayılan 0 = sınırsız; `--jobs` testleri hızlı kalır)
+  token kovası eklendi (kapasite kuyruk derinliği, dolum oranı iş/dk). Gözetmen tam/deneme
+  koşularında `--jobs-per-min` varsayılanı 30 geçirir ve `run.json`'a yazar; `--jobs` kuru
+  koşusunda geçirmez. Kanıt: `s9g1_step6_pacing_build.log` exit 0,
+  `s9g1_step6_pacing_test.log` 4/4 Passed.
+- Tekrarını önleyen kontrol: hedef yük sözleşmesini (iş/dk, boyut, tahmini yazma) harness
+  seçenekleriyle temsil et; deneme raporunda ölçülen iş/dk ve 8 sa yazma tahminini hedefle
+  karşılaştır. Pacing davranışını `--jobs` testlerinde kapat, deneme koşusunda ölç.
+
+### 2026-12-28 — TSan gözetmen testi ortamı (L84)
+
+- Belirti: `check_linux.ps1` TSan aşamasında `soak_supervisor_tests` iki testi de
+  `status=INVALID verdict=INVALID kills=0` ile düştü; `harness_inc01.err.log` ThreadSanitizer
+  data race içeriyordu (sembolleştiricisiz). Manuel koşuda harness `exit 66` verdi.
+- Kök neden: TSan binary'sini çocuk süreç olarak başlatan `soak_supervisor_tests` CTest ortamında
+  `TSAN_OPTIONS=suppressions=...` yoktu; harness içindeki SQLite WAL shared-memory erişimi
+  `tests/tsan.supp` kapsamı dışında kalınca bilinen SQLite yarışı raporlandı. `TSAN_OPTIONS`
+  eklenseydi mevcut `ENVIRONMENT` özelliği `FLOWGET_SOAK_PATH`/`SERVER_PATH`'i silecekti.
+- Düzeltme: `tests/CMakeLists.txt` ortak `FLOWGET_SOAK_SUPERVISOR_ENV` değişkeni tanımlar; TSan
+  bloğunda `soak_supervisor_tests` ortamı bu iki yol + `TSAN_OPTIONS` birleşimidir. Yeni
+  suppression eklenmedi (`tests/tsan.supp` değişmedi). Kanıt: TSan `ctest -R soak_supervisor_tests`
+  1/1 Passed (7,40 s).
+- Tekrarını önleyen kontrol: sanitizer'lı ikiliyi çocuk süreç olarak koşturan CTest girişine
+  `TSAN_OPTIONS`'ı yolları koruyarak birlikte ver; yeni suppression yerine ortam aktarımını düzelt.

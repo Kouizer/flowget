@@ -401,6 +401,7 @@ class Supervisor:
         else:
             assert duration_s is not None
             command += ["--duration-min", format_number(max(duration_s, 0.6) / 60.0)]
+            command += ["--jobs-per-min", format_number(args.jobs_per_min)]
         if args.size_min_kib is not None:
             command += ["--size-min-kib", str(args.size_min_kib)]
         if args.size_max_kib is not None:
@@ -628,6 +629,7 @@ class Supervisor:
             "sample_sec": self.args.sample_sec,
             "drain_every_min": self.args.drain_every_min,
             "max_concurrent": self.args.max_concurrent,
+            "jobs_per_min": None if self.args.jobs is not None else self.args.jobs_per_min,
             "inject_leak_kib_per_job": self.args.inject_leak_kib_per_job,
             "inject_corrupt_every": self.args.inject_corrupt_every,
             "size_min_kib": self.args.size_min_kib,
@@ -727,6 +729,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--sample-sec", type=float, default=30.0)
     parser.add_argument("--drain-every-min", type=float, default=20.0)
     parser.add_argument("--max-concurrent", type=int, default=4)
+    parser.add_argument(
+        "--jobs-per-min",
+        type=float,
+        default=30.0,
+        help="feed pacing for duration runs (target load ~30 jobs/min); --jobs dry-runs ignore it",
+    )
     parser.add_argument("--size-min-kib", type=int, default=None)
     parser.add_argument("--size-max-kib", type=int, default=None)
     parser.add_argument("--inject-leak-kib-per-job", type=int, default=0)
@@ -748,6 +756,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.max_concurrent < 1 or args.max_concurrent > 64:
         print("supervisor: --max-concurrent must be 1..64", file=sys.stderr)
+        return 2
+    if args.jobs_per_min <= 0.0:
+        print("supervisor: --jobs-per-min must be positive", file=sys.stderr)
         return 2
     if args.jobs is not None and args.jobs <= 0:
         print("supervisor: --jobs must be positive", file=sys.stderr)

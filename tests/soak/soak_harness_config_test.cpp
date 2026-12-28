@@ -32,6 +32,7 @@ TEST(SoakHarnessConfig, ParsesEventBasedRunWithDefaults) {
     EXPECT_DOUBLE_EQ(options.sample_sec, 30.0);
     EXPECT_DOUBLE_EQ(options.drain_every_min, 20.0);
     EXPECT_EQ(options.max_concurrent, 4);
+    EXPECT_DOUBLE_EQ(options.jobs_per_min, 0.0);
     EXPECT_EQ(options.size_min_bytes, 4096U);
     EXPECT_EQ(options.size_max_bytes, 32ULL * 1024ULL * 1024ULL);
     EXPECT_EQ(options.inject_leak_kib_per_job, 0);
@@ -58,6 +59,8 @@ TEST(SoakHarnessConfig, ParsesDurationChaosAndInjectionOptions) {
         "2",
         "--max-concurrent",
         "8",
+        "--jobs-per-min",
+        "30",
         "--inject-leak-kib-per-job",
         "64",
         "--inject-corrupt-every",
@@ -78,6 +81,7 @@ TEST(SoakHarnessConfig, ParsesDurationChaosAndInjectionOptions) {
     EXPECT_DOUBLE_EQ(options.sample_sec, 5.0);
     EXPECT_DOUBLE_EQ(options.drain_every_min, 2.0);
     EXPECT_EQ(options.max_concurrent, 8);
+    EXPECT_DOUBLE_EQ(options.jobs_per_min, 30.0);
     EXPECT_EQ(options.inject_leak_kib_per_job, 64);
     EXPECT_EQ(options.inject_corrupt_every, 50U);
     EXPECT_EQ(options.size_min_bytes, 8U * 1024U);
@@ -118,6 +122,12 @@ TEST(SoakHarnessConfig, RejectsInvalidCombinations) {
         auto args = base_args();
         args.push_back("--max-concurrent");
         args.push_back("65");
+        bad.push_back(args);
+    }
+    {
+        auto args = base_args();
+        args.push_back("--jobs-per-min");
+        args.push_back("0");
         bad.push_back(args);
     }
     {

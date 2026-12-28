@@ -401,6 +401,11 @@ TEST_F(SoakSmoke, Jobs150) {
     }
     EXPECT_EQ(completed + expected_failed + cancelled + removed, 150);
     EXPECT_GT(completed, 100);
+    // jobs.csv carries the persistent soak id, not the SQLite rowid (which can be reused after a
+    // remove); a clean --jobs 150 run therefore records exactly 1..150.
+    for (std::int64_t expected_id = 1; expected_id <= 150; ++expected_id) {
+        EXPECT_TRUE(ids.contains(expected_id)) << "missing soak job_id " << expected_id;
+    }
 
     const auto raw_samples = read_csv(out / "samples.csv");
     ASSERT_GE(raw_samples.size(), 3U);
