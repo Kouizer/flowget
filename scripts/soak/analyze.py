@@ -215,16 +215,17 @@ def analyze_data(
     for index in range(1, len(samples)):
         previous = samples[index - 1]
         current = samples[index]
+        if current["incarnation"] != previous["incarnation"]:
+            continue  # intentional chaos kill/restart gap, measured by restart lock criterion
         delta_wall = current["wall_ms"] - previous["wall_ms"]
         flagged_gap = delta_wall > GAP_FACTOR * period_ms or current["gap"] == 1
         if flagged_gap:
             gap_total_ms += max(delta_wall - period_ms, period_ms if current["gap"] == 1 else 0)
-        if current["incarnation"] == previous["incarnation"]:
-            delta_mono = current["mono_ms"] - previous["mono_ms"]
-            drift = delta_wall - delta_mono
-            if abs(drift) > GAP_FACTOR * period_ms or current["suspend"] == 1:
-                _mark_global_invalid(analysis, f"makine uykusu/askıya alma şüphesi (satır {index + 1})")
-                break
+        delta_mono = current["mono_ms"] - previous["mono_ms"]
+        drift = delta_wall - delta_mono
+        if abs(drift) > GAP_FACTOR * period_ms or current["suspend"] == 1:
+            _mark_global_invalid(analysis, f"makine uykusu/askıya alma şüphesi (satır {index + 1})")
+            break
     if not analysis.global_invalid:
         duration_ms = max(1, samples[-1]["wall_ms"] - samples[0]["wall_ms"])
         gap_fraction = gap_total_ms / duration_ms

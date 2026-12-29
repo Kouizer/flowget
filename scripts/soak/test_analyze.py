@@ -274,6 +274,26 @@ class InvalidRunTest(AnalyzeTestCase):
         report = self.analyze(samples=rows)
         self.assertIn("Genel hüküm: INVALID", report)
         self.assertIn("INVALID", report)
+        self.assertIn("örnek boşluğu toplamı", report)
+
+    def test_kill_restart_gap_is_not_invalid(self):
+        rows = sample_rows()
+        jobs = job_rows()
+        threshold = BASE_WALL + 10 * PERIOD_MS
+        shift = 6 * PERIOD_MS
+        for row in rows:
+            if row["wall_ms"] >= threshold:
+                row["wall_ms"] += shift
+                row["mono_ms"] += shift
+                row["incarnation"] = 2
+        first_restarted = next(row for row in rows if row["incarnation"] == 2)
+        first_restarted["lock_ms"] = 400
+        for job in jobs:
+            if job["finished_wall_ms"] >= threshold:
+                job["finished_wall_ms"] += shift
+        report = self.analyze(samples=rows, jobs=jobs)
+        self.assertNotIn("Genel hüküm: INVALID", report)
+        self.assertIn("Genel hüküm: PASS", report)
 
     def test_wall_monotonic_divergence_is_invalid(self):
         rows = sample_rows()

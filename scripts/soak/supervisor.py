@@ -529,9 +529,9 @@ class Supervisor:
         phase_start = time.monotonic()
         phase_end = phase_start + duration_s
         incarnation = self.spawn_harness("chaos", duration_s)
-        delay = pick_kill_delay(rng, lo, hi, duration_s, self.args.min_restart_sec)
-        next_kill_at = phase_start + delay if delay is not None else None
         kills_before = len(self.kills)
+        started = False
+        next_kill_at: float | None = None
         try:
             while True:
                 assert self.harness_proc is not None
@@ -559,6 +559,11 @@ class Supervisor:
                             f"chaos harness (incarnation {incarnation}) exited {exit_code}"
                         )
                     break
+                if not started and incarnation in read_start_rows(self.samples_path):
+                    started = True
+                    remaining = phase_end - time.monotonic()
+                    delay = pick_kill_delay(rng, lo, hi, remaining, self.args.min_restart_sec)
+                    next_kill_at = time.monotonic() + delay if delay is not None else None
                 if next_kill_at is not None and now >= next_kill_at:
                     if phase_end - now < 1.0:
                         next_kill_at = None
@@ -566,12 +571,15 @@ class Supervisor:
                     self.kill_harness("chaos", phase_start, incarnation)
                     remaining = phase_end - time.monotonic()
                     incarnation = self.spawn_harness("chaos", remaining)
-                    delay = pick_kill_delay(
-                        rng, lo, hi, remaining, self.args.min_restart_sec
-                    )
-                    next_kill_at = time.monotonic() + delay if delay is not None else None
+                    started = False
+                    next_kill_at = None
                     continue
-                wake_at = phase_end if next_kill_at is None else min(phase_end, next_kill_at)
+                if next_kill_at is None:
+                    wake_at = phase_end
+                    if not started:
+                        wake_at = min(phase_end, now + 0.02)
+                else:
+                    wake_at = min(phase_end, next_kill_at)
                 wait_for = max(0.02, wake_at - time.monotonic())
                 try:
                     exit_code = self.harness_proc.wait(timeout=wait_for)
@@ -875,7 +883,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         if status == "ok" and not kill["lock_ok"]:
             status = "INVALID"
-            error = f"restart lock acquisition exceeded {RESTART_LOCK_LIMIT_MS} ms or missing"
+            error = (
+                f"restart lock acquisition exceeded {RESTART_LOCK_LIMIT_MS} ms or missing "
+                f"(incarnation {restarted}, lock_ms={lock_ms})"
+            )
             exit_code = 1
 
     # Secret scan over harness/server logs, outputs and DB log_events (not the DB file itself).

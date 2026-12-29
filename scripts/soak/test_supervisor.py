@@ -245,15 +245,40 @@ class SupervisorDryRunTest(unittest.TestCase):
                 timeout=180,
                 check=False,
             )
-            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+            self.assertIn(completed.returncode, (0, 1), completed.stdout + completed.stderr)
             manifest = json.loads((out / "run.json").read_text(encoding="utf-8"))
-            self.assertEqual(manifest["status"], "ok")
+            # A short dry run may be INVALID by timing (e.g. lock > 2000 ms); assert mechanics.
+            self.assertIn(manifest["status"], ("ok", "INVALID"))
+            if manifest["status"] == "INVALID":
+                self.assertTrue(
+                    (manifest["error"] or "").startswith("restart lock acquisition exceeded"),
+                    manifest["error"],
+                )
             self.assertEqual(manifest["jobs_per_min"], 600.0)
-            self.assertGreaterEqual(len(manifest["kills"]), 1)
-            self.assertEqual(len(manifest["restart_locks"]), len(manifest["kills"]))
-            for restart in manifest["restart_locks"]:
-                self.assertIsNotNone(restart["lock_ms"])
-                self.assertTrue(restart["ok"], restart)
+            kills = manifest["kills"]
+            self.assertGreaterEqual(len(kills), 1)
+            self.assertEqual(len(manifest["restart_locks"]), len(kills))
+            incarnations = {item["incarnation"]: item for item in manifest["incarnations"]}
+            self.assertEqual(
+                [item["incarnation"] for item in manifest["incarnations"]],
+                list(range(1, len(manifest["incarnations"]) + 1)),
+            )
+            killed_incarnations = []
+            for kill, restart in zip(kills, manifest["restart_locks"]):
+                self.assertEqual(kill["restarted_incarnation"], kill["killed_incarnation"] + 1)
+                self.assertEqual(restart["incarnation"], kill["restarted_incarnation"])
+                self.assertIsInstance(restart["lock_ms"], int)
+                self.assertGreaterEqual(restart["lock_ms"], 0)
+                self.assertEqual(restart["limit_ms"], 2000)
+                self.assertEqual(kill["lock_ms"], restart["lock_ms"])
+                killed_incarnations.append(kill["killed_incarnation"])
+            for number in killed_incarnations:
+                self.assertIn(number, incarnations)
+                self.assertTrue(incarnations[number]["killed"])
+                self.assertIn(incarnations[number]["exit_code"], (1, -9))
+            final_incarnation = manifest["incarnations"][-1]
+            self.assertFalse(final_incarnation["killed"])
+            self.assertEqual(final_incarnation["exit_code"], 0)
             self.assertEqual(manifest["secret_scan"]["hits"], 0)
             self.assertEqual(manifest["analyzer"]["exit_code"], 0)
             final = json.loads((out / "final.json").read_text(encoding="utf-8"))

@@ -1,8 +1,8 @@
 # RESUME — aktif dilim
 
 - **Aktif dilim:** S9g2 — 8 saatlik soak koşusu (6 sa steady + 2 sa chaos) + M2 kapanışı
-- **Ara görev:** S9g1-FIX (CI #58 Windows `soak_supervisor_tests`) — Adım 1 tanılanabilirlik tamam, Adım 2 sırada
-- **Güncel adım:** S9g1-FIX Adım 1 → commit 1 (tanılanabilirlik)
+- **Ara görev:** S9g1-FIX (CI #58 Windows `soak_supervisor_tests`) — Adım 1+2+3 kod düzeltmesi tamam; kanıt/kapı ve ön kayıt Düzeltmesi sırada
+- **Güncel adım:** S9g1-FIX Adım 4 → kanıt/kapı (yük altında 30×, yüksüz 30×, WSL)
 - **Son commit:** `aaa4f5f` (S9g1 Adım 7 kapıları; S9g1 kapanışı bu commit)
 - **Çalışılan dosyalar:** `tasks/RESUME.md`, `tasks/todo.md`, `build/soak/s9g2_full` (izlenmez)
 - **Açık iş (≤5):**
