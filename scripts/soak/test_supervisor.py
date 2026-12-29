@@ -78,6 +78,39 @@ class PhasePlanTest(unittest.TestCase):
         self.assertLessEqual(delay, 3600.0)
 
 
+class DiagnosabilityTest(unittest.TestCase):
+    def test_synthetic_gap_reason_appears_in_report_and_summary(self):
+        from test_analyze import JOB_COLUMNS, SAMPLE_COLUMNS, job_rows, sample_rows, write_csv
+
+        with tempfile.TemporaryDirectory(prefix="flowget_supervisor_gap_") as temp:
+            out = Path(temp)
+            samples = out / "samples.csv"
+            jobs = out / "jobs.csv"
+            base = 1_700_000_000_000
+            period_ms = 60_000
+            rows = [row for row in sample_rows() if row["wall_ms"] < base + 8 * period_ms]
+            rows += [row for row in sample_rows() if row["wall_ms"] >= base + 16 * period_ms]
+            write_csv(samples, SAMPLE_COLUMNS, rows)
+            write_csv(jobs, JOB_COLUMNS, job_rows())
+
+            result = supervisor.run_analyzer(samples, jobs, out / "report.md", "full", 0)
+            self.assertEqual(result["overall"], "INVALID")
+            report = (out / "report.md").read_text(encoding="utf-8")
+            self.assertIn("Sorunlu ölçütler:", report)
+            self.assertIn("1,2,3,4,5,6,7,8=INVALID", report)
+            self.assertIn("örnek boşluğu toplamı", report)
+
+            summary = supervisor.format_summary("INVALID", result, 0, 0, out, None)
+            self.assertIn("reasons=", summary)
+            self.assertIn("1,2,3,4,5,6,7,8=INVALID", summary)
+            self.assertIn("örnek boşluğu toplamı", summary)
+
+            error_summary = supervisor.format_summary(
+                "INVALID", result, 0, 3, out, "restart lock missing"
+            )
+            self.assertIn("restart lock missing", error_summary)
+
+
 class SupervisorDryRunTest(unittest.TestCase):
     def test_jobs_dry_run_writes_manifest_report_and_cleans_up(self):
         harness = find_binary("FLOWGET_SOAK_PATH", "flowget_soak")

@@ -157,6 +157,17 @@ class Analysis:
             return "FAIL"
         return "PASS"
 
+    def problem_lines(self) -> list[str]:
+        groups: dict[tuple[str, str], list[int]] = {}
+        for number in range(1, 10):
+            verdict, detail = self.verdicts.get(number, ("INVALID", "değerlendirilemedi"))
+            if verdict in ("FAIL", "INVALID"):
+                groups.setdefault((verdict, detail), []).append(number)
+        return [
+            f"{','.join(str(number) for number in numbers)}={verdict}: {detail}"
+            for (verdict, detail), numbers in groups.items()
+        ]
+
 
 def _fallback_period(samples: list[dict[str, Any]]) -> int:
     deltas = [
@@ -536,6 +547,9 @@ def render_report(analysis: Analysis) -> str:
         lines.append(f"- Not: {note}")
     if analysis.global_invalid:
         lines.append("- Geçersizlik nedenleri: " + "; ".join(analysis.global_invalid))
+    problems = analysis.problem_lines()
+    if problems:
+        lines.append("- Sorunlu ölçütler: " + " | ".join(problems))
     lines += [
         "",
         "| # | Ölçüt | Hüküm | Ayrıntı |",

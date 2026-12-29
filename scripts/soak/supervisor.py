@@ -693,19 +693,45 @@ def run_analyzer(samples: Path, jobs: Path, out_report: Path, mode: str, secret_
             )
         exit_code = completed.returncode
     except (OSError, subprocess.SubprocessError) as exc:
-        return {"exit_code": None, "report": str(out_report), "error": str(exc)}
+        return {"exit_code": None, "report": str(out_report), "error": str(exc), "reasons": []}
     overall = None
+    reasons: list[str] = []
     if out_report.is_file():
         text = out_report.read_text(encoding="utf-8", errors="replace")
         match = re.search(r"Genel hüküm: (\w+)", text)
         if match:
             overall = match.group(1)
+        problems = re.search(r"^- Sorunlu ölçütler: (.+)$", text, re.MULTILINE)
+        if problems:
+            reasons = [part.strip() for part in problems.group(1).split(" | ") if part.strip()]
     return {
         "exit_code": exit_code,
         "report": str(out_report),
         "overall": overall,
+        "reasons": reasons,
         "log": str(log_path),
     }
+
+
+def format_summary(
+    status: str,
+    analyzer_result: dict[str, object],
+    secret_hits: int,
+    kills: int,
+    out_dir: Path,
+    error: str | None,
+) -> str:
+    reasons: list[str] = []
+    if error:
+        reasons.append(f"supervisor={error}")
+    raw_reasons = analyzer_result.get("reasons")
+    if isinstance(raw_reasons, list):
+        reasons.extend(f"analyzer={reason}" for reason in raw_reasons)
+    reason_text = f" reasons={'; '.join(reasons)}" if reasons else ""
+    return (
+        f"supervisor: status={status} verdict={analyzer_result.get('overall')} "
+        f"secret_hits={secret_hits} kills={kills}{reason_text} out={out_dir}"
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -884,8 +910,14 @@ def main(argv: list[str] | None = None) -> int:
         newline="\n",
     )
     print(
-        f"supervisor: status={status} verdict={supervisor.analyzer_result.get('overall')} "
-        f"secret_hits={hits} kills={len(supervisor.kills)} out={out_dir}"
+        format_summary(
+            status,
+            supervisor.analyzer_result,
+            hits,
+            len(supervisor.kills),
+            out_dir,
+            error,
+        )
     )
     return exit_code
 
