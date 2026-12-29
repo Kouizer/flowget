@@ -2,7 +2,7 @@
 
 Kaynak: `tasks/archive/todo-until-S9e.md` (S7/S8/M2/Sonra/Doküman/Kapsam dışı bölümleri), `tasks/archive/S9e.md` "Ertelenenler" ve DÜZEN kararları.
 Durum: `açık`, `kapandı` (kanıt bağlantısıyla), `kapsam dışı`, `planlandı`.
-Sayım kanıtı: eski bölümlerde 5+13+9+1+1 = **29 madde**; tabloda D-001…D-029 birebir 29 satır. Ek 14 satır: kapsam dışı/planlandı 2 (D-030–D-031), S9e ek ertelemeleri 3 (D-032–D-034), ev WAN 1 (D-035), FLAKE-1 + CI-1 (D-036–D-037), S9f1 ertelemeleri 2 (D-038–D-039), S9f2 ertelemeleri 2 (D-040–D-041), S9f3 2 (D-042–D-043). Toplam **43 satır**.
+Sayım kanıtı: eski bölümlerde 5+13+9+1+1 = **29 madde**; tabloda D-001…D-029 birebir 29 satır. Ek 16 satır: kapsam dışı/planlandı 2 (D-030–D-031), S9e ek ertelemeleri 3 (D-032–D-034), ev WAN 1 (D-035), FLAKE-1 + CI-1 (D-036–D-037), S9f1 ertelemeleri 2 (D-038–D-039), S9f2 ertelemeleri 2 (D-040–D-041), S9f3 2 (D-042–D-043), S9g1 2 (D-044–D-045). Toplam **45 satır**.
 
 | ID | Kaynak | Madde | Hedef | Durum / kanıt |
 |---|---|---|---|---|
@@ -49,3 +49,5 @@ Sayım kanıtı: eski bölümlerde 5+13+9+1+1 = **29 madde**; tabloda D-001…D-
 | D-041 | S9f2 | `queue run` ilerlemesi toplu; iş başına ilerleme/ETA yok, hız yalnız bu çalıştırmada gözlenen baytları sayar (resume öncesi baytlar hariç) | M3 | açık |
 | D-042 | S9f3 | Bağlantı hiç kurulmayan/SYN yanıtsız sunucuda `stop()` gecikmesi ölçülemedi; loopback'te taşınabilir deterministik kurulum yok (accept etmeyen soket handshake'i çekirdek backlog'unda tamamlar, kapalı port anında reddeder, kara delik IP ağa bağımlı) | M2/sonrası | açık - `stall_after_headers` (başlık sonrası sessiz) ölçüldü: S9f3-STOP-STALL |
 | D-043 | S9f3 | Manager düzeyi çökme benzetimi DB kopyasını manager iş parçacığı sınırlarında alır; SQLite commit'i ortasında torn WAL/yarım yazma manager düzeyinde enjekte edilemez (mevcut `DbCrashProperty` kapsar; `during_db_update` yalnız commit öncesi/sonrası sınır kopyasıdır) | M2/sonrası | açık - çökme-kurtarma property'si worker enjeksiyonu ve gerçek süreç öldürmeyi de kapsar (S9f3) |
+| D-044 | S9g1 | Deneme ölçeğinde (10 dk steady) ısınma sonrası <4 kullanılabilir boşaltma noktası kalınca ölçüt 6'nın ilk3/son3 pencereleri çakışır; oran otomatik 1,000 çıkar (plateau kanıtı değil) | S9g2 | açık - tam 8 saatlik koşuda nokta sayısı ve ham DB serisi raporlanacak; eşik gevşetilmedi (L86) |
+| D-045 | S9g1 | WSL klonu `.git` içermeden rsync'lendiği için WSL denemesinde `run.json` `git.commit` eski HEAD'i (9de351b) gösterdi; ikililer manifest SHA-256 ile eşlendi | S9g2/WSL | açık - WSL'de tam/kayıt koşusu yapılırsa commit açıkça geçirilmeli ya da `.git` senkronize edilmeli |

@@ -42,6 +42,7 @@
 | [S9f1.md](S9f1.md) | S9f1 — CLI `queue` çevrimdışı komutları + tek-örnek kilidi + bakım kipi | 10033 |
 | [S9f2.md](S9f2.md) | S9f2 - `queue run` + Ctrl+C + ilerleme + uçtan uca test | 11924 |
 | [S9f3.md](S9f3.md) | S9f3 - 500 işlik benzetim + çökme-kurtarma property testi + takılı sunucuda `stop()` | 10565 |
+| [S9g1.md](S9g1.md) | S9g1 - Soak düzeneği + önceden kayıtlı ölçütler + kısa deneme koşusu | 13446 |
 | [M0.md](M0.md) | Arşiv — M0: karar, iskele, CI | 2362 |
 | [M1-design.md](M1-design.md) | Arşiv — M1 tasarımı, test altyapısı, bilinen tuzaklar | 4693 |
 | [duzen.md](duzen.md) | Arşiv — DÜZEN: bağlam tasarrufu için klasör/belge düzeni (2026-12-22) | 7365 |

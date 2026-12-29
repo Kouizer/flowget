@@ -14,18 +14,12 @@ Geçmiş todo: [`archive/todo-until-S9e.md`](archive/todo-until-S9e.md).
   ölçümler `tasks/measurements/M*.md` + `INDEX.md`; burada ≤3 satır özet.
 - Aynı anda tek aktif dilim; `tasks/RESUME.md` her adım/commit'te güncel; push kullanıcıda.
 
-## S9g1 — Soak düzeneği + önceden kayıtlı ölçütler + kısa deneme koşusu (SIRADA)
+## S9g1 — Soak düzeneği + önceden kayıtlı ölçütler + kısa deneme koşusu (TAMAMLANDI 2026-12-28)
 
-Plan (`build/sonraki.md` S9g1):
-- [x] 0: plan + keşif + `FLOWGET_SIM_SEEDS=50` benzetim/çökme property kanıtı (`ozet.md` notu)
-- [x] 1: ön kayıt `tasks/measurements/S9g-soak-criteria.md` (ayrı ilk commit)
-- [x] 2: `scripts/soak/analyze.py` + sentetik testler (kırmızı → yeşil; ctest girişi)
-- [x] 3: örnekleyici + deterministik içerik + soak sunucusu (`tests/soak/` + birim testleri)
-- [x] 4: soak harness (`flowget_soak`) + ince süreç/birim testleri + `soak_smoke`
-- [x] 5: gözetmen `scripts/soak/supervisor.py` + smoke testi
-- [x] 6: deneme koşuları (kırmızı kanıtlar, Windows Release 15+10 dk, WSL ASan 10+5 dk) — `ozet.md`/`rapor.txt`
-- [x] 7: kapılar — Windows ctest 7/7, tam `check_linux.ps1` 3 preset + tidy 2≤3, tekrarlar 0 flake, pre-commit 2×, bütçe
-- [ ] 8: kapanış — `archive/S9g1.md`, `deferred.md`, `M2.md`/`INDEX.md`, RESUME → S9g2
+Düzenek doğrulandı: enjekte sızıntı→FAIL, bozuk bayt→FAIL, boşluk→INVALID; Windows Release 15+10 dk
+(yalnız ölçüt 6 deneme ölçeği FAIL; ~49,5 GB/8 sa) ve WSL ASan 10+5 dk PASS (LSan 0; ~59,3 GB/8 sa);
+BULGU yok, K sabiti kalibre edilmedi (S9g2 ilk adım). Ayrıntı: [S9g1.md](archive/S9g1.md) · ölçüm:
+[M2.md](measurements/M2.md) (`S9g1-SOAK-TRIAL`).
 
 ## S9f3 — 500 işlik benzetim + çökme-kurtarma property testi + takılı sunucuda stop() (TAMAMLANDI 2026-12-26)
 
@@ -68,16 +62,15 @@ README Known limits (D-019) + `check_linux.ps1 -BuildOnly`; ADR-0010 eki. Ayrın
 | **S9f1** | TAMAMLANDI | [S9f1.md](archive/S9f1.md) |
 | **S9f2** | TAMAMLANDI | [S9f2.md](archive/S9f2.md) |
 | **S9f3** | TAMAMLANDI | [S9f3.md](archive/S9f3.md) |
-| **S9g1** | SIRADA | [S9-plan.md](S9-plan.md) |
-| S9g2 | PLAN | 8 saatlik soak + M2 kapanışı |
+| **S9g1** | TAMAMLANDI | [S9g1.md](archive/S9g1.md) |
+| **S9g2** | SIRADA | 8 saatlik soak (ilk adım K kalibrasyonu) + M2 kapanışı |
 
-## Son kapanan dilim: S9f3 — 500 işlik benzetim + çökme-kurtarma property testi + takılı sunucuda stop() (2026-12-26)
+## Son kapanan dilim: S9g1 — soak düzeneği + önceden kayıtlı ölçütler + kısa deneme (2026-12-28)
 
-Windows ctest 3/3, tam `check_linux.ps1` exit=0 (3 preset 3/3, tidy 2 ≤ baseline 3, TSan 0 rapor);
-tekrarlar `FakeRunnerTest` 50×, benzetim + çökme property Windows 30× + ASan 30× + TSan 20× 0 hata;
-takılı sunucu `stop()` medyan 123,5 ms (Windows) / 121 ms (WSL ASan), eşik 5000 ms; `tests/tsan.supp`
-değişmedi. Ayrıntı: [S9f3.md](archive/S9f3.md). Sıradaki aktif dilim: **S9g1** (soak harness + kısa
-deneme koşusu).
+Windows ctest 7/7, tam `check_linux.ps1` 3 preset 7/7 + tidy 2≤3, tekrarlar 0 flake, pre-commit 2×,
+bütçe exit 0; deneme düzeneği doğrulandı (BULGU yok; K kalibrasyonu S9g2'ye). Ayrıntı:
+[S9g1.md](archive/S9g1.md), `build/evidence/S9g1/ozet.md` + `rapor.txt`. Sıradaki aktif dilim:
+**S9g2** (8 saatlik soak + M2 kapanışı).
 
 ## Açık ertelemeler (ayrıntı: [`deferred.md`](deferred.md))
 
@@ -93,6 +86,8 @@ deneme koşusu).
 - D-041: `queue run` ilerlemesi toplu; iş başına ilerleme/ETA yok, resume öncesi baytlar hızda yok (M3).
 - D-042: Bağlantı hiç kurulmayan/SYN yanıtsız sunucuda `stop()` gecikmesi ölçülemedi (M2/sonrası).
 - D-043: Manager düzeyi çökme benzetimi SQLite commit'i ortasında torn WAL enjekte edemez; `DbCrashProperty` kapsar (M2/sonrası).
+- D-044: Deneme ölçeğinde ölçüt 6 ilk3/son3 pencereleri çakışır (oran 1,000); 8 sa koşuda nokta sayısı + ham DB serisi raporlanacak (S9g2).
+- D-045: WSL klonu `.git` içermediği için WSL `run.json` git.commit eski HEAD'i gösterdi; tam koşuda commit geçirilmeli (S9g2/WSL).
 - D-028: C ABI indirme fonksiyonu eklenirse `guard_entry` sarmalı (M3).
 - D-032: Sidecar seçenek (b) SHA-256 özeti sahip kararı bekliyor (M2).
 - D-033: ADR-0009 şifreleme kararı M3 UI / M4 öncesi yeniden değerlendirilecek.
