@@ -78,4 +78,4 @@ Her satır: kural+kontrol (k); tam kayıt arşivde (tarih+başlık; Lnn).
 - 2026-12-21 L75/L76: katman geri al; tüm ortam değişkenlerini temizle; k: kırmızı değilse kaldır, check_linux yeşil (→ archive: L75/L76)
 - 2026-12-23 L78: yoklama yerine çocuk hazır işaretini bekle; k: 30× Win/ASan/TSan (→ archive: L78)
 - 2026-12-26 L79/L80: Win32 başlık clang-format off; exe thread; k: MSVC, 30×/TSan 20× (→ archive: başlık, thread)
-- 2026-12-28 L81-L86: drain pause; soak id; 30 iş/dk pacing; TSan alt ortam; Release preset; 3 nokta medyanı; k: 30×, deneme, check_linux (→ archive: L81-L86)
+- 2026-12-28/29 L81-L87: soak (pacing, TSan, Release); CI'da yavaş koşucu: kısa koşuda hükmü değil mekaniği assert et, CPU yükü altında koş; k: 30×+30×, ctest 7/7, WSL 10× (→ archive: L81-L87)

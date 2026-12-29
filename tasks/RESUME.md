@@ -1,9 +1,10 @@
 # RESUME — aktif dilim
 
 - **Aktif dilim:** S9g2 — 8 saatlik soak koşusu (6 sa steady + 2 sa chaos) + M2 kapanışı
-- **Ara görev:** S9g1-FIX (CI #58 Windows `soak_supervisor_tests`) — Adım 1+2+3 ve ön kayıt Düzeltmesi tamam; kanıt/kapı sırada
-- **Güncel adım:** S9g1-FIX Adım 4 → kanıt/kapı (yük altında 30×, yüksüz 30×, WSL)
-- **Son commit:** `aaa4f5f` (S9g1 Adım 7 kapıları; S9g1 kapanışı bu commit)
+- **Ara görev (TAMAMLANDI):** S9g1-FIX CI #58 Windows `soak_supervisor_tests` — tanı/kanıt:
+  `build/evidence/S9g1/ci58_fix.md`; ön kayıt Düzeltmesi 2026-12-29 (`7920bb1`)
+- **Güncel adım:** S9g2 Adım 0 — kullanıcı önkoşulları + K sabiti kalibrasyonu (8 sa ÖNCESİ)
+- **Son commit:** `7920bb1` (S9g1-FIX ön kayıt Düzeltmesi; belge/ders commit'i HEAD'de)
 - **Çalışılan dosyalar:** `tasks/RESUME.md`, `tasks/todo.md`, `build/soak/s9g2_full` (izlenmez)
 - **Açık iş (≤5):**
   - [ ] **S9g2 ilk adım:** handle/thread K sabiti kalibrasyonu — S9g1'de YAPILMADI ("Düzeltme" commit'i yok); ölçülen tepe: Windows handle 132 (taban 127, sınır 159), WSL 16 (14 → 46); thread 7/4. Gerekirse 8 sa öncesi tarihli "Düzeltme" commit'i; eşik gevşetme yok.

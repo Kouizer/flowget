@@ -1444,3 +1444,25 @@ Aynı hata ikinci kez olursa ilgili test/CI kontrolü eklenir.
 - Tekrarını önleyen kontrol: deneme hükmünü düzenek doğrulaması olarak yorumla; ölçüt 6'da
   kullanılabilir nokta sayısı ≤3 ise oranı PASS sayma, ham DB serisini ve kırpma eşiğini raporla;
   S9g2'de nokta sayısı ve plateau ayrıca doğrulanır.
+
+### 2026-12-29 — CI'da yavaş koşucu: kısa chaos testi INVALID (L87)
+
+- Belirti: GitHub Actions #58 Windows `soak_supervisor_tests` içinde
+  `SupervisorDryRunTest.test_short_chaos_kills_restarts_and_measures_lock` kırmızı:
+  `status=INVALID verdict=INVALID secret_hits=0 kills=5` (yerelde 30× yeşil). Yerel CPU yüküyle
+  (2× çekirdek) 5. tekrarda yeniden üretildi: `supervisor=restart lock acquisition exceeded 2000 ms
+  or missing; analyzer=1..8=INVALID: örnek boşluğu toplamı %41.9 > %5`.
+- Kök neden: (1) chaos öldürme aralığı (0.4–0.6 s) yavaş koşucuda yeniden başlayan harness'ın
+  `start` satırını yazmasından kısa kalıyordu; öldürülen incarnation'ın `lock_ms` ölçümü hiç
+  yazılmıyor, gözetmen bunu kilit ihlali sayıp INVALID yapıyordu. (2) çözümleyici örnek boşluğunu
+  incarnation sınırında da ölçüyordu; kasıtlı öldürme/restart boşluğu "uyku boşluğu" sayılıp
+  toplam %5 eşiğini aşıyordu.
+- Düzeltme: gözetmen chaos'ta yeni incarnation'ın `start` satırını görmeden öldürmüyor ve kill
+  gecikmesini start'tan sayıyor; çözümleyici boşluk/ayrışma ölçümünü yalnız aynı incarnation içinde
+  yapıyor. Test kısa kuru koşuda hüküm yerine mekaniği doğruluyor (kills, ölçülen/kaydedilen
+  `lock_ms`, incarnation artışı, öldürülen/biten çıkış kodu kategorisi). Ön kayıt tanımına tarihli
+  "Düzeltme" eklendi (eşik değişmedi, koşu verisi kullanılmadı). Kanıt: yük altında 30× + yüksüz
+  30× Windows ve WSL yük altında 10× yeşil; ctest 7/7.
+- Tekrarını önleyen kontrol: süre ölçekli kısa koşularda hükmü değil mekaniği assert et; yerelde
+  `py -c "while True: pass"` ile 2× çekirdek yükü altında da koştur; CI kırmızısını yükle yeniden
+  üretmeyi dene.
