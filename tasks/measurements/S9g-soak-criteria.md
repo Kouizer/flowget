@@ -20,7 +20,17 @@ gevşetilemez.
 - Windows birincil PrivateUsage (WorkingSet kayıt); Linux birincil VmRSS (RssAnon kayıt).
 - Örnekleyici her satırda duvar + monoton saat yazar; ayrışma >3× periyot ise `suspend` bayrağı →
   INVALID (sentetik test dahil). Ardışık boşluk >3× periyot `gap` bayrağı; toplam boşluk >%5 ise
-  INVALID. Periyot 30 sn (denemede 5 sn).
+  INVALID. Periyot 30 sn (denemede 5 sn). Boşluk toplamı yalnız aynı incarnation içindeki ardışık
+  örnekler arasında ölçülür (bkz. 2026-12-29 Düzeltmesi).
+
+## Düzeltmeler
+- **2026-12-29 — örnek boşluğu tanımı (kapsam netleştirme):** Ardışık boşluk toplamı yalnız AYNI
+  incarnation içindeki ardışık örnekler arasında ölçülür; kasıtlı chaos öldürmesiyle oluşan
+  incarnation geçişi boşluğu "uyku/askıya alma boşluğu" sayılmaz (ayrı sınıf: ölçüt 8 kilit alma
+  süresi ≤2 sn). Eşikler (%5, 3× periyot, 2 sn) değişmedi; hiçbir koşu verisi bu kararı etkilemedi
+  (8 saatlik S9g2 koşusu henüz başlamadı). Sentetik test: `test_kill_restart_gap_is_not_invalid`
+  (kasıtlı geçiş → INVALID değil) ve `test_sample_gap_is_invalid` (aynı incarnation içi uzun
+  boşluk → INVALID).
 
 ## Ölçütler
 1. **RSS/özel bellek:** son 3 boşaltma medyanı ≤1,10× ısınma sonrası ilk 3 medyanı; VE art arda
